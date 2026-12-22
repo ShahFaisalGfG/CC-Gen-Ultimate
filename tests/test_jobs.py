@@ -68,10 +68,11 @@ class TestJobs:
         assert [s["kind"] for s in body["steps"]] == ["generate", "translate", "dub"]
         parse_task_config(body)
 
-    def test_the_light_profile_needs_no_licence_for_a_dub(self):
+    def test_an_automatic_dub_needs_the_omnivoice_licence_on_every_profile(self):
         options = {**jobs.dub_options({}), "language": "es"}
-        assert jobs.pending_licence("dub", options, {"performance": {"profile": "light"}}) == ""
+        assert jobs.pending_licence("dub", options, {"performance": {"profile": "light"}}) == "omnivoice"
         assert jobs.pending_licence("dub", options, {"performance": {"profile": "balanced"}}) == "omnivoice"
+        assert jobs.pending_licence("dub", {**options, "mode": "piper"}, {"performance": {"profile": "light"}}) == ""
 
     def test_relies_on_names_the_saved_models(self):
         settings = {"model": {"name": "base"}}

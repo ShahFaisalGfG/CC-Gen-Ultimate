@@ -11,7 +11,7 @@ from ccgen.config.defaults import AUTO, AudioDefaults, ComputeDefaults, Transcri
 from ccgen.config.profiles import whisper_model
 from ccgen.core import Segment, WordToken
 from ccgen.engines.captions.base import CaptionEngine
-from ccgen.engines.devices import ct2_gpu_compute_type, ct2_open
+from ccgen.engines.devices import ct2_gpu_compute_type, ct2_open, ct2_threads
 from ccgen.engines.model_cache import ModelCache
 from ccgen.utils.callbacks import JobCancelled, emit_progress, emit_segment, emit_status
 from ccgen.utils.download_progress import download_progress
@@ -135,7 +135,8 @@ class WhisperEngine(CaptionEngine):
 
         def loader() -> WhisperModel:
             with download_progress(progress_num_cb):
-                model = WhisperModel(self._model_name, device=device, compute_type=compute_type)
+                model = WhisperModel(self._model_name, device=device, compute_type=compute_type,
+                                     cpu_threads=ct2_threads(device))
             if device == "cuda":
                 # Model construction succeeds even when cuBLAS/cuDNN are missing; the first
                 # encoder pass is what fails, so probe once here instead of mid-transcription.

@@ -24,7 +24,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.maximumWidth: 320
             accessibleName: "Saved workflows"
-            toolTipText: "Load a workflow you saved; it replaces the steps below"
+            toolTipText: "Replaces the steps below"
             placeholderText: workflowController.presetNames.length > 0 ? "Load a saved workflow" : "No saved workflows yet"
             enabled: workflowController.presetNames.length > 0
             model: workflowController.presetNames.map(name => ({ label: name, code: name }))
@@ -37,7 +37,6 @@ ColumnLayout {
         AppButton {
             text: "Save as..."
             iconName: "add"
-            toolTipText: "Save these steps under a name, to load again here or run with ccgen workflow --preset"
             enabled: workflowController.steps.count > 0
             onClicked: {
                 saveDialog.errorText = ""
@@ -49,7 +48,7 @@ ColumnLayout {
             id: moreButton
             kind: "ghost"
             iconName: "more"
-            toolTipText: "Remove a saved workflow, or start over"
+            toolTipText: "More actions"
             onClicked: moreMenu.popup(moreButton, 0, moreButton.height)
 
             AppMenu {
@@ -78,8 +77,8 @@ ColumnLayout {
     Text {
         Layout.fillWidth: true
         textFormat: Text.PlainText
-        text: "Steps run in order on every queued file. Each step uses the queued file or the text of an earlier step."
-        font.family: Theme.fontFamily
+        text: "Steps run in order on every file."
+        font.family: Theme.fontFamilySmall
         font.pixelSize: Theme.fontCaption
         color: Theme.textMuted
         wrapMode: Text.WordWrap
@@ -100,7 +99,7 @@ ColumnLayout {
         visible: workflowController.steps.count === 0
         horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText
-        text: "No steps yet. Add the first one below."
+        text: "No steps yet."
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontBody
         color: Theme.textMuted
@@ -111,7 +110,6 @@ ColumnLayout {
         kind: "primary"
         text: "Add step"
         iconName: "add"
-        toolTipText: "Add a step to the end of the workflow"
         onClicked: addMenu.popup(addButton, 0, addButton.height)
 
         AppMenu {

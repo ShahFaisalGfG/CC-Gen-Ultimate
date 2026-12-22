@@ -4,8 +4,9 @@ import QtQuick.Layouts
 
 // One row of the file queue: type badge, name, size or status message, and a status badge.
 // Status is always spelled out in text and with an icon, never by color alone. A failed row shows
-// its whole message (it says what to do next); the row grows to fit it.
-Rectangle {
+// its whole message (it says what to do next); the row grows to fit it. Its background is the
+// shared RowBackground: hover, the keyboard's current row while the list has focus, and selection.
+Item {
     id: fileItem
 
     signal clicked(int index, int modifiers)
@@ -65,11 +66,8 @@ Rectangle {
         }
     }
 
-    implicitHeight: Math.max(fileItem._hasText ? 96 : 60, details.implicitHeight + 2 * Theme.spaceMd)
-    radius: Theme.radius
-    color: fileItem.selected ? Theme.accentSoft : (hover.hovered ? Theme.surfaceHover : "transparent")
-    border.width: fileItem.current && fileItem.listHasFocus ? 2 : 0
-    border.color: Theme.focusRing
+    implicitHeight: Math.max(fileItem._hasText ? Theme.rowFileText : Theme.rowFile,
+                             details.implicitHeight + 2 * Theme.spaceMd)
 
     Accessible.role: Accessible.ListItem
     Accessible.name: fileItem.name + ", " + fileItem._statusText
@@ -82,18 +80,30 @@ Rectangle {
 
     HoverHandler { id: hover }
 
+    RowBackground {
+        anchors.fill: parent
+        z: -2
+        hovered: hover.hovered
+        focused: fileItem.current && fileItem.listHasFocus
+        selected: fileItem.selected
+    }
+
+    // The whole path, when the row cuts the name or folder short or a failure's message hides the
+    // folder; the message too when it is cut short.
     ToolTip.visible: hover.hovered && !removeButton.hovered
-    ToolTip.text: fileItem.message ? fileItem.path + "\n" + fileItem.message : fileItem.path
+        && (nameText.truncated || detailText.truncated || fileItem._failed)
+    ToolTip.text: fileItem.path + (detailText.truncated && fileItem.message ? "\n" + fileItem.message : "")
     ToolTip.delay: 900
 
     Rectangle {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         width: 3
-        height: parent.height - 16
+        height: parent.height - 2 * Theme.spaceSm
         radius: 2
         color: Theme.accent
-        visible: fileItem.selected
+        opacity: fileItem.selected ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.easeOut } }
     }
 
     RowLayout {
@@ -103,8 +113,8 @@ Rectangle {
         spacing: Theme.spaceMd
 
         Rectangle {
-            Layout.preferredWidth: 36
-            Layout.preferredHeight: 36
+            Layout.preferredWidth: Theme.fileBadge
+            Layout.preferredHeight: Theme.fileBadge
             radius: Theme.radius
             color: Theme.surfaceAlt
             border.width: 1
@@ -114,7 +124,7 @@ Rectangle {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: -5
                 name: fileItem.kind === "video" ? "video" : fileItem.kind === "subtitle" ? "captions" : "audio"
-                size: 14
+                size: Theme.iconMd
                 color: Theme.accent
             }
             Text {
@@ -123,8 +133,8 @@ Rectangle {
                 anchors.bottomMargin: 2
                 text: fileItem.ext.length > 4 ? fileItem.ext.substring(0, 4) : fileItem.ext
                 textFormat: Text.PlainText
-                font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.family: Theme.fontFamilySmall
+                font.pixelSize: Theme.fontBadge
                 font.weight: Font.DemiBold
                 color: Theme.textMuted
             }
@@ -136,6 +146,7 @@ Rectangle {
             spacing: 2
 
             Text {
+                id: nameText
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: fileItem.name
@@ -146,6 +157,7 @@ Rectangle {
                 elide: Text.ElideMiddle
             }
             Text {
+                id: detailText
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: fileItem._failed ? fileItem.message
@@ -153,7 +165,7 @@ Rectangle {
                         ? fileItem.size + "  ·  " + fileItem.message
                     : fileItem.companion ? "Speaks " + fileItem.companion.replace(/^.*[\\/]/, "")
                     : fileItem.size + "  ·  " + fileItem.folder
-                font.family: Theme.fontFamily
+                font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: fileItem.status === "error" ? Theme.danger : Theme.textMuted
                 // A failure's message says what to do next, so it shows whole; paths are shortened.
@@ -168,8 +180,9 @@ Rectangle {
                 spacing: Theme.spaceSm
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "Language"
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.textMuted
                     Accessible.ignored: true
@@ -177,7 +190,7 @@ Rectangle {
                 StyledComboBox {
                     Layout.fillWidth: true
                     Layout.maximumWidth: 200
-                    implicitHeight: 28
+                    implicitHeight: Theme.controlCompact
                     enabled: !fileItem._busy
                     accessibleName: "Language of " + fileItem.name
                     toolTipText: (fileItem.language
@@ -196,7 +209,7 @@ Rectangle {
         }
 
         RowLayout {
-            spacing: 4
+            spacing: Theme.spaceXs
             visible: !removeButton.visible
 
             Icon {
@@ -206,13 +219,13 @@ Rectangle {
                     : fileItem.status === "skipped" ? "info"
                     : fileItem._busy ? "sync" : ""
                 visible: name.length > 0
-                size: 13
+                size: Theme.iconSm
                 color: fileItem._statusColor
             }
             Text {
                 text: fileItem._statusText
                 textFormat: Text.PlainText
-                font.family: Theme.fontFamily
+                font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 font.weight: fileItem._busy ? Font.DemiBold : Font.Normal
                 color: fileItem._statusColor

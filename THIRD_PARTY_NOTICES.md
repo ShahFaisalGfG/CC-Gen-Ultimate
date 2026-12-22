@@ -39,6 +39,7 @@ below.
 | [PyAV](https://github.com/PyAV-Org/PyAV) and its FFmpeg libraries | BSD-3-Clause (FFmpeg: LGPL-2.1-or-later) | Audio decoding, adding the dub track |
 | [indic-transliteration](https://github.com/indic-transliteration/indic_transliteration_py) | MIT | Rule-based transliteration |
 | [PySide6 / Qt](https://www.qt.io/qt-for-python) | LGPL-3.0 | User interface |
+| [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons), cut down to the icons the app draws | MIT, in `ccgen/assets/fonts/LICENSE-FluentSystemIcons.txt` | The outlined and filled icons of the tabs and Preferences sections |
 | [FastAPI](https://github.com/fastapi/fastapi), [Uvicorn](https://github.com/encode/uvicorn) | MIT; BSD-3-Clause | Embedded local API |
 | [spaCy](https://github.com/explosion/spaCy) | MIT | Required by Argos Translate |
 | [psutil](https://github.com/giampaolo/psutil) | BSD-3-Clause | Measuring memory and processor cores for the performance profile |

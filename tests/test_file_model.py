@@ -1,5 +1,7 @@
 # test_file_model.py - unit tests for ccgen.models.file_model.MediaFileModel
 
+import os
+
 import pytest
 from PySide6.QtCore import QCoreApplication
 
@@ -155,8 +157,10 @@ class TestSetStatus:
     def test_updates_status_for_row(self, model, two_files):
         model.addFiles(two_files)
         model.setStatus(0, "done")
-        index = model.index(0)
+        # A finished file moves below the files still to come.
+        index = model.index(model.rowOf(two_files[0]))
         assert model.data(index, MediaFileModel.StatusRole) == "done"
+        assert model.rowOf(two_files[0]) == 1
 
 
 class TestBulkOperations:
@@ -243,3 +247,96 @@ class TestTextLanguage:
         model.setCompanion(2, subtitles[0])
         item = model.item(subtitles[2])
         assert item["chosen_language"] == "" and item["language"] == ""
+
+
+class TestQueueOrder:
+    """What is happening comes first: processing, failed, still to come, then finished, each group in
+    the order the files were added. Rows move one at a time, so views keep their place."""
+
+    @pytest.fixture
+    def queue(self, model, tmp_path):
+        """Six queued files, a to f, in the order they were added."""
+        paths = [str(tmp_path / f"{name}.mp4") for name in "abcdef"]
+        model.addScanned([(path, 10) for path in paths])
+        return paths
+
+    @staticmethod
+    def names(model):
+        return "".join(os.path.basename(path)[0] for path in model.getPaths())
+
+    def test_groups_run_processing_failed_to_come_then_finished(self, model, queue):
+        for name, status in (("a", "done"), ("b", "skipped"), ("c", "cancelled"), ("d", "error"),
+                             ("e", "processing")):
+            model.set_run_state(queue["abcdef".index(name)], status=status)
+        # e processing; d failed; c (cancelled) and f still to come; a done and b skipped.
+        assert self.names(model) == "edcfab"
+
+    def test_a_finished_file_returns_to_its_place_among_the_done_ones(self, model, queue):
+        model.set_run_state(queue[0], status="done")
+        model.set_run_state(queue[2], status="done")
+        model.set_run_state(queue[1], status="processing")
+        assert self.names(model) == "bdefac"
+        model.set_run_state(queue[1], status="done")
+        assert self.names(model) == "defabc"
+
+    def test_new_files_join_the_files_still_to_come(self, model, queue, tmp_path):
+        model.set_run_state(queue[0], status="done")
+        model.addScanned([(str(tmp_path / "g.mp4"), 10)])
+        assert self.names(model) == "bcdefga"
+
+    def test_the_path_index_and_selection_follow_a_move(self, model, queue):
+        model.setSingle(2)
+        model.set_run_state(queue[2], status="processing")
+        assert [model.rowOf(path) for path in queue] == [1, 2, 0, 3, 4, 5]
+        assert model.data(model.index(0), MediaFileModel.SelectedRole) is True
+        assert model.selectedCount == 1
+        assert model.item(queue[2])["selected"] is True
+
+    def test_a_status_change_moves_one_row_and_never_resets(self, model, queue):
+        moves, resets, layouts = [], [], []
+        model.rowsMoved.connect(lambda parent, start, end, dest, row: moves.append((start, row)))
+        model.modelReset.connect(lambda: resets.append(True))
+        model.layoutChanged.connect(lambda *args: layouts.append(True))
+        model.set_run_state(queue[3], status="processing")
+        model.set_run_state(queue[3], status="done")
+        model.set_run_state(queue[4], progress=0.5)
+        assert moves == [(3, 0), (0, 6)]
+        assert not resets and not layouts
+
+    def test_a_status_within_the_same_group_does_not_move(self, model, queue):
+        moves = []
+        model.rowsMoved.connect(lambda *args: moves.append(args))
+        model.set_run_state(queue[2], status="cancelled")
+        assert moves == [] and self.names(model) == "abcdef"
+
+    def test_a_run_takes_files_in_the_order_they_were_added(self, model, queue):
+        model.set_run_state(queue[4], status="error")
+        model.set_run_state(queue[1], status="skipped")
+        model.set_run_state(queue[0], status="done")
+        assert self.names(model) == "ecdfab"
+        assert model.runnable_paths() == [queue[i] for i in (1, 2, 3, 4, 5)]
+
+    def test_a_new_run_puts_its_files_back_among_those_to_come(self, model, queue):
+        model.set_run_state(queue[4], status="error")
+        model.set_run_state(queue[1], status="skipped")
+        model.reset_for_run(model.runnable_paths())
+        assert self.names(model) == "abcdef"
+        assert all(model.item(path)["status"] == "pending" for path in queue)
+
+    def test_a_new_run_over_many_finished_files_sorts_once(self, model, tmp_path):
+        from PySide6.QtCore import QPersistentModelIndex
+
+        paths = [str(tmp_path / f"clip{i:03}.mp4") for i in range(200)]
+        model.addScanned([(path, 10) for path in paths])
+        for path in paths[::2]:
+            model.set_run_state(path, status="skipped")
+        model.set_run_state(paths[-1], status="done")
+        resets, layouts = [], []
+        model.modelReset.connect(lambda: resets.append(True))
+        model.layoutChanged.connect(lambda *args: layouts.append(True))
+        held = QPersistentModelIndex(model.index(model.rowOf(paths[10])))
+        model.reset_for_run(paths[:-1])
+        assert layouts == [True] and not resets
+        assert model.getPaths() == paths
+        assert held.row() == 10
+        assert [model.rowOf(path) for path in paths] == list(range(200))

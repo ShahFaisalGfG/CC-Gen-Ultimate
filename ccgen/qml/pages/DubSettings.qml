@@ -45,9 +45,6 @@ ColumnLayout {
     Card {
         Layout.fillWidth: true
         title: "Voices"
-        description: root.forTab
-            ? "Speaks each video in the chosen language and adds the speech as a new audio track."
-            : "Speaks the subtitles and adds the speech to the video as a new audio track."
         iconName: "speaker"
 
         FormRow {
@@ -55,7 +52,6 @@ ColumnLayout {
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Dubbing voices"
-                toolTipText: "Clone each original speaker, or use natural or light stock voices."
                 model: prefsController.dubModeOptions
                 value: root.mode
                 readiness: root.modeReadiness(modelsController.readiness)
@@ -66,9 +62,10 @@ ColumnLayout {
         // The chosen mode's trade-offs, on a full-width line so the long text never squeezes
         // the label column.
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.modeInfo.hint + (root.automatic ? " On this PC: " + root.automatic + "." : "")
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilySmall
             font.pixelSize: Theme.fontCaption
             color: Theme.textMuted
             wrapMode: Text.WordWrap
@@ -88,13 +85,11 @@ ColumnLayout {
             label: root.forTab ? "Dub into" : "Speech language"
             hint: root.forTab
                 ? (root.options.language === "auto"
-                    ? "Speaks each file in its own language, for example to replace the voices."
-                    : "Speech or subtitles in another language are translated first.")
-                : (root.options.language === "auto" ? "Uses the language of the step's text, such as a subtitle's from names like movie_es.srt." : "")
+                    ? "" : "Other languages are translated first.")
+                : (root.options.language === "auto" ? "The language of the step's text." : "")
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: root.forTab ? "Dub into" : "Speech language"
-                toolTipText: root.forTab ? "Language the dub speaks." : "Language the subtitles are written in and spoken in."
                 model: root.forTab
                     ? prefsController.targetOptions.concat([{ label: "Keep the spoken language", code: "auto" }])
                     : prefsController.dubLanguageOptions
@@ -107,12 +102,11 @@ ColumnLayout {
             label: "Voice"
             visible: !root.cloning
             hint: root.options.language === "auto"
-                ? (root.forTab ? "Choose the language to dub into to pick a specific voice." : "Choose the speech language to pick a specific voice.")
+                ? "Choose a language to pick a voice."
                 : ""
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Voice"
-                toolTipText: "Which stock voice speaks the lines."
                 model: root.voiceList
                 value: root.options.voice
                 readiness: root.voiceReadiness(modelsController.readiness)
@@ -123,11 +117,9 @@ ColumnLayout {
         FormRow {
             label: "Speakers"
             visible: root.cloning
-            hint: "Detecting speakers gives each person in the video their own cloned voice."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Speakers"
-                toolTipText: "Clone each detected speaker, or use one voice for everyone."
                 model: prefsController.speakerOptions
                 value: root.options.speakers
                 onActivated: root.optionChanged("speakers", currentValue)
@@ -136,7 +128,7 @@ ColumnLayout {
 
         FormRow {
             label: "Fastest speech"
-            hint: "Lines that don't fit their time are spoken faster up to this speed, then may run up to a second over; only longer ones are cut short."
+            hint: "For lines that don't fit their time."
             StyledSpinBox {
                 from: Math.round(prefsController.speedupRange[0] * 100)
                 to: Math.round(prefsController.speedupRange[1] * 100)
@@ -146,7 +138,6 @@ ColumnLayout {
                 valueFromText: (text, locale) => Math.round(parseFloat(text) * 100)
                 onValueModified: root.optionChanged("max_speedup", value / 100)
                 Accessible.name: "Fastest speech"
-                toolTipText: "1.00x never speeds speech up; 1.35x is barely noticeable."
             }
             Item { Layout.fillWidth: true }
         }
@@ -159,11 +150,10 @@ ColumnLayout {
 
         FormRow {
             label: "Save the dub as"
-            hint: "A subtitle file on its own always becomes a WAV file."
+            hint: "A subtitle on its own becomes a WAV file."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Save the dub as"
-                toolTipText: "A new audio track in a copy of the video (movie_dub_es.mkv), or a separate WAV file."
                 model: prefsController.dubOutputOptions
                 value: root.options.output
                 onActivated: root.optionChanged("output", currentValue)
@@ -172,24 +162,22 @@ ColumnLayout {
 
         FormRow {
             label: "Play the dub by default"
-            hint: "Players start with the dubbed track; the original stays selectable."
+            hint: "The original stays selectable."
             visible: root.options.output === "track"
             AppSwitch {
                 checked: !!root.options.default_track
                 onToggled: root.optionChanged("default_track", checked)
                 accessibleName: "Play the dub by default"
-                toolTipText: "Mark the dubbed track as the default audio track."
             }
             Item { Layout.fillWidth: true }
         }
 
         FormRow {
             label: "Run on"
-            hint: "Automatic times Kokoro and Piper on each GPU and the CPU and keeps the fastest. OmniVoice uses a strong GPU straight away and times a smaller one against the CPU; XTTS-v2 uses the first GPU that works."
+            hint: "Automatic finds the fastest."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Dubbing device"
-                toolTipText: "Where speech is generated."
                 model: prefsController.dubDeviceOptions
                 value: root.options.device
                 onActivated: root.optionChanged("device", currentValue)

@@ -19,6 +19,7 @@ from huggingface_hub import hf_hub_download
 from torch import nn
 
 from ccgen.config.defaults import ModelRepos
+from ccgen.engines.devices import limit_torch_threads
 from ccgen.engines.model_cache import ModelCache
 from ccgen.utils.callbacks import JobCancelled, emit_status
 from ccgen.utils.download_progress import download_progress, retry_hf_load
@@ -116,6 +117,8 @@ class RekhtaBackend:
             self._model, self._src_sp, self._tgt_sp = _rekhta_models.get_or_load(
                 _REPO_ID, lambda: self._load_files(progress_cb, progress_num_cb)
             )
+            # The model runs on the processor, leaving one thread free (Keep the PC responsive).
+            limit_torch_threads()
             emit_status(progress_cb, "Hindi→Urdu model ready.")
             _log.info("Rekhta Hindi→Urdu model ready")
         except JobCancelled:

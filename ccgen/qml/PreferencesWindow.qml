@@ -1,10 +1,11 @@
 // qmllint disable unqualified
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick.Layouts
 import "components"
 
+// Preferences, saved as each one changes (as in the sister apps): Close, Esc, and the title bar only
+// close the window.
 AppWindow {
     id: prefsWin
 
@@ -16,9 +17,12 @@ AppWindow {
     showMaximize: false
     modality: Qt.ApplicationModal
 
-    property bool dirty: false
     property bool _loading: false
+    // Edits not saved yet, by setting key, and those on their way to be.
     property var _values: ({})
+    property var _sent: ({})
+    property string _status: ""
+    property bool _failed: false
     // Bumped on every edit and reload, so bindings that read value() update.
     property int revision: 0
     readonly property string profileCode: prefsWin.value("performance.profile", "")
@@ -26,25 +30,20 @@ AppWindow {
     readonly property bool customProfile: prefsWin.profileCode === "custom"
 
     readonly property var sections: [
+        { name: "General", icon: "settings" },
         { name: "Performance", icon: "speed" },
-        { name: "Appearance", icon: "settings" },
         { name: "Transcription", icon: "mic" },
         { name: "Translation", icon: "globe" },
         { name: "Transliteration", icon: "characters" },
         { name: "Dubbing", icon: "speaker" },
         { name: "Subtitles", icon: "captions" },
         { name: "Updates", icon: "sync" },
-        { name: "Advanced", icon: "info" }
+        { name: "Logs", icon: "info" }
     ]
 
     Component.onCompleted: prefsWin.loadValues()
-    // Esc, Cancel, and the title bar's close button all come here: unsaved edits ask first.
-    onClosing: close => {
-        if (prefsWin.dirty) {
-            close.accepted = false
-            unsavedDialog.open()
-            return
-        }
+    onClosing: {
+        prefsWin._flush()
         prefsWin.destroy()
     }
 
@@ -52,16 +51,30 @@ AppWindow {
         target: prefsController
         function onSettingsChanged() { prefsWin.loadValues() }
         function onSaveFinished(success, error) {
-            if (success) {
-                prefsWin.dirty = false
-                prefsWin.close()
-            } else {
-                saveError.text = "Couldn't save: " + error
+            // What was sent is saved now, or is dropped, unless it was edited again meanwhile.
+            for (var key in prefsWin._sent) {
+                if (prefsWin._values[key] === prefsWin._sent[key]) delete prefsWin._values[key]
             }
+            prefsWin._sent = ({})
+            prefsWin._status = success ? "Saved." : "Couldn't save: " + error
+            prefsWin._failed = !success
+            statusClear.restart()
+            prefsWin.loadValues()
         }
     }
 
-    Shortcut { sequences: [StandardKey.Save]; onActivated: prefsWin.save() }
+    // Edits made close together (a spin box's arrow held down) are saved once.
+    Timer {
+        id: saveTimer
+        interval: 300
+        onTriggered: prefsWin._flush()
+    }
+    Timer {
+        id: statusClear
+        interval: 4000
+        onTriggered: if (!prefsWin._failed) prefsWin._status = ""
+    }
+
     Shortcut { sequence: "Escape"; onActivated: prefsWin.close() }
 
     // ── Value plumbing ─────────────────────────────────────────────────────
@@ -77,12 +90,32 @@ AppWindow {
         return node === undefined || node === null ? fallback : node
     }
 
-    // Record an edited value; controls call this from their change handlers.
+    // Save an edited value; controls call this from their change handlers.
     function set(key, value) {
         if (prefsWin._loading) return
         prefsWin._values[key] = value
-        prefsWin.dirty = true
         prefsWin.revision++
+        saveTimer.restart()
+    }
+
+    function _flush() {
+        saveTimer.stop()
+        if (Object.keys(prefsWin._values).length === 0) return
+        prefsWin._sent = Object.assign({}, prefsWin._values)
+        prefsController.saveSettings(prefsWin._sent)
+    }
+
+    // Keep at least one default subtitle format: the last one stays on.
+    function setFormat(code, on) {
+        var others = ["srt", "vtt", "ass", "sbv", "lrc"].filter(other => other !== code)
+        if (on || others.some(other => prefsWin.value("output." + other, false))) {
+            prefsWin.set("output." + code, on)
+            return
+        }
+        prefsWin._status = "Keep at least one format."
+        prefsWin._failed = false
+        statusClear.restart()
+        formatRepeater.model = prefsWin.formatModel()
     }
 
     function value(key, fallback) {
@@ -100,32 +133,31 @@ AppWindow {
 
     function loadValues() {
         prefsWin._loading = true
-        prefsWin._values = {}
-        themeCombo.selectCode(saved("ui.theme", "system"))
-        languageCombo.selectCode(saved("transcription.language", "") || "")
-        deviceCombo.selectCode(saved("model.device", "auto"))
-        vadSwitch.checked = saved("transcription.vad_filter", true)
-        sourceCombo.selectCode(saved("translation.source_lang", "auto"))
-        targetCombo.selectCode(saved("translation.target_lang", "en"))
-        translitSourceCombo.selectCode(saved("transliteration.source", "roman"))
-        translitTargetCombo.selectCode(saved("transliteration.target", "ur"))
-        speakersCombo.selectCode(saved("dubbing.speakers", "auto"))
-        speedupSpin.value = Math.round(saved("dubbing.max_speedup", 1.35) * 100)
-        dubOutputCombo.selectCode(saved("dubbing.output", "track"))
-        defaultTrackSwitch.checked = saved("dubbing.default_track", false)
-        dubDeviceCombo.selectCode(saved("dubbing.device", "auto"))
-        lineLengthSpin.value = saved("output.max_line_length", 42)
-        maxLinesSpin.value = saved("output.max_lines", 2)
-        outputDirText.text = saved("output.directory", "") || ""
-        logsSwitch.checked = saved("logging.enable_logs", true)
-        logLevelCombo.selectCode(saved("logging.log_level", "critical"))
-        autoCheckSwitch.checked = saved("updates.auto_check", true)
-        autoInstallSwitch.checked = saved("updates.auto_install", true)
+        themeCombo.selectCode(prefsWin.value("ui.theme", "system"))
+        languageCombo.selectCode(prefsWin.value("transcription.language", "") || "")
+        deviceCombo.selectCode(prefsWin.value("model.device", "auto"))
+        keepResponsiveSwitch.checked = prefsWin.value("performance.keep_responsive", true)
+        vadSwitch.checked = prefsWin.value("transcription.vad_filter", true)
+        sourceCombo.selectCode(prefsWin.value("translation.source_lang", "auto"))
+        targetCombo.selectCode(prefsWin.value("translation.target_lang", "en"))
+        translitSourceCombo.selectCode(prefsWin.value("transliteration.source", "roman"))
+        translitTargetCombo.selectCode(prefsWin.value("transliteration.target", "ur"))
+        speakersCombo.selectCode(prefsWin.value("dubbing.speakers", "auto"))
+        speedupSpin.value = Math.round(prefsWin.value("dubbing.max_speedup", 1.35) * 100)
+        dubOutputCombo.selectCode(prefsWin.value("dubbing.output", "track"))
+        defaultTrackSwitch.checked = prefsWin.value("dubbing.default_track", false)
+        dubDeviceCombo.selectCode(prefsWin.value("dubbing.device", "auto"))
+        lineLengthSpin.value = prefsWin.value("output.max_line_length", 42)
+        maxLinesSpin.value = prefsWin.value("output.max_lines", 2)
+        outputDirField.folder = prefsWin.value("output.directory", "") || ""
+        logsSwitch.checked = prefsWin.value("logging.enable_logs", true)
+        logLevelCombo.selectCode(prefsWin.value("logging.log_level", "critical"))
+        autoCheckSwitch.checked = prefsWin.value("updates.auto_check", true)
+        autoInstallSwitch.checked = prefsWin.value("updates.auto_install", true)
+        allowMeteredSwitch.checked = prefsWin.value("updates.allow_metered", false)
         formatRepeater.model = prefsWin.formatModel()
         prefsWin._loading = false
-        prefsWin.dirty = false
         prefsWin.revision++
-        saveError.text = ""
     }
 
     // "Last checked 17 Nov 2026 10:42", or "" before the first check.
@@ -142,81 +174,33 @@ AppWindow {
 
     function formatModel() {
         return [
-            { code: "srt", label: "SRT", on: saved("output.srt", true) },
-            { code: "vtt", label: "VTT", on: saved("output.vtt", false) },
-            { code: "ass", label: "ASS", on: saved("output.ass", false) },
-            { code: "sbv", label: "SBV", on: saved("output.sbv", false) },
-            { code: "lrc", label: "LRC", on: saved("output.lrc", false) }
+            { code: "srt", label: "SRT", on: prefsWin.value("output.srt", true) },
+            { code: "vtt", label: "VTT", on: prefsWin.value("output.vtt", false) },
+            { code: "ass", label: "ASS", on: prefsWin.value("output.ass", false) },
+            { code: "sbv", label: "SBV", on: prefsWin.value("output.sbv", false) },
+            { code: "lrc", label: "LRC", on: prefsWin.value("output.lrc", false) }
         ]
-    }
-
-    function save() {
-        var anyFormat = ["srt", "vtt", "ass", "sbv", "lrc"].some(f => prefsWin.value("output." + f, false))
-        if (!anyFormat) {
-            saveError.text = "Select at least one default subtitle format."
-            nav.currentIndex = prefsWin.sections.findIndex(section => section.name === "Subtitles")
-            return
-        }
-        if (!prefsWin.dirty) { prefsWin.close(); return }
-        if ("ui.theme" in prefsWin._values) appController.applyTheme(prefsWin._values["ui.theme"])
-        prefsController.saveSettings(prefsWin._values)
-    }
-
-    FolderDialog {
-        id: outputFolderPicker
-        title: "Default folder for subtitle files"
-        onAccepted: {
-            var path = appController.localPath(selectedFolder.toString())
-            outputDirText.text = path
-            prefsWin.set("output.directory", path)
-        }
     }
 
     AppDialog {
         id: resetDialog
         title: "Reset all preferences?"
         standardButtons: Dialog.Reset | Dialog.Cancel
+        defaultButton: Dialog.Cancel
         Text {
+            textFormat: Text.PlainText
             width: 340
-            text: "Every preference returns to its default. Downloaded models are not affected."
+            text: "Downloaded models are not affected."
             wrapMode: Text.WordWrap
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontBody
             color: Theme.text
         }
         onReset: {
+            prefsWin._values = ({})
             prefsController.resetDefaults()
             appController.applyTheme("system")
             resetDialog.close()
-        }
-    }
-
-    // Asked when the window closes with unsaved edits. Esc or "Keep editing" goes back to them.
-    AppDialog {
-        id: unsavedDialog
-        title: "Save your changes?"
-        standardButtons: Dialog.Save | Dialog.Discard | Dialog.Cancel
-        defaultButton: Dialog.Save
-        onAboutToShow: {
-            var discard = unsavedDialog.standardButton(Dialog.Discard)
-            if (discard) discard.text = "Don't save"
-            var cancel = unsavedDialog.standardButton(Dialog.Cancel)
-            if (cancel) cancel.text = "Keep editing"
-        }
-        Text {
-            width: 340
-            textFormat: Text.PlainText
-            text: "You changed some preferences. Save them before closing, or close without them."
-            wrapMode: Text.WordWrap
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontBody
-            color: Theme.text
-        }
-        onAccepted: prefsWin.save()
-        onDiscarded: {
-            unsavedDialog.close()
-            prefsWin.dirty = false
-            prefsWin.close()
         }
     }
 
@@ -231,56 +215,102 @@ AppWindow {
             Layout.fillHeight: true
             spacing: 0
 
-            // Section navigation (Up/Down to move, Tab to the content)
+            // Section navigation (Up/Down to move, Tab to the content). The Control holds the focus,
+            // so the ring shows only when it came from the keyboard.
             Rectangle {
                 Layout.fillHeight: true
                 Layout.preferredWidth: 200
-                color: Theme.surfaceAlt
+                // Mica shows behind the sections, as behind the main window's navigation pane.
+                color: prefsWin.mica ? "transparent" : Theme.surfaceAlt
 
-                ListView {
-                    id: nav
-                    objectName: "prefsNav"
+                Control {
+                    id: navBox
                     anchors.fill: parent
-                    anchors.margins: Theme.spaceSm
-                    model: prefsWin.sections
-                    spacing: 2
+                    padding: Theme.spaceSm
                     focus: true
-                    activeFocusOnTab: true
-                    keyNavigationEnabled: true
-                    Accessible.role: Accessible.List
+                    focusPolicy: Qt.TabFocus
+                    Accessible.role: Accessible.PageTabList
                     Accessible.name: "Preference sections"
+                    // The arrow keys are keyboard use too, so they bring up the ring.
+                    Keys.onUpPressed: {
+                        nav.decrementCurrentIndex()
+                        navBox.focusReason = Qt.TabFocusReason
+                        navBox.Accessible.announce(prefsWin.sections[nav.currentIndex].name)
+                    }
+                    Keys.onDownPressed: {
+                        nav.incrementCurrentIndex()
+                        navBox.focusReason = Qt.TabFocusReason
+                        navBox.Accessible.announce(prefsWin.sections[nav.currentIndex].name)
+                    }
 
-                    delegate: ItemDelegate {
-                        id: navItem
-                        required property var modelData
-                        required property int index
-                        width: ListView.view.width
-                        height: 38
-                        highlighted: ListView.isCurrentItem
-                        onClicked: nav.currentIndex = navItem.index
-                        Accessible.name: navItem.modelData.name
+                    contentItem: ListView {
+                        id: nav
+                        objectName: "prefsNav"
+                        model: prefsWin.sections
+                        spacing: 2
+                        interactive: false
 
-                        contentItem: RowLayout {
-                            spacing: Theme.spaceSm
-                            Icon {
-                                name: navItem.modelData.icon
-                                size: 14
-                                color: navItem.highlighted ? Theme.accent : Theme.textMuted
+                        delegate: ItemDelegate {
+                            id: navItem
+                            required property var modelData
+                            required property int index
+                            width: ListView.view.width
+                            height: 38
+                            focusPolicy: Qt.NoFocus
+                            hoverEnabled: true
+                            highlighted: ListView.isCurrentItem
+                            onClicked: {
+                                nav.currentIndex = navItem.index
+                                navBox.forceActiveFocus(Qt.MouseFocusReason)
                             }
-                            Text {
-                                Layout.fillWidth: true
-                                text: navItem.modelData.name
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontBody
-                                font.weight: navItem.highlighted ? Font.DemiBold : Font.Normal
-                                color: Theme.text
+                            Accessible.name: navItem.modelData.name
+                            Accessible.role: Accessible.PageTab
+                            Accessible.selectable: true
+                            Accessible.selected: navItem.highlighted
+
+                            contentItem: RowLayout {
+                                spacing: Theme.spaceSm
+                                // In the title's color, filled for the chosen section, and answering
+                                // the pointer like a button's icon.
+                                MotionIcon {
+                                    name: navItem.modelData.icon
+                                    size: Theme.iconLg
+                                    color: Theme.text
+                                    selectable: true
+                                    selected: navItem.highlighted
+                                    hovered: navItem.hovered
+                                    down: navItem.down
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    Layout.fillWidth: true
+                                    text: navItem.modelData.name
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontBody
+                                    font.weight: navItem.highlighted ? Font.DemiBold : Font.Normal
+                                    color: Theme.text
+                                    elide: Text.ElideRight
+                                }
                             }
-                        }
-                        background: Rectangle {
-                            radius: Theme.radius
-                            color: navItem.highlighted ? Theme.accentSoft : (navItem.hovered ? Theme.surfaceHover : "transparent")
-                            border.width: nav.activeFocus && navItem.highlighted ? 2 : 0
-                            border.color: Theme.focusRing
+                            // As the main window's navigation pane: the section in view and the one
+                            // under the pointer fill lightly, the section in view has the accent
+                            // mark, and the keyboard's ring shows on it.
+                            background: Rectangle {
+                                radius: Theme.radius
+                                color: navItem.highlighted || navItem.hovered ? Theme.hoverLayer : "transparent"
+                                border.width: Theme.focusRingWidth
+                                border.color: navBox.visualFocus && navItem.highlighted ? Theme.focusRing : "transparent"
+                                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Theme.easeOut } }
+                                Rectangle {
+                                    visible: navItem.highlighted
+                                    x: 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 3
+                                    height: 16
+                                    radius: 1.5
+                                    color: Theme.accentFill
+                                }
+                            }
                         }
                     }
                 }
@@ -293,16 +323,37 @@ AppWindow {
                 Layout.fillHeight: true
                 currentIndex: nav.currentIndex
 
+                // General
+                Page {
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Appearance"
+                        SettingRow {
+                            label: "App theme"
+                            fillControl: true
+                            StyledComboBox {
+                                id: themeCombo
+                                Layout.fillWidth: true
+                                accessibleName: "App theme"
+                                model: prefsController.themeOptions
+                                onActivated: {
+                                    prefsWin.set("ui.theme", currentValue)
+                                    appController.applyTheme(currentValue)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Performance
                 Page {
                     Card {
                         Layout.fillWidth: true
                         title: "This PC"
-                        description: "The profile is recommended from the GPU, memory, and processor, measured each time the app starts."
-                        iconName: "speed"
                         FormRow {
                             label: "Hardware"
                             Text {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 text: performanceController.detecting ? "Measuring..."
                                     : (prefsWin.saved("performance.hardware", "") || "Not measured yet")
@@ -315,16 +366,24 @@ AppWindow {
                                 text: "Detect again"
                                 iconName: "sync"
                                 enabled: !performanceController.detecting
-                                toolTipText: "Measure this PC's GPU, memory, and processor again"
                                 onClicked: performanceController.detect()
+                            }
+                        }
+                        SettingRow {
+                            label: "Keep the PC responsive"
+                            hint: "Leaves a processor thread free for Windows."
+                            AppSwitch {
+                                id: keepResponsiveSwitch
+                                onToggled: prefsWin.set("performance.keep_responsive", checked)
+                                accessibleName: "Keep the PC responsive"
                             }
                         }
                     }
                     Card {
                         Layout.fillWidth: true
                         title: "Performance profile"
-                        description: "Decides which model each feature uses when its choice is Automatic. Choose Custom to pick every model here; a model chosen on another page also overrides the profile for that feature."
-                        FormRow {
+                        description: "Which models Automatic uses."
+                        SettingRow {
                             label: "Profile"
                             hint: {
                                 var code = prefsWin.profileCode
@@ -332,11 +391,11 @@ AppWindow {
                                 var recommended = prefsWin.saved("performance.recommended", "")
                                 return info.hint + (code && code === recommended ? " Recommended for this PC." : "")
                             }
+                            fillControl: true
                             StyledComboBox {
                                 id: profileCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Performance profile"
-                                toolTipText: "Maximum quality for strong GPUs, Balanced for mid-range PCs, Light for any PC, or Custom to choose each model yourself."
                                 model: performanceController.profileOptions
                                 value: prefsWin.profileCode
                                 onActivated: prefsWin.set("performance.profile", currentValue)
@@ -349,7 +408,10 @@ AppWindow {
                                 required property var modelData
                                 label: modelData.feature
                                 Text {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
+                                    // On the label's line: FormRow lowers its label to centre it on a control.
+                                    Layout.topMargin: Theme.spaceSm
                                     text: modelData.choice
                                     wrapMode: Text.WordWrap
                                     font.family: Theme.fontFamily
@@ -364,71 +426,45 @@ AppWindow {
                             id: customPickers
                             readonly property var automatic: { void prefsController.settings; return prefsController.profileSummary("custom", {}) }
                             model: prefsWin.customProfile ? [
-                                { feature: "Subtitle generation", key: "model.name", options: prefsController.modelOptions,
-                                  tip: "Which Whisper model transcribes speech." },
-                                { feature: "Translation", key: "translation.engine", options: prefsController.translationEngineOptions,
-                                  tip: "Which offline model translates subtitles." },
-                                { feature: "Transliteration", key: "transliteration.engine", options: prefsController.translitEngineOptions,
-                                  tip: "Rule-based is instant; neural is more natural but downloads a model." },
-                                { feature: "Dubbing", key: "dubbing.mode", options: prefsController.dubModeOptions,
-                                  tip: "Clone each original speaker, or use natural or light stock voices." }
+                                { feature: "Subtitle generation", key: "model.name", options: prefsController.modelOptions },
+                                { feature: "Translation", key: "translation.engine", options: prefsController.translationEngineOptions },
+                                { feature: "Transliteration", key: "transliteration.engine", options: prefsController.translitEngineOptions },
+                                { feature: "Dubbing", key: "dubbing.mode", options: prefsController.dubModeOptions }
                             ] : []
-                            delegate: FormRow {
+                            delegate: SettingRow {
                                 id: customRow
                                 required property var modelData
                                 required property int index
                                 label: customRow.modelData.feature
                                 hint: "Automatic: " + (customPickers.automatic[customRow.index] || { choice: "" }).choice
+                                fillControl: true
                                 StyledComboBox {
                                     Layout.fillWidth: true
                                     accessibleName: customRow.modelData.feature + " model"
-                                    toolTipText: customRow.modelData.tip
                                     model: customRow.modelData.options
                                     value: prefsWin.value(customRow.modelData.key, "auto")
                                     onActivated: prefsWin.set(customRow.modelData.key, currentValue)
                                 }
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             visible: prefsWin.customProfile
                             label: "Voice cloning quality"
                             hint: (prefsController.dubQualityOptions.find(q => q.code === prefsWin.value("dubbing.quality", "auto")) || { hint: "" }).hint
+                            fillControl: true
                             StyledComboBox {
                                 Layout.fillWidth: true
                                 accessibleName: "Voice cloning quality"
-                                toolTipText: "How carefully OmniVoice refines each cloned line: full quality, or fast mode at a quarter of the time."
                                 model: prefsController.dubQualityOptions
                                 value: prefsWin.value("dubbing.quality", "auto")
                                 onActivated: prefsWin.set("dubbing.quality", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: ""
                             AppButton {
                                 text: "Use Automatic for every model"
-                                toolTipText: "Set the transcription, translation, transliteration, and dubbing models and the voice cloning quality back to Automatic"
                                 onClicked: prefsWin.useAutomaticModels()
-                            }
-                            Item { Layout.fillWidth: true }
-                        }
-                    }
-                }
-
-                // Appearance
-                Page {
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Theme"
-                        description: "System follows your Windows light or dark mode setting."
-                        FormRow {
-                            label: "App theme"
-                            StyledComboBox {
-                                id: themeCombo
-                                Layout.fillWidth: true
-                                accessibleName: "App theme"
-                                toolTipText: "Light, dark, or follow the Windows setting."
-                                model: prefsController.themeOptions
-                                onActivated: prefsWin.set("ui.theme", currentValue)
                             }
                         }
                     }
@@ -438,27 +474,27 @@ AppWindow {
                 Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Default transcription settings"
-                        description: "Used by the Generate tab and new workflow steps; you can still change them there."
-                        FormRow {
+                        title: "Transcription"
+                        description: "For the Generate tab and new workflow steps."
+                        SettingRow {
                             label: "Model"
+                            fillControl: true
                             StyledComboBox {
                                 id: modelCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default model"
-                                toolTipText: "Model selected on the main window when the app starts."
                                 model: prefsController.modelOptions
                                 value: prefsWin.value("model.name", "auto")
                                 onActivated: prefsWin.set("model.name", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Spoken language"
+                            fillControl: true
                             StyledComboBox {
                                 id: languageCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default spoken language"
-                                toolTipText: "Spoken language selected on the main window when the app starts."
                                 model: prefsController.languageOptions
                                 onActivated: prefsWin.set("transcription.language", currentValue || null)
                             }
@@ -467,28 +503,26 @@ AppWindow {
                     Card {
                         Layout.fillWidth: true
                         title: "Performance"
-                        FormRow {
+                        SettingRow {
                             label: "Run on"
-                            hint: "Automatic uses an NVIDIA GPU when its CUDA libraries are installed (an older one only when it beats the CPU), otherwise the CPU."
+                            hint: "Automatic uses an NVIDIA GPU when it is faster."
+                            fillControl: true
                             StyledComboBox {
                                 id: deviceCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Compute device"
-                                toolTipText: "Where speech recognition runs. Automatic tries an NVIDIA GPU and falls back to the CPU."
                                 model: prefsController.deviceOptions
                                 onActivated: prefsWin.set("model.device", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Skip silence and music"
-                            hint: "Faster, and avoids made-up text in long silent parts. Turn off if quiet speech is missed."
+                            hint: "Turn off if quiet speech is missed."
                             AppSwitch {
                                 id: vadSwitch
                                 onToggled: prefsWin.set("transcription.vad_filter", checked)
                                 accessibleName: "Skip silence and music"
-                                toolTipText: "Voice activity detection: skips non-speech audio. Faster and prevents made-up text in silent parts."
                             }
-                            Item { Layout.fillWidth: true }
                         }
                     }
                 }
@@ -497,40 +531,40 @@ AppWindow {
                 Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Default translation"
-                        description: "Used by the Translate tab and new workflow steps. Models download the first time a pair is used."
-                        FormRow {
+                        title: "Translation"
+                        description: "For the Translate tab and new workflow steps."
+                        SettingRow {
                             label: "Translation model"
                             hint: (prefsController.translationEngineOptions[translationEngineCombo.currentIndex] || { hint: "" }).hint
+                            fillControl: true
                             StyledComboBox {
                                 id: translationEngineCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default translation model"
-                                toolTipText: "Which offline model translates subtitles."
                                 model: prefsController.translationEngineOptions
                                 value: prefsWin.value("translation.engine", "auto")
                                 onActivated: prefsWin.set("translation.engine", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Translate from"
-                            hint: "Detect reads the language from names like movie_en.srt, or from the tab a file came from."
+                            hint: "Detect reads names such as movie_en.srt."
+                            fillControl: true
                             StyledComboBox {
                                 id: sourceCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default source language"
-                                toolTipText: "Language the subtitles are written in."
                                 model: prefsController.sourceOptions
                                 onActivated: prefsWin.set("translation.source_lang", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Translate to"
+                            fillControl: true
                             StyledComboBox {
                                 id: targetCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default translation language"
-                                toolTipText: "Language subtitles are translated into."
                                 model: prefsController.targetOptions
                                 onActivated: prefsWin.set("translation.target_lang", currentValue)
                             }
@@ -542,38 +576,38 @@ AppWindow {
                 Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Default transliteration"
-                        description: "Used by the Transliterate tab and new workflow steps."
-                        FormRow {
+                        title: "Transliteration"
+                        description: "For the Transliterate tab and new workflow steps."
+                        SettingRow {
                             label: "From"
+                            fillControl: true
                             StyledComboBox {
                                 id: translitSourceCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default source script"
-                                toolTipText: "Script the subtitles are written in. Automatic uses the script of each subtitle's language."
                                 model: prefsController.translitSourceOptions
                                 onActivated: prefsWin.set("transliteration.source", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "To"
+                            fillControl: true
                             StyledComboBox {
                                 id: translitTargetCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default target script"
-                                toolTipText: "Script to rewrite the subtitles in."
                                 model: prefsController.translitSchemeOptions
                                 onActivated: prefsWin.set("transliteration.target", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Engine"
-                            hint: "Neural gives more natural results but downloads a larger model on first use."
+                            hint: "Neural is more natural, with a larger download."
+                            fillControl: true
                             StyledComboBox {
                                 id: translitEngineCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default transliteration engine"
-                                toolTipText: "Rule-based is instant; neural is more natural but downloads a model."
                                 model: prefsController.translitEngineOptions
                                 value: prefsWin.value("transliteration.engine", "auto")
                                 onActivated: prefsWin.set("transliteration.engine", currentValue)
@@ -586,36 +620,36 @@ AppWindow {
                 Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Default dubbing"
-                        description: "Used by the Dub tab and new workflow steps."
-                        FormRow {
+                        title: "Dubbing"
+                        description: "For the Dub tab and new workflow steps."
+                        SettingRow {
                             label: "Voices"
                             hint: dubModeCombo.currentIndex >= 0 ? prefsController.dubModeOptions[dubModeCombo.currentIndex].hint : ""
+                            fillControl: true
                             StyledComboBox {
                                 id: dubModeCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Default dubbing voices"
-                                toolTipText: "Clone each original speaker, or use natural or light stock voices."
                                 model: prefsController.dubModeOptions
                                 value: prefsWin.value("dubbing.mode", "auto")
                                 onActivated: prefsWin.set("dubbing.mode", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Speakers"
-                            hint: "For voice cloning: give each detected speaker their own voice, or use one voice for everyone."
+                            hint: "For voice cloning."
+                            fillControl: true
                             StyledComboBox {
                                 id: speakersCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Speakers"
-                                toolTipText: "How voice cloning treats several people talking."
                                 model: prefsController.speakerOptions
                                 onActivated: prefsWin.set("dubbing.speakers", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Fastest speech"
-                            hint: "Lines that don't fit their time are spoken faster up to this speed, then may run up to a second over; only longer ones are cut short."
+                            hint: "For lines that don't fit their time."
                             StyledSpinBox {
                                 id: speedupSpin
                                 from: Math.round(prefsController.speedupRange[0] * 100)
@@ -625,40 +659,36 @@ AppWindow {
                                 valueFromText: (text, locale) => Math.round(parseFloat(text) * 100)
                                 onValueModified: prefsWin.set("dubbing.max_speedup", value / 100)
                                 Accessible.name: "Fastest speech"
-                                toolTipText: "1.00x never speeds speech up; 1.35x is barely noticeable."
                             }
-                            Item { Layout.fillWidth: true }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Save the dub as"
+                            fillControl: true
                             StyledComboBox {
                                 id: dubOutputCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Save the dub as"
-                                toolTipText: "A new audio track in a copy of the video (.mkv), or a separate WAV file."
                                 model: prefsController.dubOutputOptions
                                 onActivated: prefsWin.set("dubbing.output", currentValue)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Play the dub by default"
-                            hint: "Players start with the dubbed track; the original stays selectable."
+                            hint: "The original stays selectable."
                             AppSwitch {
                                 id: defaultTrackSwitch
                                 onToggled: prefsWin.set("dubbing.default_track", checked)
                                 accessibleName: "Play the dub by default"
-                                toolTipText: "Mark the dubbed track as the default audio track."
                             }
-                            Item { Layout.fillWidth: true }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Run on"
-                            hint: "Automatic times Kokoro and Piper voices on each supported GPU (NVIDIA, AMD, Intel, or Apple) and the CPU and keeps the fastest until the app closes. OmniVoice uses a strong GPU straight away and times a smaller one against the CPU; XTTS-v2 uses the first GPU that works."
+                            hint: "Automatic finds the fastest."
+                            fillControl: true
                             StyledComboBox {
                                 id: dubDeviceCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Dubbing device"
-                                toolTipText: "Where speech is generated."
                                 model: prefsController.dubDeviceOptions
                                 onActivated: prefsWin.set("dubbing.device", currentValue)
                             }
@@ -670,7 +700,7 @@ AppWindow {
                 Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Default formats"
+                        title: "Formats"
                         Flow {
                             Layout.fillWidth: true
                             spacing: Theme.spaceSm
@@ -680,7 +710,7 @@ AppWindow {
                                     required property var modelData
                                     text: modelData.label
                                     checked: modelData.on
-                                    onToggled: prefsWin.set("output." + modelData.code, checked)
+                                    onToggled: prefsWin.setFormat(modelData.code, checked)
                                 }
                             }
                         }
@@ -688,8 +718,7 @@ AppWindow {
                     Card {
                         Layout.fillWidth: true
                         title: "Line layout"
-                        description: "Cues are split at sentence ends and pauses to fit these limits. Chinese and Japanese use shorter lines."
-                        FormRow {
+                        SettingRow {
                             label: "Characters per line"
                             hint: "42 is the broadcast standard."
                             StyledSpinBox {
@@ -698,11 +727,9 @@ AppWindow {
                                 to: prefsController.lineLengthRange[1]
                                 onValueModified: prefsWin.set("output.max_line_length", value)
                                 Accessible.name: "Characters per line"
-                                toolTipText: "Longest line a subtitle may have before it wraps."
                             }
-                            Item { Layout.fillWidth: true }
                         }
-                        FormRow {
+                        SettingRow {
                             label: "Lines per subtitle"
                             StyledSpinBox {
                                 id: maxLinesSpin
@@ -710,45 +737,29 @@ AppWindow {
                                 to: prefsController.maxLinesRange[1]
                                 onValueModified: prefsWin.set("output.max_lines", value)
                                 Accessible.name: "Lines per subtitle"
-                                toolTipText: "Most lines shown on screen at once. Longer speech is split into more subtitles."
                             }
-                            Item { Layout.fillWidth: true }
                         }
                     }
                     Card {
                         Layout.fillWidth: true
                         title: "Save location"
+                        // The same folder box as each tab's Output card.
                         FormRow {
-                            label: "Default folder"
-                            Text {
-                                id: outputDirText
-                                Layout.fillWidth: true
-                                text: ""
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontBody
-                                color: text ? Theme.text : Theme.textMuted
-                                elide: Text.ElideMiddle
-                                Accessible.name: "Default folder: " + (text || "same folder as each source file")
+                            label: "Folder"
+                            FolderField {
+                                id: outputDirField
+                                dialogTitle: "Default folder for subtitle files"
+                                accessibleName: "Default folder"
+                                onPicked: folder => {
+                                    var path = appController.localPath(folder.toString())
+                                    outputDirField.folder = path
+                                    prefsWin.set("output.directory", path)
+                                }
+                                onCleared: {
+                                    outputDirField.folder = ""
+                                    prefsWin.set("output.directory", "")
+                                }
                             }
-                            AppButton {
-                                text: "Browse..."
-                                toolTipText: "Choose a default folder for all subtitle files"
-                                onClicked: outputFolderPicker.open()
-                            }
-                            AppButton {
-                                kind: "ghost"
-                                text: "Use source folder"
-                                visible: outputDirText.text.length > 0
-                                onClicked: { outputDirText.text = ""; prefsWin.set("output.directory", "") }
-                            }
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            visible: outputDirText.text.length === 0
-                            text: "Subtitles are saved next to each source file."
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontCaption
-                            color: Theme.textMuted
                         }
                     }
                 }
@@ -759,49 +770,54 @@ AppWindow {
                         Layout.fillWidth: true
                         title: "Updates"
                         description: updateController.canSelfUpdate
-                            ? "CC-Gen-Ultimate asks GitHub at most once a day whether a newer version is out. The request carries only the app's name and version; your media, subtitles, and settings never leave this PC. An update installs only after its publisher signature and checksums match. When only the app changed, the update is a small patch instead of the whole installer."
-                            : "This copy runs from an unpacked folder, so it can't replace itself. CC-Gen-Ultimate still tells you when a new version is out, with a link to download it."
-                        FormRow {
+                            ? "Only the app's name and version are sent to GitHub."
+                            : "This copy can't update itself. It links to new versions."
+                        SettingRow {
                             label: "Check automatically"
-                            hint: "Once a day while CC-Gen-Ultimate is open."
-                            Item { Layout.fillWidth: true }
                             AppSwitch {
                                 id: autoCheckSwitch
                                 accessibleName: "Check for updates automatically"
                                 onToggled: prefsWin.set("updates.auto_check", checked)
                             }
                         }
-                        FormRow {
+                        SettingRow {
                             visible: updateController.canSelfUpdate
                             label: "Install automatically"
-                            hint: updateController.needsApproval
-                                ? "Downloads in the background and installs when you close CC-Gen-Ultimate, after Windows asks for administrator approval. Not on a metered connection."
-                                : "Downloads in the background and installs when you close CC-Gen-Ultimate. Not on a metered connection."
-                            Item { Layout.fillWidth: true }
+                            hint: updateController.needsApproval ? "When you close the app, after Windows asks for approval."
+                                                                 : "When you close the app."
                             AppSwitch {
                                 id: autoInstallSwitch
                                 accessibleName: "Install updates automatically"
                                 onToggled: prefsWin.set("updates.auto_install", checked)
                             }
                         }
+                        // Only automatic downloads wait; with installs off, nothing downloads on its own.
+                        SettingRow {
+                            visible: updateController.canSelfUpdate
+                            enabled: autoInstallSwitch.checked
+                            label: "Update on metered connections"
+                            AppSwitch {
+                                id: allowMeteredSwitch
+                                accessibleName: "Update on metered connections"
+                                onToggled: prefsWin.set("updates.allow_metered", checked)
+                            }
+                        }
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: Theme.spaceMd
-                            AppButton {
-                                text: "Check now"
-                                iconName: "sync"
-                                enabled: updateController.status !== "checking" && updateController.status !== "downloading"
-                                toolTipText: "Ask GitHub whether a newer version is out"
-                                onClicked: updateController.checkNow()
+                            UpdateButton {
+                                id: updateButton
+                                controller: updateController
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 2
                                 Text {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     visible: text !== ""
-                                    text: updateController.message
-                                    font.family: Theme.fontFamily
+                                    text: [updateController.message, updateButton.waitText].filter(line => line.length > 0).join("\n")
+                                    font.family: Theme.fontFamilySmall
                                     font.pixelSize: Theme.fontCaption
                                     color: updateController.status === "error" ? Theme.danger : Theme.text
                                     wrapMode: Text.WordWrap
@@ -809,10 +825,11 @@ AppWindow {
                                     Accessible.name: text
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     visible: text !== ""
                                     text: prefsWin.lastChecked()
-                                    font.family: Theme.fontFamily
+                                    font.family: Theme.fontFamilySmall
                                     font.pixelSize: Theme.fontCaption
                                     color: Theme.textMuted
                                     wrapMode: Text.WordWrap
@@ -822,26 +839,25 @@ AppWindow {
                     }
                 }
 
-                // Advanced
+                // Logs
                 Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Logging"
-                        description: "Logs stay on this computer. Attach them when reporting a problem."
+                        title: "Logs"
+                        description: "Logs stay on this PC."
                         trailing: AppSwitch {
                             id: logsSwitch
                             onToggled: prefsWin.set("logging.enable_logs", checked)
                             accessibleName: "Write log files"
-                            toolTipText: "Keep a log file to help diagnose problems."
                         }
-                        FormRow {
-                            label: "Detail"
+                        SettingRow {
+                            label: "What to log"
                             enabled: logsSwitch.checked
+                            fillControl: true
                             StyledComboBox {
                                 id: logLevelCombo
                                 Layout.fillWidth: true
                                 accessibleName: "Log detail"
-                                toolTipText: "How much is written to the log file."
                                 model: prefsController.logLevelOptions
                                 onActivated: prefsWin.set("logging.log_level", currentValue)
                             }
@@ -851,19 +867,18 @@ AppWindow {
                             AppButton {
                                 text: "Open logs folder"
                                 iconName: "folderOpen"
-                                toolTipText: "Show the log files in File Explorer"
                                 onClicked: appController.openLogsFolder()
                             }
                             AppButton {
                                 kind: "danger"
                                 text: "Clear logs"
                                 iconName: "delete"
-                                toolTipText: "Delete the contents of the log files"
                                 onClicked: clearedText.text = appController.clearLogs() ? "Logs cleared." : "Couldn't clear the logs."
                             }
                             Text {
                                 id: clearedText
-                                font.family: Theme.fontFamily
+                                textFormat: Text.PlainText
+                                font.family: Theme.fontFamilySmall
                                 font.pixelSize: Theme.fontCaption
                                 color: Theme.textMuted
                             }
@@ -885,42 +900,31 @@ AppWindow {
 
             AppButton {
                 kind: "ghost"
-                text: "Reset to defaults"
-                toolTipText: "Restore every preference to its original value"
+                text: "Reset to defaults..."
                 onClicked: resetDialog.open()
             }
             Text {
-                id: saveError
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
-                font.family: Theme.fontFamily
+                text: prefsWin._status || "Changes are saved as you make them."
+                font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
-                color: Theme.danger
+                color: prefsWin._failed && prefsWin._status ? Theme.danger : Theme.textMuted
                 wrapMode: Text.WordWrap
-            }
-            Text {
-                visible: prefsWin.dirty && saveError.text.length === 0
-                text: "Unsaved changes"
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontCaption
-                color: Theme.textMuted
-            }
-            AppButton {
-                text: "Cancel"
-                toolTipText: "Close without saving (Esc). If you changed something, you're asked first."
-                onClicked: prefsWin.close()
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
             AppButton {
                 kind: "primary"
-                text: "Save"
-                toolTipText: "Save and close (Ctrl+S)"
-                onClicked: prefsWin.save()
+                text: "Close"
+                onClicked: prefsWin.close()
             }
         }
     }
 
-    // A scrollable column of cards for one preferences section. A Flickable whose bar draws over
-    // the cards' margin, not a ScrollView, so the cards' width never depends on whether the bar
-    // shows; FocusScroll scrolls to the control Tab moves to.
+    // A scrollable column of cards for one preferences section. A Flickable whose bar sits in the
+    // cards' margin (wider than Theme.scrollLane), not a ScrollView, so the cards' width never
+    // depends on whether the bar shows; FocusScroll scrolls to the control Tab moves to.
     component Page: Flickable {
         id: page
         default property alias cards: column.data
@@ -928,7 +932,7 @@ AppWindow {
         contentHeight: column.implicitHeight + 2 * Theme.spaceLg
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: AppScrollBar {}
 
         FocusScroll { flickable: page }
 

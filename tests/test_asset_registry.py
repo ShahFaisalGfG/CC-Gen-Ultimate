@@ -3,7 +3,7 @@
 import errno
 import os
 from collections import namedtuple
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -269,7 +269,8 @@ class TestDownloadAsset:
         with patch("ccgen.utils.asset_registry.download_progress"):
             with patch("ccgen.utils.asset_registry.WhisperModel") as mock_model:
                 download_asset("whisper:tiny")
-        mock_model.assert_called_once_with("tiny", device="cpu", compute_type="int8")
+        # The processor's thread count is covered in test_keep_responsive.py.
+        mock_model.assert_called_once_with("tiny", device="cpu", compute_type="int8", cpu_threads=ANY)
 
     def test_translation_dispatches_to_install_pair(self):
         with patch("ccgen.utils.asset_registry.install_pair") as mock_install:

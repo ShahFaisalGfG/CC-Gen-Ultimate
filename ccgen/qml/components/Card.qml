@@ -52,6 +52,7 @@ Rectangle {
                 spacing: 2
 
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: card.title
                     font.family: Theme.fontFamily
@@ -63,10 +64,11 @@ Rectangle {
                     Accessible.name: card.title
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     visible: card.description.length > 0
                     text: card.description
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.textMuted
                     wrapMode: Text.WordWrap

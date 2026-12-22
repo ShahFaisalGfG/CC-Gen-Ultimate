@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ccgen.ui.boot_thread import BootThread
 from ccgen.ui.splash_screen import SplashScreen
+from ccgen.ui.window_chrome import WindowChrome, mica_available
 from ccgen.utils.app_mutex import hold_app_mutexes
 from ccgen.utils.helpers import resource_path
 from ccgen.utils.launch import LaunchRequest, parse_arguments, plan_launch
@@ -52,6 +53,7 @@ class _Startup:
         self._assets_ctrl = None
         self._performance_ctrl = None
         self._update_ctrl = None
+        self._window_chrome = None
 
         self._splash = SplashScreen(resource_path("ccgen/assets/icons/Square310x310Logo.scale-100.png"))
         self._splash.show()
@@ -106,6 +108,11 @@ class _Startup:
             update_ctrl.set_busy_sources([*task_ctrls.values(), assets_ctrl])
             prefs_ctrl.settingsChanged.connect(update_ctrl.preferencesChanged)
 
+            # Windows' own frame and Mica for every AppWindow; Mica shows through a window whose
+            # surface has an alpha channel, which Qt Quick sets up only when asked before any window.
+            chrome = WindowChrome()
+            if mica_available():
+                QQuickWindow.setDefaultAlphaBuffer(True)
             engine = QQmlApplicationEngine()
             ctx = engine.rootContext()
             ctx.setContextProperty("appController",    app_ctrl)
@@ -113,6 +120,7 @@ class _Startup:
             ctx.setContextProperty("modelsController", assets_ctrl)
             ctx.setContextProperty("performanceController", performance_ctrl)
             ctx.setContextProperty("updateController", update_ctrl)
+            ctx.setContextProperty("windowChrome", chrome)
             for key, controller in task_ctrls.items():
                 ctx.setContextProperty(f"{key}Controller", controller)
 
@@ -134,6 +142,7 @@ class _Startup:
             self._assets_ctrl = assets_ctrl
             self._performance_ctrl = performance_ctrl
             self._update_ctrl = update_ctrl
+            self._window_chrome = chrome
             root = engine.rootObjects()[0]
             self._splash.close()
             if isinstance(root, QQuickWindow):
@@ -256,6 +265,9 @@ def _update_config():
         return (bool(updates.get("auto_check", UpdateDefaults.AUTO_CHECK)),
                 bool(updates.get("auto_install", UpdateDefaults.AUTO_INSTALL)))
 
+    def allow_metered() -> bool:
+        return bool(load_settings().get("updates", {}).get("allow_metered", UpdateDefaults.ALLOW_METERED))
+
     def log(message: str, error: bool) -> None:
         _log.log(logging.WARNING if error else logging.INFO, message)
 
@@ -284,6 +296,7 @@ def _update_config():
         edition=edition,
         runtime_id=runtime_id,
         extra_args=extra_args,
+        allow_metered=allow_metered,
     )
 
 
@@ -305,8 +318,9 @@ def main() -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "windows")
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 
-    QQuickStyle.setStyle("Material")
-    _log.debug("QML style set to Material")
+    # Material, with the app's own tooltip (ccgen/qml/CcgenStyle); found through the engine's import path.
+    QQuickStyle.setStyle("CcgenStyle")
+    _log.debug("QML style set to CcgenStyle")
 
     app = QApplication(sys.argv)
     launch = parse_arguments(sys.argv[1:])

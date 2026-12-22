@@ -19,7 +19,10 @@ ColumnLayout {
     }
     Text {
         textFormat: Text.PlainText
+        // As wide as the list allows (up to 460), so a long line wraps instead of running past it;
+        // the same for the text below.
         Layout.alignment: Qt.AlignHCenter
+        Layout.fillWidth: true
         Layout.maximumWidth: 460
         text: empty.title
         font.family: Theme.fontFamily
@@ -34,6 +37,7 @@ ColumnLayout {
     Text {
         textFormat: Text.PlainText
         Layout.alignment: Qt.AlignHCenter
+        Layout.fillWidth: true
         Layout.maximumWidth: 460
         visible: empty.text.length > 0
         text: empty.text

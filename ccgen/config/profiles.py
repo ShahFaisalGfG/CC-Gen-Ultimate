@@ -36,23 +36,22 @@ class ProfileInfo:
 PROFILES: tuple[ProfileInfo, ...] = (
     ProfileInfo(
         PROFILE_QUALITY, "Maximum quality",
-        "The largest, most accurate models, run on an NVIDIA GPU with 8 GB or more.",
+        "The most accurate. For NVIDIA GPUs with 8 GB or more.",
     ),
     ProfileInfo(
         PROFILE_BALANCED, "Balanced",
-        "Near-best accuracy at a fraction of the time; for GPUs with 4-8 GB or fast CPUs.",
+        "Near-best and faster. For GPUs with 4 to 8 GB, or fast CPUs.",
     ),
     ProfileInfo(
         PROFILE_LIGHT, "Light",
-        "The fastest models that still translate faithfully and clone voices; for any PC.",
+        "The fastest. For any PC.",
     ),
 )
 PROFILE_KEYS = tuple(p.key for p in PROFILES)
 PROFILE_CUSTOM = "custom"
 CUSTOM_PROFILE = ProfileInfo(
     PROFILE_CUSTOM, "Custom",
-    "Choose each feature's model and the voice cloning quality below; Automatic picks what this PC's "
-    "recommended profile would.",
+    "Choose each model below.",
 )
 # What the Performance page offers: the three profiles, then Custom.
 PROFILE_CHOICES: tuple[ProfileInfo, ...] = (*PROFILES, CUSTOM_PROFILE)
@@ -167,9 +166,7 @@ def dub_engine(choice: str, profile: str, quality: str = AUTO) -> DubChoice:
     """The dubbing mode for a mode setting, and whether it runs fast: as `quality` says, or with
     "auto" fast except on Maximum quality.
 
-    Automatic clones voices with OmniVoice, except on the Light profile: there a first dub would
-    mean a 3.7 GB download and slow speech on most PCs, so it uses Kokoro's stock voices (Piper for
-    the languages Kokoro doesn't speak), which are small, fast, and free for any use.
+    Automatic clones voices with OmniVoice on every profile, in its fast mode on Balanced and Light.
     """
     if quality == AUTO:
         fast = normalize(profile) != PROFILE_QUALITY
@@ -177,8 +174,6 @@ def dub_engine(choice: str, profile: str, quality: str = AUTO) -> DubChoice:
         fast = quality == DubbingDefaults.QUALITY_FAST
     if choice != AUTO:
         return DubChoice(choice, fast)
-    if normalize(profile) == PROFILE_LIGHT:
-        return DubChoice(DubbingDefaults.MODE_KOKORO, fast, automatic=True)
     return DubChoice(DubbingDefaults.MODE_OMNIVOICE, fast, automatic=True)
 
 
@@ -187,7 +182,7 @@ def describe(profile: str) -> list[tuple[str, str]]:
     profile = normalize(profile)
     translit = "neural where available" if profile != PROFILE_LIGHT else "rule-based"
     speed = "full quality" if profile == PROFILE_QUALITY else "fast mode"
-    dubbing = "Kokoro and Piper stock voices" if profile == PROFILE_LIGHT else f"OmniVoice voice cloning, {speed}"
+    dubbing = f"OmniVoice voice cloning, {speed}"
     return [
         ("Subtitle generation", f"Whisper {WHISPER_MODELS[profile]}"),
         ("Translation", "OPUS-MT, with Hy-MT2 into Japanese, Korean, and Chinese and from Japanese and Korean"),

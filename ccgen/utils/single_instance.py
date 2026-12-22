@@ -70,6 +70,8 @@ _WaitForSingleObject = _api(_kernel32, "WaitForSingleObject", wintypes.DWORD, wi
 _ReleaseMutex = _api(_kernel32, "ReleaseMutex", wintypes.BOOL, wintypes.HANDLE)
 _GetNamedPipeServerProcessId = _api(_kernel32, "GetNamedPipeServerProcessId", wintypes.BOOL,
                                     wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG))
+_PeekNamedPipe = _api(_kernel32, "PeekNamedPipe", wintypes.BOOL, wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                      wintypes.LPVOID, wintypes.LPVOID, wintypes.LPVOID)
 _OpenProcessToken = _api(_advapi32, "OpenProcessToken", wintypes.BOOL,
                          wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
 _GetTokenInformation = _api(_advapi32, "GetTokenInformation", wintypes.BOOL, wintypes.HANDLE, ctypes.c_int,
@@ -128,6 +130,10 @@ class SingleInstance(QObject):
         """Stop listening for later launches (on exit)."""
         if self._server is not None:
             self._server.close()
+            # A sender still connected is hung up on now: its socket would otherwise report that
+            # while it is being destroyed with the window, which can crash the process.
+            for sock in self._server.findChildren(QLocalSocket):
+                sock.abort()
             self._server = None
 
     # ── Sending (a later launch) ─────────────────────────────────────────────
@@ -190,10 +196,13 @@ class SingleInstance(QObject):
             _log.warning("Could not read a message from another CC-Gen-Ultimate launch: %s", error)
             sock.disconnectFromServer()
             return
-        sock.write(_ACK)
-        if not sock.waitForBytesWritten(_ACK_WRITE_MS):
+        # Asked before answering: a sender hangs up as soon as it has the answer, and the wait below
+        # then fails just as it does for one that had stopped waiting, whose request must be dropped.
+        if not _sender_waits(sock):
             _log.info("A later CC-Gen-Ultimate launch stopped waiting and opened its own window")
             return
+        sock.write(_ACK)
+        sock.waitForBytesWritten(_ACK_WRITE_MS)
         if self._attached:
             self.launchReceived.emit(request)
         else:
@@ -250,6 +259,11 @@ def _own_sid() -> str:
     except OSError as error:
         _log.warning("Could not read this account's SID: %s", error)
         return ""
+
+
+def _sender_waits(sock: QLocalSocket) -> bool:
+    """True while the launch at the other end of sock, whose data has all been read, is still connected."""
+    return bool(_PeekNamedPipe(int(sock.socketDescriptor()), None, 0, None, None, None))
 
 
 def _pipe_owner(sock: QLocalSocket) -> str:

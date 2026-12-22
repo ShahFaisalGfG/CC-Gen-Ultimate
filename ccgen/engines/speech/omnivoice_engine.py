@@ -18,6 +18,7 @@ from ccgen.engines.devices import (
     cuda_gpu,
     fastest_working,
     first_working,
+    limit_torch_threads,
     release_gpu_memory,
     torch_accelerators,
 )
@@ -169,6 +170,7 @@ def _place(model: Any, accelerator: Accelerator) -> Any:
     """
     codec = model.audio_tokenizer
     if not accelerator.is_gpu:
+        limit_torch_threads()
         model.to("cpu")
         model.float()
         return model
@@ -214,6 +216,7 @@ def _load_vectors() -> tuple[Any, Any]:
     from transformers import AutoFeatureExtractor, WavLMForXVector
 
     folder = ensure_speaker_vectors()
+    limit_torch_threads()
     return AutoFeatureExtractor.from_pretrained(folder), WavLMForXVector.from_pretrained(folder).eval()
 
 

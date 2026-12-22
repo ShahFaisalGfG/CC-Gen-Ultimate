@@ -3,17 +3,18 @@
 # Tencent's Hy-MT2 1.8B (Apache-2.0) is a small translation language model that translates every
 # pair directly and is the most accurate here into Japanese, Korean, and Chinese (FLORES-200,
 # scripts/eval). It runs as one 4-bit GGUF file on llama.cpp, using a CPU thread per physical
-# core. Each sentence goes through the model's own prompt. Names and technical terms written in
-# Latin letters are passed as a glossary that keeps them as written, since without it the model
-# spells them in the target script ("GitHub" came out in Urdu letters in testing).
+# core, but never every thread of the PC while Keep the PC responsive is on. Each sentence goes
+# through the model's own prompt. Names and technical terms written in Latin letters are passed
+# as a glossary that keeps them as written, since without it the model spells them in the target
+# script ("GitHub" came out in Urdu letters in testing).
 
 import logging
-import os
 import re
 from typing import Any, Callable, Optional
 
 from ccgen.config.translation_models import ENGINE_HYMT, HYMT_LANGUAGES, HYMT_MODEL, route
 from ccgen.core import Segment, TranslatedSegment
+from ccgen.engines.devices import cpu_threads, physical_cores
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.engines.translation.model_files import ensure_gguf
@@ -109,9 +110,7 @@ def prompt(text: str, source: str, target: str) -> str:
 
 
 def _load(path: str) -> Any:
-    """Open the GGUF model with a thread per physical CPU core."""
-    import psutil
+    """Open the GGUF model with a thread per physical CPU core, leaving one of the PC's threads free."""
     from llama_cpp import Llama
 
-    threads = psutil.cpu_count(logical=False) or os.cpu_count() or 4
-    return Llama(path, n_ctx=_CONTEXT_TOKENS, n_threads=threads, verbose=False)
+    return Llama(path, n_ctx=_CONTEXT_TOKENS, n_threads=cpu_threads(physical_cores()), verbose=False)

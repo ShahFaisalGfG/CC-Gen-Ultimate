@@ -34,34 +34,27 @@ class EngineInfo:
 ENGINES: tuple[EngineInfo, ...] = (
     EngineInfo(
         ENGINE_AUTO, "Automatic (recommended)",
-        "The best model for each language pair on this PC's performance profile: OPUS-MT for "
-        "most pairs and Hy-MT2 into Japanese, Korean, and Chinese and from Japanese and Korean.",
+        "The best model for each language pair.",
     ),
     EngineInfo(
         ENGINE_OPUS_MT, "OPUS-MT",
-        "Accurate and fast: the University of Helsinki's OPUS-MT models, one per direction (about "
-        "300-900 MB to download, a quarter of that on disk). Free for any use.",
+        "Accurate and fast. 300 to 900 MB per direction.",
     ),
     EngineInfo(
         ENGINE_HYMT, "Hy-MT2 1.8B",
-        "Tencent's translation model: one 1.1 GB download translating every pair directly, the "
-        "most accurate here into Japanese, Korean, and Chinese. A few seconds per sentence on a "
-        "CPU. Free for any use.",
+        "The most accurate into Japanese, Korean, and Chinese. Slower on a CPU. 1.1 GB.",
     ),
     EngineInfo(
         ENGINE_NLLB, "NLLB-200 1.3B",
-        "Meta's model: one 1.3 GB download translating every pair directly, strongest from Urdu "
-        "into English. Its licence allows non-commercial use only.",
+        "Strongest from Urdu into English. 1.3 GB, for non-commercial use only.",
     ),
     EngineInfo(
         ENGINE_MADLAD, "MADLAD-400 3B",
-        "Google's large model: one 2.8 GB download for every pair, free for any use. Slow without "
-        "an NVIDIA GPU (several seconds per sentence on a CPU).",
+        "Slow without an NVIDIA GPU. 2.8 GB.",
     ),
     EngineInfo(
         ENGINE_ARGOS, "Argos Translate (light)",
-        "Small packages (about 100 MB per direction) that run quickly on any computer, with "
-        "rougher translations.",
+        "Fast on any PC, with rougher translations. About 100 MB per direction.",
     ),
 )
 ENGINE_KEYS = tuple(e.key for e in ENGINES)

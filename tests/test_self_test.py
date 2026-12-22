@@ -61,3 +61,7 @@ class TestQmlCheck:
 
         with pytest.raises(RuntimeError, match="no QML files"):
             self_test._check_qml()
+
+    def test_the_apps_qml_compiles_with_its_style(self):
+        """Every window, page, and component, and the CcgenStyle tooltip, resolve their imports."""
+        self_test._check_qml()

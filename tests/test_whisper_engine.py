@@ -1,7 +1,7 @@
 # test_whisper_engine.py - unit tests for ccgen.engines.captions.whisper_engine
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -35,7 +35,8 @@ class TestLoad:
         cb = MagicMock()
         engine.load(progress_num_cb=cb)
         mock_download_progress.assert_called_once_with(cb)
-        mock_model_cls.assert_called_once_with("tiny", device="cpu", compute_type="int8")
+        # The processor's thread count is covered in test_keep_responsive.py.
+        mock_model_cls.assert_called_once_with("tiny", device="cpu", compute_type="int8", cpu_threads=ANY)
         assert engine.is_loaded()
 
     @patch("ccgen.engines.captions.whisper_engine.download_progress")
@@ -74,8 +75,8 @@ class TestLoad:
         engine = WhisperEngine(model_name="tiny", device="auto", compute_type="auto")
         engine.load(progress_cb=messages.append)
 
-        assert mock_model_cls.call_args_list[0].kwargs == {"device": "cuda", "compute_type": "float16"}
-        assert mock_model_cls.call_args_list[1].kwargs == {"device": "cpu", "compute_type": "int8"}
+        assert mock_model_cls.call_args_list[0].kwargs == {"device": "cuda", "compute_type": "float16", "cpu_threads": 0}
+        assert mock_model_cls.call_args_list[1].kwargs == {"device": "cpu", "compute_type": "int8", "cpu_threads": ANY}
         assert messages[-1] == "Model ready (CPU)."
 
     @patch("ccgen.engines.captions.whisper_engine.ct2_gpu_compute_type", return_value="float16")

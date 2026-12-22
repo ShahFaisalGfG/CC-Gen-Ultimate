@@ -1,5 +1,5 @@
-# app_ctrl.py - main window controller (theme, app info, desktop shell actions, logs, taskbar,
-# notifications)
+# app_ctrl.py - main window controller (theme and Windows' animation setting, app info, desktop
+# shell actions, logs, taskbar, notifications)
 
 import ctypes
 import logging
@@ -11,9 +11,9 @@ from typing import Optional
 from PySide6.QtCore import Property, QObject, QPoint, QRect, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QWindow
 
-from ccgen.config.defaults import AppInfo
+from ccgen.config.defaults import AppInfo, UpdateInfo
 from ccgen.core.errors import missing_file_message
-from ccgen.services.notifier import Notifier
+from ccgen.services.power import keep_awake
 from ccgen.services.taskbar import ERROR, INDETERMINATE, NORMAL, PAUSED, TaskbarProgress
 from ccgen.utils.helpers import to_local_path
 from ccgen.utils.logging import clear_logs, get_log_file, get_logs_dir
@@ -34,6 +34,13 @@ _shell32.SHOpenFolderAndSelectItems.restype = ctypes.HRESULT  # raises OSError f
 _shell32.ILFree.argtypes = [ctypes.c_void_p]
 _shell32.ILFree.restype = None
 
+# SystemParametersInfoW: whether Windows animates (Settings > Accessibility > Visual effects >
+# Animation effects).
+_SPI_GETCLIENTAREAANIMATION = 0x1042
+_user32 = ctypes.WinDLL("user32")
+_user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
+_user32.SystemParametersInfoW.restype = wintypes.BOOL
+
 
 def _detect_system_theme() -> str:
     """Read the Windows registry to determine the current light or dark app mode."""
@@ -46,6 +53,14 @@ def _detect_system_theme() -> str:
         return "light" if value == 1 else "dark"
     except OSError:
         return "light"
+
+
+def _system_animations() -> bool:
+    """False while Windows' Animation effects setting is off; the app's controls then don't move."""
+    enabled = wintypes.BOOL(1)
+    if not _user32.SystemParametersInfoW(_SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(enabled), 0):
+        return True
+    return bool(enabled.value)
 
 
 def _select_in_explorer(path: str) -> None:
@@ -66,18 +81,22 @@ class AppController(QObject):
     """Exposes theme, app metadata, desktop shell actions, taskbar progress, and notifications to QML."""
 
     themeChanged = Signal(str)
+    animationsChanged = Signal()
     # A one-off message for the main window's toast ("movie_ur.srt isn't there any more...").
     notice = Signal(str)
     # The tab a launch's files went to: "generate", "translate", "transliterate", "dub", or "workflow".
     openTab = Signal(str)
+    # A desktop notification (heading, text) for the window's NotificationCard: a long run ended
+    # while the app was in the background.
+    notification = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._preference = str(load_settings().get("ui", {}).get("theme", "system"))
         self._theme = self._resolve(self._preference)
+        self._animations = _system_animations()
         self._window: Optional[QWindow] = None
         self._taskbar: Optional[TaskbarProgress] = None
-        self._notifier = Notifier(self.bring_to_front, self)
 
     # ── Properties ───────────────────────────────────────────────────────────
 
@@ -85,6 +104,11 @@ class AppController(QObject):
     def currentTheme(self) -> str:
         """Resolved theme name: 'light' or 'dark'."""
         return self._theme
+
+    @Property(bool, notify=animationsChanged)
+    def animations(self) -> bool:
+        """False while Windows' Animation effects setting is off (Theme.motion follows it)."""
+        return self._animations
 
     @Property(str, constant=True)
     def appName(self) -> str:
@@ -106,12 +130,32 @@ class AppController(QObject):
         """Application author."""
         return AppInfo.APP_AUTHOR
 
+    @Property(str, constant=True)
+    def privacyUrl(self) -> str:
+        """The privacy policy on the project's site."""
+        return UpdateInfo.PRIVACY_URL
+
+    @Property(str, constant=True)
+    def licensesUrl(self) -> str:
+        """The licences of the app and the software it includes."""
+        return UpdateInfo.LICENSES_URL
+
+    @Property(str, constant=True)
+    def issuesUrl(self) -> str:
+        """Where to report a problem."""
+        return UpdateInfo.ISSUES_URL
+
     # ── Theme ────────────────────────────────────────────────────────────────
 
     @Slot()
     def detectTheme(self) -> None:
-        """Follow a Windows light/dark switch while the theme preference is 'system'."""
+        """Follow a Windows light/dark switch while the theme preference is 'system', and Windows'
+        Animation effects setting (read again when a window regains focus)."""
         self._set_theme(self._resolve(self._preference))
+        animations = _system_animations()
+        if animations != self._animations:
+            self._animations = animations
+            self.animationsChanged.emit()
 
     @Slot(str)
     def applyTheme(self, theme: str) -> None:
@@ -134,14 +178,14 @@ class AppController(QObject):
         return screen.availableGeometry()
 
     def attach_window(self, window: QWindow) -> None:
-        """Use this main window for taskbar progress, notifications, and bring_to_front()."""
+        """Use this main window for taskbar progress and bring_to_front()."""
         self._window = window
         if self._taskbar is None:
             self._taskbar = TaskbarProgress()
         self._taskbar.attach(int(window.winId()))
 
     def bring_to_front(self) -> None:
-        """Show the main window in front, restoring it when minimized (a later launch, a notification click)."""
+        """Show the main window in front, restoring it when minimized (a later launch)."""
         window = self._window
         if window is None:
             return
@@ -153,8 +197,7 @@ class AppController(QObject):
         window.requestActivate()
 
     def shutdown(self) -> None:
-        """Clear the taskbar button and remove a notification's icon (on exit)."""
-        self._notifier.dismiss()
+        """Clear the taskbar button (on exit)."""
         if self._taskbar is not None:
             self._taskbar.close()
             self._taskbar = None
@@ -176,12 +219,18 @@ class AppController(QObject):
             return
         self._taskbar.update(fraction, flag)
 
+    @Slot(bool)
+    def setKeepAwake(self, on: bool) -> None:
+        """Keep the PC from sleeping on its own while files are processed."""
+        keep_awake(on)
+
     @Slot(str, str)
     def notify(self, title: str, message: str) -> None:
-        """Show a Windows notification, only while the app is in the background (none of its windows active)."""
+        """Send a desktop notification to the window's card, only while the app is in the background (none of
+        its windows active)."""
         if QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive:
             return
-        self._notifier.notify(title, message)
+        self.notification.emit(title, message)
 
     # ── Desktop shell actions ────────────────────────────────────────────────
 

@@ -16,7 +16,6 @@ FocusScope {
     property bool scanning: false
     property int scanFound: 0
     // What the empty queue explains, one step per line, for this tab.
-    property var firstRunSteps: []
     // What this tab takes, e.g. "video or audio file", for the empty queue's prompt.
     property string fileNoun: "video, audio, or subtitle file"
     // Tabs a finished file's outputs can be handed to: [{ key, label }].
@@ -88,7 +87,7 @@ FocusScope {
         contentWidth: width
         contentHeight: Math.max(height, emptyColumn.implicitHeight + 2 * Theme.spaceXl)
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: AppScrollBar {}
 
         ColumnLayout {
             id: emptyColumn
@@ -100,8 +99,8 @@ FocusScope {
             EmptyState {
                 Layout.fillWidth: true
                 iconName: "captions"
-                title: "Add files to get started"
-                text: "Drop " + root.fileNoun + "s, or whole folders, here."
+                title: "Add files"
+                text: "Drop " + root.fileNoun + "s or folders here."
             }
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
@@ -110,38 +109,16 @@ FocusScope {
                     kind: "primary"
                     text: "Add files"
                     iconName: "add"
-                    toolTipText: "Choose " + root.fileNoun + "s (Ctrl+O)"
                     onClicked: root.addFilesRequested()
                 }
                 AppButton {
                     text: "Add folder"
                     iconName: "folder"
-                    toolTipText: "Add every usable file in a folder and its subfolders (Ctrl+Shift+O)"
+                    toolTipText: "With its subfolders (Ctrl+Shift+O)"
                     onClicked: root.addFolderRequested()
                 }
             }
-
-            // How a first run works, so nobody has to guess what comes after adding files.
-            Column {
-                id: firstRunSteps
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.spaceSm
-                spacing: Theme.spaceXs
-                Repeater {
-                    model: root.firstRunSteps
-                    delegate: Text {
-                        required property int index
-                        required property string modelData
-                        width: firstRunSteps.width
-                        text: (index + 1) + ".  " + modelData
-                        wrapMode: Text.WordWrap
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontCaption
-                        color: Theme.textMuted
-                    }
-                }
-            }
-    }
+        }
     }
 
     ColumnLayout {
@@ -170,9 +147,10 @@ FocusScope {
                     Accessible.ignored: true
                 }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.fillWidth: true
                     text: "Scanning folder... " + root.scanFound.toLocaleString(Qt.locale(), "f", 0) + " files found"
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.text
                     elide: Text.ElideRight
@@ -183,7 +161,7 @@ FocusScope {
                     kind: "ghost"
                     compact: true
                     text: "Stop"
-                    toolTipText: "Stop scanning; files found so far stay in the queue"
+                    toolTipText: "Files found so far stay"
                     onClicked: root.stopScanRequested()
                 }
             }
@@ -201,7 +179,8 @@ FocusScope {
             topMargin: Theme.spaceXs
             bottomMargin: Theme.spaceXs
             leftMargin: Theme.spaceXs
-            rightMargin: Theme.spaceXs
+            // Room for the scroll bar, so it never covers a row's status or remove button.
+            rightMargin: Theme.scrollLane
             reuseItems: true
             cacheBuffer: 600
             keyNavigationEnabled: false
@@ -212,7 +191,17 @@ FocusScope {
             Accessible.role: Accessible.List
             Accessible.name: "File queue, " + root.fileModel.count + " files"
 
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: AppScrollBar {}
+
+            // The queue keeps what is happening on top (see MediaFileModel): a file whose status
+            // changes group glides to its new place and the rows it passes make way, at once while
+            // motion is off.
+            move: Transition {
+                NumberAnimation { property: "y"; duration: Theme.motionMedium; easing.type: Theme.easeOut }
+            }
+            moveDisplaced: Transition {
+                NumberAnimation { property: "y"; duration: Theme.motionMedium; easing.type: Theme.easeOut }
+            }
 
             delegate: FileItem {
                 width: ListView.view.width - listView.leftMargin - listView.rightMargin
@@ -383,6 +372,7 @@ FocusScope {
             visible: dropArea.containsDrag
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "Drop to add to the queue"
                 font.family: Theme.fontFamily

@@ -8,13 +8,12 @@
 # Detection imports torch, so callers run it off the UI thread.
 
 import logging
-import os
 from dataclasses import dataclass
 
 import psutil
 
 from ccgen.config.profiles import recommend
-from ccgen.engines.devices import cuda_gpu
+from ccgen.engines.devices import cuda_gpu, physical_cores
 
 _log = logging.getLogger(__name__)
 
@@ -55,7 +54,7 @@ class HardwareProfile:
 def detect() -> HardwareProfile:
     """Measure this PC. Never raises: an undetectable GPU counts as none."""
     gpu, vram, note = _gpu()
-    cores = psutil.cpu_count(logical=False) or os.cpu_count() or 1
+    cores = physical_cores()
     ram = psutil.virtual_memory().total / _GB
     profile = HardwareProfile(gpu=gpu, vram_gb=vram, ram_gb=ram, physical_cores=cores, gpu_note=note)
     _log.info("Hardware: %s -> %s profile", profile.summary, profile.recommended)

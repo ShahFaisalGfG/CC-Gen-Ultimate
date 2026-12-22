@@ -1,4 +1,4 @@
-# splash_screen.py — modern startup splash showing live dependency-loading progress
+# splash_screen.py - the startup splash, showing how far loading the app's dependencies has got
 
 import logging
 
@@ -28,8 +28,10 @@ class SplashScreen(QWidget):
 
         container = QFrame(self)
         container.setObjectName("container")
+        # Windows 11's dark window grey, border, and corners (components/Theme.qml), whatever the
+        # theme: the splash shows before the theme is read.
         container.setStyleSheet(
-            "#container { background: #16181d; border-radius: 18px; border: 1px solid #2a2d34; }"
+            "#container { background: #202020; border-radius: 8px; border: 1px solid #3d3d3d; }"
         )
         outer.addWidget(container)
 

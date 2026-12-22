@@ -1,13 +1,15 @@
 # test_single_instance.py - a later launch hands its files to the open window, and where they go
 
 import json
+import msvcrt
 import os
 import subprocess
 import sys
 import uuid
 
 import pytest
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QByteArray, QCoreApplication
+from PySide6.QtNetwork import QLocalSocket
 
 from ccgen.utils import single_instance
 from ccgen.utils.launch import LaunchPlan, LaunchRequest, parse_arguments, plan_launch
@@ -251,6 +253,26 @@ def _delivered(window: subprocess.Popen) -> dict:
     return json.loads(out.strip().splitlines()[-1])
 
 
+class _FakeSocket:
+    """A later launch's connection holding one request, whose answer can't be seen going out."""
+
+    def __init__(self, data: bytes, handle: int):
+        self._data, self._handle = data, handle
+        self.sent: list[bytes] = []
+
+    def readAll(self) -> QByteArray:
+        return QByteArray(self._data)
+
+    def socketDescriptor(self) -> int:
+        return self._handle
+
+    def write(self, data: bytes) -> None:
+        self.sent.append(data)
+
+    def waitForBytesWritten(self, _ms: int) -> bool:
+        return False
+
+
 class TestNames:
     def test_pipe_and_mutex_names_belong_to_this_user_and_session(self, qapp):
         sid = single_instance._own_sid()
@@ -275,6 +297,27 @@ class TestDelivery:
         assert report["received"] == [["", ["C:\\first.mp4"]], ["", ["C:\\second.mp4"]]]
 
 
+    @pytest.mark.parametrize("connected", [True, False])
+    def test_a_request_is_kept_only_when_its_sender_was_there_for_the_answer(self, make_instance, connected):
+        """A sender hangs up once it has the answer, so a failed wait for the write says nothing. One that
+        had stopped waiting opened its own window, and taking its request too would open the files twice."""
+        window, received = make_instance(), []
+        window.launchReceived.connect(received.append)
+        window.attach()
+        request = LaunchRequest("translate", ("C:\\one.srt",))
+        reading, writing = os.pipe()
+        sock = _FakeSocket(request.encode(), msvcrt.get_osfhandle(reading))
+        if not connected:
+            os.close(writing)
+        window._inboxes[sock] = bytearray()
+        window._read(sock)
+        assert received == ([request] if connected else [])
+        assert sock.sent == ([b"OK\n"] if connected else [])
+        os.close(reading)
+        if connected:
+            os.close(writing)
+
+
 class TestFallbacks:
     def test_without_a_window_this_launch_becomes_it(self, make_instance):
         instance = make_instance()
@@ -288,6 +331,20 @@ class TestFallbacks:
         monkeypatch.setattr(single_instance, "_ANSWER_MS", 300)
         assert sender.try_forward(LaunchRequest("", ("C:\\a.mp4",))) is False
         assert sender._server is None  # a window exists, so this one doesn't listen as well
+
+    def test_close_hangs_up_on_a_sender_still_connected(self, make_instance):
+        """Its socket must not be left to report the hang-up while it is being destroyed."""
+        window = make_instance()
+        assert window.try_forward(LaunchRequest()) is False and window._server is not None
+        sender = QLocalSocket()
+        sender.connectToServer(window._pipe_name)
+        assert sender.waitForConnected(2000)
+        window._server.waitForNewConnection(2000)
+        (accepted,) = window._server.findChildren(QLocalSocket)
+        assert accepted.state() == QLocalSocket.LocalSocketState.ConnectedState
+        window.close()
+        assert accepted.state() == QLocalSocket.LocalSocketState.UnconnectedState
+        sender.abort()
 
     def test_close_frees_the_name_for_a_new_window(self, make_instance):
         first = make_instance()

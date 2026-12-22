@@ -34,6 +34,7 @@ from ccgen.core import jobs
 from ccgen.core.errors import describe, format_size
 from ccgen.core.jobs import step_title
 from ccgen.core.tasks import TaskResult, cancelled_result, create_task, failed_result
+from ccgen.services.power import awake
 from ccgen.utils import asset_registry, workflow_presets
 from ccgen.utils.app_mutex import hold_app_mutexes, release_app_mutexes
 from ccgen.utils.helpers import duration_text, plural
@@ -66,7 +67,8 @@ def run_tasks(args: argparse.Namespace, settings: dict[str, Any], console: Conso
     console_start(console, task, len(bodies))
     hold_app_mutexes()  # the installers wait while ccgen works, as they do for the app
     try:
-        return _run_bodies(args, bodies, console)
+        with awake():
+            return _run_bodies(args, bodies, console)
     finally:
         release_app_mutexes()
 

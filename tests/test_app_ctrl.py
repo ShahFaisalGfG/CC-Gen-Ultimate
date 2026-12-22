@@ -9,13 +9,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QPoint, QRect, Qt
-from PySide6.QtWidgets import QSystemTrayIcon
 
 from ccgen.controllers import app_ctrl
 from ccgen.controllers.app_ctrl import AppController
 from ccgen.core.errors import missing_file_message
-from ccgen.services import notifier as notifier_module
-from ccgen.services.notifier import Notifier
 from ccgen.services.taskbar import ERROR, INDETERMINATE, NORMAL, PAUSED
 
 
@@ -64,6 +61,20 @@ class TestAvailableGeometry:
 
     def test_a_point_off_every_screen_uses_the_primary_one(self, controller):
         assert controller.availableGeometry(-5000, 200) == QRect(0, 0, 1920, 1040)
+
+
+def test_controls_stop_moving_when_windows_animations_are_off(controller, monkeypatch):
+    """Theme.motion follows Windows' Animation effects, read again when a window regains focus."""
+    assert isinstance(app_ctrl._system_animations(), bool)  # Windows' own setting reads without error
+    monkeypatch.setattr(app_ctrl, "_system_animations", lambda: True)
+    controller.detectTheme()
+    assert controller.animations
+    changes: list[bool] = []
+    controller.animationsChanged.connect(lambda: changes.append(controller.animations))
+    monkeypatch.setattr(app_ctrl, "_system_animations", lambda: False)
+    controller.detectTheme()
+    controller.detectTheme()
+    assert changes == [False] and not controller.animations
 
 
 class TestRevealFile:
@@ -292,131 +303,9 @@ class TestWindow:
                                               (Qt.ApplicationState.ApplicationInactive, True),
                                               (Qt.ApplicationState.ApplicationHidden, True)])
     def test_notifications_only_while_the_app_is_in_the_background(self, controller, monkeypatch, state, shown):
+        """The window's NotificationCard shows what notify() sends; nothing while the app is in front."""
         monkeypatch.setattr(_TwoScreens, "applicationState", staticmethod(lambda: state), raising=False)
-        notifier = MagicMock()
-        monkeypatch.setattr(controller, "_notifier", notifier)
+        sent: list[tuple[str, str]] = []
+        controller.notification.connect(lambda title, message: sent.append((title, message)))
         controller.notify("Translate finished", "3 files done.")
-        expected = [(("Translate finished", "3 files done."),)] if shown else []
-        assert notifier.notify.call_args_list == expected
-
-
-class _FakeSignal:
-    def __init__(self):
-        self.slots: list = []
-
-    def connect(self, slot) -> None:
-        self.slots.append(slot)
-
-    def emit(self, *args) -> None:
-        for slot in self.slots:
-            slot(*args)
-
-
-class _FakeTray:
-    """Stands in for QSystemTrayIcon: records the icons made and the messages shown."""
-
-    MessageIcon = QSystemTrayIcon.MessageIcon
-    available = True
-    made: list = []
-
-    def __init__(self, icon, parent):
-        self.icon = icon
-        self.visible = False
-        self.deleted = False
-        self.tooltip = ""
-        self.messages: list[tuple[str, str]] = []
-        self.messageClicked = _FakeSignal()
-        self.activated = _FakeSignal()
-        _FakeTray.made.append(self)
-
-    @classmethod
-    def isSystemTrayAvailable(cls) -> bool:
-        return cls.available
-
-    @classmethod
-    def supportsMessages(cls) -> bool:
-        return cls.available
-
-    def setToolTip(self, text: str) -> None:
-        self.tooltip = text
-
-    def show(self) -> None:
-        self.visible = True
-
-    def hide(self) -> None:
-        self.visible = False
-
-    def deleteLater(self) -> None:
-        self.deleted = True
-
-    def showMessage(self, title, message, icon, ms) -> None:
-        self.messages.append((title, message))
-
-
-class _NoGuiApp:
-    """QGuiApplication for a test run without a window system."""
-
-    @staticmethod
-    def instance():
-        return None
-
-    @staticmethod
-    def windowIcon():
-        return "app icon"
-
-
-class TestNotifier:
-    @pytest.fixture
-    def tray(self, monkeypatch):
-        monkeypatch.setattr(_FakeTray, "made", [])
-        monkeypatch.setattr(_FakeTray, "available", True)
-        monkeypatch.setattr(notifier_module, "QSystemTrayIcon", _FakeTray)
-        monkeypatch.setattr(notifier_module, "QGuiApplication", _NoGuiApp)
-        return _FakeTray
-
-    @pytest.fixture
-    def shown(self):
-        return []
-
-    @pytest.fixture
-    def notifier(self, tray, shown):
-        if QCoreApplication.instance() is None:
-            QCoreApplication([])
-        return Notifier(lambda: shown.append("window"))
-
-    def test_the_icon_appears_with_the_first_notification(self, notifier, tray):
-        assert tray.made == []
-        assert notifier.notify("Done", "2 files done.")
-        assert notifier.notify("Done", "1 file failed.")
-        assert len(tray.made) == 1
-        icon = tray.made[0]
-        assert icon.visible and icon.icon == "app icon" and icon.tooltip == "CC-Gen-Ultimate"
-        assert icon.messages == [("Done", "2 files done."), ("Done", "1 file failed.")]
-
-    def test_a_click_on_the_notification_brings_the_window_forward_and_removes_the_icon(self, notifier, tray,
-                                                                                        shown):
-        notifier.notify("Done", "2 files done.")
-        icon = tray.made[0]
-        icon.messageClicked.emit()
-        assert shown == ["window"]
-        assert not icon.visible and icon.deleted
-
-    def test_a_click_on_the_icon_does_the_same(self, notifier, tray, shown):
-        notifier.notify("Done", "2 files done.")
-        tray.made[0].activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
-        assert shown == ["window"]
-        assert tray.made[0].deleted
-
-    def test_coming_back_to_the_app_removes_the_icon(self, notifier, tray):
-        notifier.notify("Done", "2 files done.")
-        notifier._on_state(Qt.ApplicationState.ApplicationInactive)
-        assert tray.made[0].visible
-        notifier._on_state(Qt.ApplicationState.ApplicationActive)
-        assert not tray.made[0].visible and tray.made[0].deleted
-        notifier.notify("Done", "Again.")
-        assert len(tray.made) == 2
-
-    def test_without_a_notification_area_nothing_is_shown(self, notifier, tray):
-        tray.available = False
-        assert notifier.notify("Done", "2 files done.") is False
-        assert tray.made == []
+        assert sent == ([("Translate finished", "3 files done.")] if shown else [])

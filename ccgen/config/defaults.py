@@ -16,6 +16,9 @@ class UpdateInfo:
     """Where updates come from, and the keys that sign them (scripts/sign_update.py)."""
 
     REPO_URL = "https://github.com/ShahFaisalGfG/CC-Gen-Ultimate"
+    PRIVACY_URL = f"{REPO_URL}/blob/main/PRIVACY.md"
+    LICENSES_URL = f"{REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md"
+    ISSUES_URL = f"{REPO_URL}/issues/new"
     # The public half of each release signing key, exactly as `openssl ec -pubout` prints it. The
     # release workflow refuses to sign with a key that is not listed here. A release signed with
     # the current key can add the next one, so the key can be replaced without breaking updates.
@@ -31,10 +34,13 @@ k1/rvNKMB9DT9k8Dk845EOg2ZxmVISIr79ts5T/SS/IwKFP3DDIVLE9qdA==
 
 
 class UpdateDefaults:
-    """Default update preferences: check once a day, and install in the background."""
+    """Default update preferences: check once a day, install in the background, and wait on a
+    metered connection."""
 
     AUTO_CHECK = True
     AUTO_INSTALL = True
+    # Off: on mobile data or another limited connection, automatic downloads wait until it ends.
+    ALLOW_METERED = False
 
 
 # A model choice that the performance profile resolves (see ccgen/config/profiles.py).
@@ -48,6 +54,8 @@ class ProfileDefaults:
 
     # "" until the hardware has been detected on this PC.
     DEFAULT_PROFILE = ""
+    # Keep the PC responsive: models running on the processor leave one of its threads free.
+    KEEP_RESPONSIVE = True
 
 
 class ModelDefaults:
@@ -297,23 +305,18 @@ class DubbingDefaults:
     # (label, code, trade-offs shown under the mode picker)
     MODES: list[tuple[str, str, str]] = [
         ("Automatic (recommended)", AUTO,
-         "Clones each original speaker with OmniVoice, in full quality on the Maximum quality "
-         "profile and in its fast mode on Balanced. On the Light profile it uses Kokoro's stock voices "
-         "(Piper where Kokoro lacks the language), a small download that runs fast on any PC. The Custom "
-         "profile follows the one recommended for this PC (Preferences > Performance)."),
+         "Clones each speaker's voice."),
         ("Voice cloning (OmniVoice)", MODE_OMNIVOICE,
-         "Clones each original speaker with native pronunciation in every language here, including "
-         "Urdu. Best with an NVIDIA GPU and slow on a CPU; a 3.7 GB download, and its model allows "
+         "Clones each speaker in every language. Best with an NVIDIA GPU. 3.7 GB, for "
          "non-commercial use only."),
         ("Voice cloning (XTTS-v2)", MODE_XTTS,
-         "Clones each original speaker for the most natural dub. Slow without a GPU, a 1.9 GB "
-         "download, speaks every language here except Urdu, and allows non-commercial use only."),
+         "Clones each speaker, except in Urdu. Slow without a GPU. 1.9 GB, for non-commercial use "
+         "only."),
         ("Natural voices (Kokoro)", MODE_KOKORO,
-         "Very natural stock voices that run fast on any computer. 350 MB; English, Spanish, French, "
-         "Hindi, and Portuguese."),
+         "Ready-made voices, fast on any PC. English, Spanish, French, Hindi, and Portuguese. "
+         "350 MB."),
         ("Light voices (Piper)", MODE_PIPER,
-         "Small, fast stock voices in every language here except Japanese and Chinese, including "
-         "Urdu. About 60 MB per voice; sounds more synthetic."),
+         "Small, fast voices that sound more synthetic. No Japanese or Chinese. About 60 MB each."),
     ]
     VOICE_AUTO = "auto"
     LANGUAGE_AUTO = "auto"
@@ -348,10 +351,10 @@ class DubbingDefaults:
     DEFAULT_QUALITY = AUTO
     # (label, code, trade-offs shown under the picker)
     QUALITIES: list[tuple[str, str, str]] = [
-        ("Automatic", AUTO, "Full quality on the Maximum quality profile, fast mode on the others."),
-        ("Full quality", QUALITY_FULL, "Refines each line in 32 steps; best with a GPU."),
+        ("Automatic", AUTO, "Follows the performance profile."),
+        ("Full quality", QUALITY_FULL, "Best with a GPU."),
         ("Fast mode", QUALITY_FAST,
-         "Refines each line in 8 steps: as clear in the benchmark, in a quarter of the time."),
+         "As clear, in a quarter of the time."),
     ]
     # Sample rate of the assembled dub track.
     TRACK_RATE = 48000
@@ -417,6 +420,7 @@ def get_default_settings() -> dict[str, Any]:
             "recommended": "",
             "hardware": "",
             "hardware_id": "",
+            "keep_responsive": ProfileDefaults.KEEP_RESPONSIVE,
         },
         "ui": {
             "theme": "system",
@@ -424,5 +428,6 @@ def get_default_settings() -> dict[str, Any]:
         "updates": {
             "auto_check": UpdateDefaults.AUTO_CHECK,
             "auto_install": UpdateDefaults.AUTO_INSTALL,
+            "allow_metered": UpdateDefaults.ALLOW_METERED,
         },
     }

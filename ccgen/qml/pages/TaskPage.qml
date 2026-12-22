@@ -9,11 +9,12 @@ Item {
     id: page
 
     required property var controller
-    property var firstRunSteps: []
     property var sendTargets: []
     property bool allowCompanion: false
     property string emptyResultsText: "Lines appear here as each file is processed."
     default property alias settingsContent: settingsColumn.data
+    // The run bar's height, so the window's toasts sit just above it.
+    readonly property real runBarHeight: runBar.height
 
     signal sendRequested(string target, string path, var outputs)
     signal notice(string message)
@@ -22,7 +23,7 @@ Item {
 
     function openFiles() { queuePanel.openFiles() }
     function openFolder() { queuePanel.openFolder() }
-    function showSettings() { innerTabs.currentIndex = 0 }
+    function showSettings() { innerTabs.current = 0 }
 
     Connections {
         target: page.controller
@@ -50,10 +51,8 @@ Item {
             Text {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                text: (existingDialog.count === 1
-                       ? existingDialog.example + " already has its results, such as its subtitle file."
-                       : existingDialog.count + " files, such as " + existingDialog.example + ", already have results.")
-                    + " What should happen to them?"
+                text: existingDialog.count === 1 ? existingDialog.example + " already has results."
+                    : existingDialog.count + " files, such as " + existingDialog.example + ", already have results."
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontBody
                 color: Theme.text
@@ -65,18 +64,16 @@ Item {
                 AppButton {
                     kind: "primary"
                     text: "Keep both"
-                    toolTipText: "Keep the old files; the new ones get \" (2)\" in their names"
+                    toolTipText: "The new files get \" (2)\" in their names"
                     onClicked: { existingDialog.close(); page.controller.startWith("keep_both") }
                 }
                 AppButton {
                     text: "Skip them"
-                    toolTipText: "Leave those files out of this run"
                     onClicked: { existingDialog.close(); page.controller.startWith("skip") }
                 }
                 AppButton {
                     kind: "danger"
                     text: "Replace"
-                    toolTipText: "Write the new files over the old ones"
                     onClicked: { existingDialog.close(); page.controller.startWith("replace") }
                 }
             }
@@ -92,9 +89,11 @@ Item {
             Layout.fillHeight: true
             orientation: Qt.Horizontal
 
+            // On the main window's page layer, like the tab strip beside it.
             handle: Rectangle {
                 implicitWidth: 5
-                color: SplitHandle.pressed || SplitHandle.hovered ? Theme.accentSoft : Theme.background
+                color: SplitHandle.pressed || SplitHandle.hovered ? Theme.accentSoft : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Theme.easeOut } }
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 1
@@ -109,7 +108,6 @@ Item {
                 SplitView.minimumWidth: 280
                 SplitView.maximumWidth: 600
                 controller: page.controller
-                firstRunSteps: page.firstRunSteps
                 sendTargets: page.sendTargets
                 allowCompanion: page.allowCompanion
                 onSendRequested: (target, path, outputs) => page.sendRequested(target, path, outputs)
@@ -120,42 +118,42 @@ Item {
                 SplitView.minimumWidth: 320
                 spacing: 0
 
-                TabBar {
-                    id: innerTabs
+                // The settings and the live results, on the main window's page layer.
+                Item {
                     Layout.fillWidth: true
-                    Layout.leftMargin: Theme.spaceLg
-                    Layout.topMargin: Theme.spaceSm
-                    background: Item {}
+                    Layout.preferredHeight: innerTabs.implicitHeight + 2 * Theme.spaceSm + 1
 
-                    TabButton {
-                        text: page.controller.busy ? "Settings (locked)" : "Settings"
-                        width: implicitWidth + 24
-                        font.pixelSize: Theme.fontBody
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Options for the next run"
-                        ToolTip.delay: 600
+                    NavTabs {
+                        id: innerTabs
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.spaceXl
+                        anchors.top: parent.top
+                        anchors.topMargin: Theme.spaceSm
+                        tabs: [
+                            { text: "Settings", icon: "settings" },
+                            { text: results.count > 0 ? "Results (" + results.count + ")" : "Results", icon: "captions" }
+                        ]
+                        onSelected: index => innerTabs.current = index
                     }
-                    TabButton {
-                        text: results.count > 0 ? "Results (" + results.count + ")" : "Results"
-                        width: implicitWidth + 24
-                        font.pixelSize: Theme.fontBody
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Live lines of the file being processed"
-                        ToolTip.delay: 600
-                    }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
                 }
-
-                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
                 StackLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    currentIndex: innerTabs.currentIndex
+                    currentIndex: innerTabs.current
 
                     ScrollView {
                         id: settingsPage
                         contentWidth: availableWidth
                         clip: true
+                        // The app's scroll bar, placed where the style puts its own.
+                        ScrollBar.vertical: AppScrollBar {
+                            parent: settingsPage
+                            x: settingsPage.mirrored ? 0 : settingsPage.width - width
+                            y: settingsPage.topPadding
+                            height: settingsPage.availableHeight
+                        }
 
                         FocusScroll { flickable: settingsPage.contentItem as Flickable }
 
@@ -180,8 +178,8 @@ Item {
                                     anchors.fill: parent
                                     anchors.margins: Theme.spaceMd
                                     textFormat: Text.PlainText
-                                    text: "Settings are locked while files are processing. Changes apply to the next run."
-                                    font.family: Theme.fontFamily
+                                    text: "Locked while files are processing."
+                                    font.family: Theme.fontFamilySmall
                                     font.pixelSize: Theme.fontCaption
                                     color: Theme.text
                                     wrapMode: Text.WordWrap
@@ -206,7 +204,7 @@ Item {
                                     Layout.fillWidth: true
                                     textFormat: Text.PlainText
                                     text: page.controller.reliesOn
-                                    font.family: Theme.fontFamily
+                                    font.family: Theme.fontFamilySmall
                                     font.pixelSize: Theme.fontCaption
                                     color: Theme.textMuted
                                     wrapMode: Text.WordWrap
@@ -215,7 +213,7 @@ Item {
                                     kind: "ghost"
                                     compact: true
                                     text: "Change"
-                                    toolTipText: "Choose these in Preferences (Ctrl+,)"
+                                    toolTipText: "In Preferences (Ctrl+,)"
                                     onClicked: page.preferencesRequested()
                                 }
                             }
@@ -237,13 +235,14 @@ Item {
                         id: results
                         controller: page.controller
                         emptyText: page.emptyResultsText
-                        onFirstFileStarted: innerTabs.currentIndex = 1
+                        onFirstFileStarted: innerTabs.current = 1
                     }
                 }
             }
         }
 
         RunBar {
+            id: runBar
             Layout.fillWidth: true
             controller: page.controller
             updates: updateController  // qmllint disable unqualified

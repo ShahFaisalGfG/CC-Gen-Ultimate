@@ -127,3 +127,13 @@ class TestJobBody:
         ctrl.fileModel.setChosenLanguage(0, "fr")
         ctrl._validate()
         assert "no known language" not in ctrl.blocker
+
+
+def test_busy_changes_carry_no_value(ctrl):
+    """A tab is one of UpdateController's busy sources: busyChanged has no value, listeners read busy."""
+    seen = []
+    ctrl.busyChanged.connect(lambda *values: seen.append((values, ctrl.busy)))
+    ctrl._set_busy(True)
+    ctrl._set_busy(True)
+    ctrl._set_busy(False)
+    assert seen == [((), True), ((), False)]

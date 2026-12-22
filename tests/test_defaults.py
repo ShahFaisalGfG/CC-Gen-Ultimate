@@ -25,8 +25,10 @@ def test_app_version_matches_pyproject():
 
 class TestGetDefaultSettings:
     def test_updates_are_checked_and_installed_by_default(self):
-        """Both update switches start on; Preferences > Updates can turn either off."""
-        assert get_default_settings()["updates"] == {"auto_check": True, "auto_install": True}
+        """Both update switches start on, and downloads wait on a metered connection; Preferences >
+        Updates can change each."""
+        assert get_default_settings()["updates"] == {"auto_check": True, "auto_install": True,
+                                                     "allow_metered": False}
 
     def test_returns_dict_with_expected_top_level_sections(self):
         settings = get_default_settings()
@@ -54,7 +56,8 @@ class TestGetDefaultSettings:
 
     def test_performance_section_starts_undetected(self):
         performance = get_default_settings()["performance"]
-        assert performance == {"profile": "", "recommended": "", "hardware": "", "hardware_id": ""}
+        assert performance == {"profile": "", "recommended": "", "hardware": "", "hardware_id": "",
+                               "keep_responsive": True}
 
     def test_model_choices_default_to_automatic(self):
         settings = get_default_settings()

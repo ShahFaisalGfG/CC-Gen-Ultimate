@@ -1,6 +1,5 @@
 // qmllint disable unqualified
 import QtQuick
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // Where results are saved, plus the subtitle formats for tabs that write subtitles.
@@ -19,14 +18,8 @@ Card {
     readonly property string _folder: card.options.output_dir || ""
 
     title: "Output"
-    description: "Files are named after the source, e.g. " + card.namingExample + "."
+    description: "Named like " + card.namingExample
     iconName: "page"
-
-    FolderDialog {
-        id: folderPicker
-        title: "Choose where results are saved"
-        onAccepted: card.optionChanged("output_dir", selectedFolder.toString())
-    }
 
     FormRow {
         label: "Formats"
@@ -56,39 +49,12 @@ Card {
 
     FormRow {
         label: "Save to"
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Theme.controlHeight
-            radius: Theme.radius
-            color: Theme.surfaceAlt
-            border.width: 1
-            border.color: Theme.border
-
-            Text {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                verticalAlignment: Text.AlignVCenter
-                text: card._folder || "Same folder as each source file"
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontBody
-                color: card._folder ? Theme.text : Theme.textMuted
-                elide: Text.ElideMiddle
-                Accessible.role: Accessible.StaticText
-                Accessible.name: "Save to: " + text
-            }
-        }
-        AppButton {
-            text: "Browse..."
-            toolTipText: "Choose one folder for every result"
-            onClicked: folderPicker.open()
-        }
-        AppButton {
-            kind: "ghost"
-            iconName: "cancel"
-            toolTipText: "Save next to each source file instead"
-            visible: card._folder.length > 0
-            onClicked: card.optionChanged("output_dir", "")
+        FolderField {
+            folder: card._folder
+            dialogTitle: "Choose where results are saved"
+            accessibleName: "Save to"
+            onPicked: folder => card.optionChanged("output_dir", folder.toString())
+            onCleared: card.optionChanged("output_dir", "")
         }
     }
 }

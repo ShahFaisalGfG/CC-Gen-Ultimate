@@ -94,7 +94,7 @@ class PrefsController(QObject):
                      else {code: label for label, code, _ in DubbingDefaults.MODES}[dub.mode])
         if dub.mode == DubbingDefaults.MODE_OMNIVOICE:
             dub_label += ", fast mode" if dub.fast else ", full quality"
-        # The quality only changes OmniVoice; Automatic on the Light profile uses stock voices.
+        # The quality only changes OmniVoice.
         dub_by_hand = mode != AUTO or (quality != AUTO and dub.mode == DubbingDefaults.MODE_OMNIVOICE)
         return [
             _summary_row("Subtitle generation", automatic["Subtitle generation"], whisper != AUTO, f"Whisper {whisper}"),
@@ -125,8 +125,6 @@ class PrefsController(QObject):
             return dict((code, label) for label, code in TransliterationDefaults.ENGINES)[engine]
         if kind == "dub" and options.get("mode") == AUTO:
             choice = profiles.dub_engine(AUTO, profile, str(options.get("quality") or AUTO))
-            if choice.mode not in CLONING_ENGINES:
-                return dict(profiles.describe(profile))["Dubbing"]  # the Light profile's stock voices
             return f"{ENGINE_LABELS[choice.mode]} voice cloning, {'fast mode' if choice.fast else 'full quality'}"
         return ""
 

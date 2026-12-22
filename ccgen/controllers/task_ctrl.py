@@ -55,7 +55,8 @@ class TaskController(QObject):
     # resets the listed options (e.g. a Piper voice after switching to Kokoro).
     option_resets: dict[str, dict[str, Any]] = {}
 
-    busyChanged       = Signal(bool)
+    # No value: listeners read `busy` (UpdateController's busy sources share this shape).
+    busyChanged       = Signal()
     optionsChanged    = Signal()
     runStateChanged   = Signal()
     scanChanged       = Signal()
@@ -681,7 +682,7 @@ class TaskController(QObject):
         """Update busy state and emit busyChanged."""
         if self._busy != value:
             self._busy = value
-            self.busyChanged.emit(value)
+            self.busyChanged.emit()
             self.runStateChanged.emit()
 
     # ── Validation ───────────────────────────────────────────────────────────

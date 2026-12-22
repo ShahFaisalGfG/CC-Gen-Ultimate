@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 
-// On/off switch drawn in Theme colors, with a hover/focus tooltip that explains what turning it
-// on does. It has no text of its own: the FormRow or Card beside it labels it.
+// On/off switch drawn in Theme colors, with an optional hover/focus tooltip for what turning it on
+// does when the hint beside it doesn't say. It has no text of its own: the FormRow or Card beside
+// it labels it.
 Switch {
     id: control
 
@@ -34,6 +35,7 @@ Switch {
             : control.hovered ? Theme.surfaceHover : Theme.surface
         border.width: control.checked ? 0 : 1
         border.color: control.enabled ? Theme.inputBorder : Theme.border
+        Behavior on color { ColorAnimation { duration: Theme.motionFast } }
 
         Rectangle {
             readonly property int inset: 4
@@ -46,8 +48,10 @@ Switch {
                 : control.checked ? Theme.textOnAccent : Theme.textMuted
             Behavior on x {
                 enabled: !control.pressed
-                NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
+                NumberAnimation { duration: Theme.motionFast; easing.type: Easing.OutQuad }
             }
+            Behavior on width { NumberAnimation { duration: Theme.motionFast } }
+            Behavior on color { ColorAnimation { duration: Theme.motionFast } }
         }
 
         Rectangle {

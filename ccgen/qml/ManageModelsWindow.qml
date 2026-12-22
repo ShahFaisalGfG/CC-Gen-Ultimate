@@ -20,14 +20,14 @@ AppWindow {
     modality: Qt.ApplicationModal
 
     readonly property var categories: [
-        { key: "whisper", label: "Transcription",
-          hint: "Whisper speech recognition models, which make the subtitles. Larger models are more accurate and slower; Automatic picks one for this PC's performance profile." },
-        { key: "translation", label: "Translation",
-          hint: "Offline translation models, grouped as in Preferences > Translation. Automatic uses OPUS-MT for most pairs and Hy-MT2 for Japanese, Korean, and Chinese. OPUS-MT and Argos have one model per direction, with English bridging other pairs; Hy-MT2, NLLB, and MADLAD each cover every pair in one download. The meaning check compares each translation with the original." },
-        { key: "transliteration", label: "Transliteration",
-          hint: "Neural models for more natural script conversion between Roman, Urdu, Hindi, and Punjabi. The rule-based engine needs no download." },
-        { key: "voices", label: "Voices",
-          hint: "Dubbing voices, grouped as in the Dub tab. OmniVoice and XTTS-v2 clone the original speakers, and OmniVoice also speaks Urdu; Kokoro and Piper are ready-made voices that run fast on any PC. Each downloads once." }
+        { key: "whisper", label: "Transcription", icon: "mic",
+          hint: "Larger models are more accurate but slower." },
+        { key: "translation", label: "Translation", icon: "globe",
+          hint: "OPUS-MT and Argos have one model per direction; the others cover every pair." },
+        { key: "transliteration", label: "Transliteration", icon: "characters",
+          hint: "More natural script conversion. The rule-based engine needs no download." },
+        { key: "voices", label: "Voices", icon: "speaker",
+          hint: "OmniVoice and XTTS-v2 clone the speakers; Kokoro and Piper are ready-made voices." }
     ]
 
     // Models licensed for non-commercial use only ask for their licence once before the
@@ -43,11 +43,11 @@ AppWindow {
     Shortcut { sequence: "Escape"; onActivated: manageWin.close() }
     Shortcut {
         sequences: ["Ctrl+Tab"]
-        onActivated: tabBar.currentIndex = (tabBar.currentIndex + 1) % tabBar.count
+        onActivated: tabBar.current = (tabBar.current + 1) % manageWin.categories.length
     }
     Shortcut {
         sequences: ["Ctrl+Shift+Tab", "Ctrl+Backtab"]
-        onActivated: tabBar.currentIndex = (tabBar.currentIndex + tabBar.count - 1) % tabBar.count
+        onActivated: tabBar.current = (tabBar.current + manageWin.categories.length - 1) % manageWin.categories.length
     }
 
     Connections {
@@ -148,29 +148,28 @@ AppWindow {
             }
         }
 
-        TabBar {
-            id: tabBar
+        // The model kinds, on the main window's tab look.
+        Rectangle {
             Layout.fillWidth: true
-            Layout.leftMargin: Theme.spaceLg
-            Layout.topMargin: Theme.spaceSm
-            background: Item {}
-            Repeater {
-                model: manageWin.categories
-                delegate: TabButton {
-                    required property var modelData
-                    text: modelData.label
-                    width: implicitWidth + 24
-                    font.pixelSize: Theme.fontBody
-                }
-            }
-        }
+            Layout.preferredHeight: tabBar.implicitHeight + 2 * Theme.spaceSm + 1
+            color: Theme.surface
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
+            NavTabs {
+                id: tabBar
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.spaceXl
+                anchors.top: parent.top
+                anchors.topMargin: Theme.spaceSm
+                tabs: manageWin.categories.map(c => ({ text: c.label, icon: c.icon }))
+                onSelected: index => tabBar.current = index
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+        }
 
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: tabBar.currentIndex
+            currentIndex: tabBar.current
 
             Repeater {
                 model: manageWin.categories
@@ -184,7 +183,7 @@ AppWindow {
                     contentHeight: tabColumn.implicitHeight + 2 * Theme.spaceLg
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    ScrollBar.vertical: AppScrollBar {}
 
                     FocusScroll { flickable: tabPage }
 
@@ -238,14 +237,13 @@ AppWindow {
                 kind: "danger"
                 text: "Free up space"
                 iconName: "delete"
-                toolTipText: "Remove every downloaded model"
                 enabled: modelsController.downloadedIds.length > 0
                 onClicked: manageWin.askRemove(modelsController.downloadedIds, "every downloaded model")
             }
             AppButton {
                 kind: "primary"
                 text: "Close"
-                toolTipText: "Downloads keep running after this window closes"
+                toolTipText: "Downloads keep running"
                 onClicked: manageWin.close()
             }
         }
@@ -269,7 +267,6 @@ AppWindow {
                 compact: true
                 text: "Download all"
                 iconName: "download"
-                toolTipText: "Download every " + group.engine + " model not on this computer yet"
                 enabled: group.downloadIds.length > 0
                 onClicked: group.downloadIds.forEach(id => manageWin.requestDownload(id))
             },
@@ -277,7 +274,6 @@ AppWindow {
                 compact: true
                 kind: "danger"
                 text: "Remove all"
-                toolTipText: "Delete every downloaded " + group.engine + " model to free disk space"
                 enabled: group.removeIds.length > 0
                 onClicked: manageWin.askRemove(group.removeIds, "all " + group.engine + " models")
             }
@@ -362,7 +358,7 @@ AppWindow {
                     horizontalAlignment: Text.AlignRight
                     textFormat: Text.PlainText
                     text: row.sizeText || "-"
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.textMuted
                     Accessible.ignored: true
@@ -386,7 +382,7 @@ AppWindow {
                         Layout.preferredWidth: 112
                         textFormat: Text.PlainText
                         text: row.progressText
-                        font.family: Theme.fontFamily
+                        font.family: Theme.fontFamilySmall
                         font.pixelSize: Theme.fontCaption
                         color: Theme.textMuted
                         elide: Text.ElideRight
@@ -399,10 +395,8 @@ AppWindow {
                     kind: !row.running && row.downloaded ? "danger" : "secondary"
                     text: row.running ? "Cancel" : row.downloaded ? "Remove" : row.failed ? "Try again" : "Download"
                     iconName: row.running ? "cancel" : row.downloaded ? "" : row.failed ? "refresh" : "download"
-                    toolTipText: row.running ? "Stop this download"
-                        : row.downloaded ? "Delete from this computer; it downloads again the next time it is needed"
-                        : row.failed ? "Download it again"
-                        : "Download once; works offline afterwards"
+                    toolTipText: !row.running && row.downloaded
+                        ? "Delete from this computer; it downloads again the next time it is needed" : ""
                     Accessible.name: text + " " + row.name
                     onClicked: {
                         if (row.running) modelsController.cancelAsset(row.assetId)
@@ -418,7 +412,7 @@ AppWindow {
                 visible: row.failed
                 textFormat: Text.PlainText
                 text: row.error
-                font.family: Theme.fontFamily
+                font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: Theme.danger
                 wrapMode: Text.WordWrap

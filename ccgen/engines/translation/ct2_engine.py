@@ -27,7 +27,7 @@ from ccgen.config.translation_models import (
     route,
 )
 from ccgen.core import Segment, TranslatedSegment
-from ccgen.engines.devices import ct2_open
+from ccgen.engines.devices import ct2_open, ct2_threads
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.engines.translation.fidelity import MeaningCheck
@@ -190,7 +190,7 @@ class Ct2Engine(TranslationEngine):
         otherwise on the CPU."""
         translator, device, _ = ct2_open(
             folder,
-            lambda d, c: ctranslate2.Translator(folder, device=d, compute_type=c),
+            lambda d, c: ctranslate2.Translator(folder, device=d, compute_type=c, intra_threads=ct2_threads(d)),
             lambda t: t.translate_batch([_PROBE_TOKENS], max_decoding_length=8),
         )
         return _Loaded(translator, _load_tokenizer(model), "gpu" if device == "cuda" else "cpu")

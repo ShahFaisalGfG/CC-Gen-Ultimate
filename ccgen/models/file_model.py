@@ -1,15 +1,23 @@
 # file_model.py - QAbstractListModel backing the QML file queue
 #
+# The queue shows what is happening first: the file being processed, then the files that failed,
+# then the files still to come, then the finished ones, each group in the order the files were
+# added. The rows stay sorted that way, so a file whose status changes group moves alone, as one
+# row move found by bisection, and the list keeps its scroll position, current row, and hover.
+#
 # Built to stay responsive with thousands of rows: duplicate checks and row lookups use a
 # path-key index, additions arrive as one batched insert, bulk removals rebuild the list in a
-# single pass, and selection lives on each row so removing rows never has to renumber a
-# selection set.
+# single pass, and selection lives on each row so moving or removing rows never has to renumber
+# a selection set.
 
+import bisect
+import logging
 import os
 from typing import Any, Optional
 
 from PySide6.QtCore import (
     Property,
+    QAbstractItemModel,
     QAbstractListModel,
     QModelIndex,
     QPersistentModelIndex,
@@ -36,6 +44,8 @@ __all__ = [
     "has_text",
 ]
 
+_log = logging.getLogger(__name__)
+
 _UserRole = Qt.ItemDataRole.UserRole
 
 STATUS_PENDING = "pending"
@@ -45,6 +55,30 @@ STATUS_ERROR = "error"
 STATUS_CANCELLED = "cancelled"
 # Not run because its results were already there and the user chose to keep them.
 STATUS_SKIPPED = "skipped"
+
+# The queue's groups, top first: the file being processed, the files that failed, the files still to
+# come (a cancelled file runs again with the next run), and the finished ones (a skipped file kept
+# the results it had). Each group keeps the order the files were added in.
+_GROUPS = {
+    STATUS_PROCESSING: 0, STATUS_ERROR: 1, STATUS_PENDING: 2, STATUS_CANCELLED: 2, STATUS_DONE: 3,
+    STATUS_SKIPPED: 3,
+}
+_TO_COME = _GROUPS[STATUS_PENDING]
+# More rows than this changing group at once (a new run over many failed or skipped files) are put
+# in place with one layout change, where a move each would hold the window up.
+_MAX_MOVES = 64
+# The parameter types of the layout signals' overloads that carry a LayoutChangeHint.
+_LAYOUT_SIGNATURE = ("QList<QPersistentModelIndex>", "QAbstractItemModel::LayoutChangeHint")
+
+
+def _place(item: dict[str, Any]) -> tuple[int, int]:
+    """Where a row sorts: its status group, then the order it was added in."""
+    return _GROUPS.get(item["status"], _TO_COME), item["order"]
+
+
+def _run_reset() -> dict[str, Any]:
+    """A file's run state at the start of a run: pending, with no progress, messages, or results."""
+    return {"status": STATUS_PENDING, "progress": 0.0, "message": "", "outputs": [], "detail": ""}
 
 
 class MediaFileModel(QAbstractListModel):
@@ -81,6 +115,8 @@ class MediaFileModel(QAbstractListModel):
         self._rows: dict[str, int] = {}
         self._total_bytes: int = 0
         self._selected_count = 0
+        # The next row's place in the order files were added (each row's "order").
+        self._next_order = 0
 
     # ── QAbstractListModel interface ─────────────────────────────────────────
 
@@ -307,14 +343,21 @@ class MediaFileModel(QAbstractListModel):
         return dict(self._files[row]) if row >= 0 else None
 
     def runnable_paths(self) -> list[str]:
-        """Paths a new run should process: unfinished files, or every file when all are done."""
-        unfinished = [f["path"] for f in self._files if f["status"] != STATUS_DONE]
-        return unfinished or [f["path"] for f in self._files]
+        """Paths a new run should process, in the order they were added: unfinished files, or every
+        file when all are done."""
+        added = sorted(self._files, key=lambda item: item["order"])
+        unfinished = [f["path"] for f in added if f["status"] != STATUS_DONE]
+        return unfinished or [f["path"] for f in added]
 
     def reset_for_run(self, paths: list[str]) -> None:
-        """Mark the given files pending with cleared progress and messages."""
+        """Mark the given files pending with cleared progress and messages, among the files still to come."""
+        rows = [row for row in map(self._row_of, paths) if row >= 0]
+        if sum(1 for row in rows if _place(self._files[row])[0] != _TO_COME) > _MAX_MOVES:
+            self._regroup_all(rows)
+            return
         for path in paths:
-            self.set_run_state(path, status=STATUS_PENDING, progress=0.0, message="", outputs=[], detail="")
+            # A row that moves shifts others, so each file is found again by its path.
+            self.set_run_state(path, **_run_reset())
 
     # ── Query API ────────────────────────────────────────────────────────────
 
@@ -346,7 +389,8 @@ class MediaFileModel(QAbstractListModel):
     @Property(int, notify=statusCountsChanged)
     def runnableCount(self) -> int:
         """How many files the next Start would process (see runnable_paths)."""
-        return len(self.runnable_paths())
+        unfinished = sum(1 for f in self._files if f["status"] != STATUS_DONE)
+        return unfinished or len(self._files)
 
     @Slot(result=list)
     def getPaths(self) -> list:
@@ -398,18 +442,23 @@ class MediaFileModel(QAbstractListModel):
             # For dubbing: the subtitle file a media row speaks.
             "companion": "",
             "detail": "",
+            # Its place in the order files were added (set when it joins the queue).
+            "order": 0,
         }
 
     def _insert(self, items: list[dict[str, Any]]) -> None:
-        """Append prepared rows with a single model insert."""
+        """Add prepared rows with a single model insert, after the files still to come."""
         if not items:
             return
-        first = len(self._files)
+        for item in items:
+            item["order"] = self._next_order
+            self._next_order += 1
+        # New files are pending and come last in that group: above the finished files.
+        first = bisect.bisect_left(self._files, _place(items[0]), key=_place)
         self.beginInsertRows(QModelIndex(), first, first + len(items) - 1)
-        self._files.extend(items)
-        for row, item in enumerate(items, first):
-            self._rows[os.path.normcase(item["path"])] = row
-            self._total_bytes += item["bytes"]
+        self._files[first:first] = items
+        self._total_bytes += sum(item["bytes"] for item in items)
+        self._index_rows(first, len(self._files))
         self.endInsertRows()
         self.countChanged.emit(len(self._files))
         self.totalSizeChanged.emit()
@@ -474,7 +523,10 @@ class MediaFileModel(QAbstractListModel):
         roles = [role_for[k] for k, v in fields.items() if item.get(k) != v]
         if not roles:
             return
+        group = _place(item)[0]
         item.update(fields)
+        if _place(item)[0] != group:
+            row = self._move_into_place(row)
         idx = self.index(row)
         self.dataChanged.emit(idx, idx, roles)
         if "status" in fields:
@@ -489,4 +541,55 @@ class MediaFileModel(QAbstractListModel):
     def _reindex(self) -> None:
         """Rebuild the path-to-row index after rows were removed."""
         self._rows = {os.path.normcase(item["path"]): row for row, item in enumerate(self._files)}
+
+    def _index_rows(self, start: int, stop: int) -> None:
+        """Bring the path-to-row index up to date for rows start to stop (exclusive) after they moved."""
+        for row in range(start, stop):
+            self._rows[os.path.normcase(self._files[row]["path"])] = row
+
+    def _move_into_place(self, row: int) -> int:
+        """Move a row whose status changed group to its place, as one row move; returns its new row.
+
+        The other rows are still in order, so the place is found by bisection on either side of it.
+        """
+        key = _place(self._files[row])
+        if row > 0 and key < _place(self._files[row - 1]):
+            target = bisect.bisect_left(self._files, key, 0, row, key=_place)
+        elif row + 1 < len(self._files) and _place(self._files[row + 1]) < key:
+            # Counted once the row has left its place.
+            target = bisect.bisect_left(self._files, key, row + 1, len(self._files), key=_place) - 1
+        else:
+            return row
+        # Qt names the row the moved one goes in front of, counted before the move.
+        destination = target if target < row else target + 1
+        if not self.beginMoveRows(QModelIndex(), row, row, QModelIndex(), destination):
+            _log.error("Qt refused to move queue row %d to %d", row, target)
+            return row
+        self._files.insert(target, self._files.pop(row))
+        self._index_rows(min(row, target), max(row, target) + 1)
+        self.endMoveRows()
+        return target
+
+    def _regroup_all(self, rows: list[int]) -> None:
+        """Mark many rows pending for a new run and sort the queue again with one layout change.
+
+        Not a reset: views keep their scroll position, and the rows' persistent indexes follow them.
+        """
+        # The overloads that carry a hint: a sort hint lets a QML view refresh its rows in place, where a
+        # plain layout change makes it start over like a reset. (PySide's stubs don't list a signal's
+        # overloads, which PySide picks by parameter types.)
+        hint = QAbstractItemModel.LayoutChangeHint.VerticalSortHint
+        self.layoutAboutToBeChanged[_LAYOUT_SIGNATURE].emit([], hint)  # type: ignore[index]
+        before = list(self._files)
+        persistent = self.persistentIndexList()
+        for row in rows:
+            self._files[row].update(_run_reset())
+        self._files.sort(key=_place)
+        self._reindex()
+        new_row = {id(item): row for row, item in enumerate(self._files)}
+        self.changePersistentIndexList(
+            persistent, [self.index(new_row[id(before[index.row()])]) for index in persistent]
+        )
+        self.layoutChanged[_LAYOUT_SIGNATURE].emit([], hint)  # type: ignore[index]
+        self.statusCountsChanged.emit()
 

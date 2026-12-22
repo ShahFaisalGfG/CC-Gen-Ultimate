@@ -59,11 +59,10 @@ Card {
     FormRow {
         label: "Uses"
         visible: card.kind !== "generate"
-        hint: "The queued file must be a subtitle file to be used directly."
+        hint: "A queued file used directly must be a subtitle."
         StyledComboBox {
             Layout.fillWidth: true
             accessibleName: "Step input"
-            toolTipText: "Which text this step works on: the queued file or an earlier step."
             model: card.inputs
             value: card.options.input
             onActivated: card.optionChanged("input", currentValue)
@@ -73,12 +72,10 @@ Card {
     FormRow {
         label: "Save its subtitles"
         visible: card.kind !== "dub"
-        hint: "Turn off to only pass the text on to later steps."
         AppSwitch {
             checked: !!card.options.write_output
             onToggled: card.optionChanged("write_output", checked)
             accessibleName: "Save this step's subtitles"
-            toolTipText: "Write this step's subtitle files, or only hand its text to later steps."
         }
         Item { Layout.fillWidth: true }
     }
@@ -101,7 +98,7 @@ Card {
         id: translateOptions
         TranslateSettings {
             options: card.options
-            detectHint: "Detect uses the language of the step it reads, such as the language a transcript was spoken in."
+            detectHint: "Detect uses the language of the step it reads."
             onOptionChanged: (key, value) => card.optionChanged(key, value)
         }
     }

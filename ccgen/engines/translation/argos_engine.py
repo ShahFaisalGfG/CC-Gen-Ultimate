@@ -4,11 +4,13 @@ import logging
 from typing import Any, Callable, Optional
 
 import argostranslate.package
+import argostranslate.settings
 import argostranslate.translate
 
 from ccgen.config.capabilities import PIVOT_LANGUAGE as _PIVOT_LANG
 from ccgen.config.defaults import TranslationDefaults
 from ccgen.core import Segment, TranslatedSegment
+from ccgen.engines.devices import ct2_threads, limit_torch_threads
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.utils.callbacks import JobCancelled, emit_progress, emit_segment, emit_status
 from ccgen.utils.download_progress import download_progress
@@ -196,6 +198,11 @@ class ArgosEngine(TranslationEngine):
 
     def _get_engine(self) -> argostranslate.translate.ITranslation:
         """Retrieve the loaded translation engine (direct or pivoted) for the current pair."""
+        if argostranslate.settings.device == "cpu":
+            # Argos opens its CTranslate2 model, and splits sentences with Stanza (PyTorch), on the
+            # processor: each leaves one thread free (Keep the PC responsive).
+            argostranslate.settings.intra_threads = ct2_threads("cpu")
+            limit_torch_threads()
         try:
             engine = argostranslate.translate.get_translation_from_codes(
                 self._source_lang, self._target_lang

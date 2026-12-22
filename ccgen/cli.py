@@ -169,7 +169,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="language to speak; auto keeps the spoken one (default: the saved translation language)")
     dub.add_argument("--voices", "--mode", dest="mode", choices=[code for _, code, _ in DubbingDefaults.MODES],
                      help="omnivoice or xtts clone the original voices; kokoro or piper use stock voices; auto "
-                          "follows the performance profile (default: the saved one)")
+                          "clones with OmniVoice, in its fast mode except on the Maximum quality profile "
+                          "(default: the saved one)")
     dub.add_argument("--voice", help="a Kokoro or Piper voice, such as piper:ur_PK-fasih-medium (`ccgen options`)")
     dub.add_argument("--speakers", choices=[code for _, code in DubbingDefaults.SPEAKERS],
                      help="clone each speaker (auto) or one voice for everyone (single)")

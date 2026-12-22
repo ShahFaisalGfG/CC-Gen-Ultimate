@@ -35,6 +35,7 @@ from ccgen.config.voices import (
     voice_by_key,
 )
 from ccgen.core.errors import disk_full_message
+from ccgen.engines.devices import ct2_threads
 from ccgen.engines.transliteration.neural_engine import NeuralEngine
 from ccgen.engines.transliteration.rekhta_backend import RekhtaBackend
 from ccgen.engines.speech import voice_files
@@ -495,7 +496,7 @@ def _piper_voice(key: str) -> VoiceOption:
 def _download_whisper(model_name: str, progress_num_cb: Optional[Callable[[int, int], None]]) -> None:
     """Trigger a faster-whisper model download by instantiating it once."""
     with download_progress(progress_num_cb):
-        WhisperModel(model_name, device="cpu", compute_type="int8")
+        WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=ct2_threads("cpu"))
 
 
 def _download_transliteration(

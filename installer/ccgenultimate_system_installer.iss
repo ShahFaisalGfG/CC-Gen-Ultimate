@@ -72,7 +72,7 @@ english.ContextMenu=Explorer integration:
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "contextmenu"; Description: "{cm:EnableContextMenu}"; GroupDescription: "{cm:ContextMenu}"
-Name: "addtopath"; Description: "Add the ccgen command to PATH (make, translate, and dub subtitles from any terminal)"; GroupDescription: "Command line:"; Flags: unchecked
+Name: "addtopath"; Description: "Add the ccgen command to PATH (make, translate, and dub subtitles from any terminal)"; GroupDescription: "Command line:"
 
 [Files]
 ; Main application files (compiled executable and dependencies)
@@ -81,9 +81,10 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Source: "{#SourceDir}\ccgen_shell.dll"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 ; Icon for the application
 Source: "{#IconsDir}\CCGenUltimate.ico"; DestDir: "{app}\icons"; Flags: ignoreversion
-; Documentation
+; Documentation: readme.html is the README as an offline page, beside a page for each docs page it
+; links to, made by scripts\make_readme_html.py (Invoke-InstallerBuild)
+Source: "..\build\docs\*.html"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}\docs"; Flags: ignoreversion
-Source: "{#IconsDir}\Square150x150Logo.scale-100.png"; DestDir: "{app}\docs\icons"; Flags: ignoreversion
 
 [InstallDelete]
 ; Remove the previous version's bundled runtime before copying the new one. Files a newer
@@ -91,6 +92,8 @@ Source: "{#IconsDir}\Square150x150Logo.scale-100.png"; DestDir: "{app}\docs\icon
 ; and can break imports at startup - e.g. a leftover Pillow fragment made transformers fail.
 ; Only bundled program files live in _internal; settings, logs, and models are kept.
 Type: filesandordirs; Name: "{app}\_internal"
+; The docs folder is replaced the same way, so files no longer shipped go.
+Type: filesandordirs; Name: "{app}\docs"
 
 [Icons]
 ; Start Menu

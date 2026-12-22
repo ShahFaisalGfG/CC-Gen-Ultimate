@@ -78,8 +78,9 @@ def _whisper_rows(controller) -> AssetRowModel:
 
 def test_busy_while_any_download_is_queued_or_running(controller):
     """Installing an update waits for model downloads (UpdateController's busy sources)."""
-    changes: list[bool] = []
-    controller.busyChanged.connect(changes.append)
+    changes: list[tuple] = []
+    # No value comes with the signal (UpdateController's busy sources share one shape).
+    controller.busyChanged.connect(lambda *values: changes.append((values, controller.busy)))
     assert controller.busy is False
     controller._on_stream_event({"event": "queued", "id": "whisper-small"})
     controller._on_stream_event({"event": "queued", "id": "piper-en"})
@@ -87,7 +88,7 @@ def test_busy_while_any_download_is_queued_or_running(controller):
     assert controller.busy is True
     controller._on_stream_event({"event": "finished", "id": "piper-en", "success": False, "error": "cancelled"})
     assert controller.busy is False
-    assert changes == [True, False]
+    assert changes == [((), True), ((), False)]
 
 
 class TestListModels:

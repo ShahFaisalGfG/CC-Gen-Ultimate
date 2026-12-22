@@ -37,7 +37,7 @@ class TestProfileSummary:
     def test_a_preset_lists_its_automatic_choices(self, prefs):
         rows = _choices(prefs.profileSummary("light", _AUTOMATIC))
         assert rows["Subtitle generation"] == "Whisper small"
-        assert rows["Dubbing"] == "Kokoro and Piper stock voices"
+        assert rows["Dubbing"] == "OmniVoice voice cloning, fast mode"
         rows = _choices(prefs.profileSummary("balanced", _AUTOMATIC))
         assert rows["Dubbing"] == "OmniVoice voice cloning, fast mode"
 
@@ -51,9 +51,9 @@ class TestProfileSummary:
         rows = _choices(prefs.profileSummary("balanced", {**_AUTOMATIC, "dubbing.quality": "full"}))
         assert rows["Dubbing"] == "OmniVoice voice cloning, full quality (chosen by hand)"
 
-    def test_a_quality_changes_nothing_where_automatic_uses_stock_voices(self, prefs):
+    def test_a_quality_chosen_by_hand_applies_on_the_light_profile_too(self, prefs):
         rows = _choices(prefs.profileSummary("light", {**_AUTOMATIC, "dubbing.quality": "full"}))
-        assert rows["Dubbing"] == "Kokoro and Piper stock voices"
+        assert rows["Dubbing"] == "OmniVoice voice cloning, full quality (chosen by hand)"
 
     def test_custom_resolves_automatic_with_this_pcs_recommendation(self, prefs):
         rows = _choices(prefs.profileSummary("custom", {}))
@@ -62,9 +62,9 @@ class TestProfileSummary:
 
 
 class TestAutomaticChoice:
-    def test_automatic_dubbing_names_the_light_profiles_stock_voices(self, prefs):
+    def test_automatic_dubbing_clones_with_omnivoice_on_every_profile(self, prefs):
         options = {"mode": "auto", "quality": "auto"}
-        assert prefs.automaticChoice("dub", options, _on_profile("light")) == "Kokoro and Piper stock voices"
+        assert prefs.automaticChoice("dub", options, _on_profile("light")) == "OmniVoice voice cloning, fast mode"
         assert prefs.automaticChoice("dub", options, _on_profile("balanced")) == "OmniVoice voice cloning, fast mode"
 
 

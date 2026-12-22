@@ -13,22 +13,24 @@ Rectangle {
     // The items at the end of the line. They keep their width; the message is cut short instead.
     default property alias trailing: trailingRow.data
 
-    implicitHeight: row.implicitHeight + 2 * Theme.spaceXs
+    // Room around its buttons, so they never touch the notice's edge.
+    implicitHeight: row.implicitHeight + 2 * Theme.spaceSm
     radius: Theme.radius
     color: Theme.warningSoft
+    border.width: 1
+    border.color: Qt.alpha(Theme.warning, 0.25)
 
     RowLayout {
         id: row
         anchors.fill: parent
-        anchors.leftMargin: Theme.spaceSm
-        anchors.rightMargin: Theme.spaceXs
+        anchors.leftMargin: Theme.spaceMd
+        anchors.rightMargin: Theme.spaceSm
         spacing: Theme.spaceSm
 
-        Icon {
+        SeverityIcon {
             Layout.minimumWidth: implicitWidth
             name: notice.iconName
-            size: Theme.iconMd
-            color: Theme.warning
+            tone: "warning"
         }
         Text {
             id: message
@@ -37,7 +39,7 @@ Rectangle {
             text: notice.text
             elide: Text.ElideRight
             maximumLineCount: 1
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilySmall
             font.pixelSize: Theme.fontCaption
             color: Theme.text
             Accessible.role: Accessible.StaticText

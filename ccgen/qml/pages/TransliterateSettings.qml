@@ -22,7 +22,7 @@ ColumnLayout {
     Card {
         Layout.fillWidth: true
         title: "Transliteration"
-        description: "Rewrites the text in another script, e.g. Urdu as natural Roman Urdu."
+        description: "Rewrites the text in another script."
         iconName: "characters"
 
         SpokenLanguageRow {
@@ -34,12 +34,10 @@ ColumnLayout {
         FormRow {
             label: "Scripts"
             hint: root.options.source_scheme === "auto"
-                ? "Automatic converts from the script of the text's language, e.g. Urdu (Nastaliq) for Urdu."
-                : root.forTab ? "Videos and audio always convert from the script of the language spoken." : ""
+                ? "Automatic follows the text's language." : root.forTab ? "Videos and audio follow the language spoken." : ""
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Transliterate from script"
-                toolTipText: "Script the text is written in."
                 model: prefsController.translitSourceOptions
                 value: root.options.source_scheme
                 onActivated: root.optionChanged("source_scheme", currentValue)
@@ -48,7 +46,6 @@ ColumnLayout {
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Transliterate to script"
-                toolTipText: "Script to rewrite the text in."
                 model: prefsController.translitSchemeOptions
                 value: root.options.target_scheme
                 onActivated: root.optionChanged("target_scheme", currentValue)
@@ -57,14 +54,13 @@ ColumnLayout {
 
         FormRow {
             label: "Engine"
-            hint: root.automatic ? "On this PC: " + root.automatic + ", from the performance profile."
+            hint: root.automatic ? "On this PC: " + root.automatic
                 : root.options.engine === "neural" && root.neuralAsset.length === 0
-                ? "Neural supports Urdu and Roman Urdu both ways, and Hindi or Punjabi to Urdu."
-                : "Neural is more natural but downloads a model on first use."
+                ? "Neural converts Urdu and Roman Urdu, and Hindi or Punjabi to Urdu."
+                : "Neural is more natural, with a download."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Transliteration engine"
-                toolTipText: "Rule-based is instant and needs no download. Neural sounds more natural but downloads a model."
                 model: prefsController.translitEngineOptions
                 value: root.options.engine
                 readiness: {

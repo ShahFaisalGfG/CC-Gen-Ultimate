@@ -69,3 +69,15 @@ def test_a_later_launch_brings_the_window_forward_before_queueing():
     startup._on_later_launch(LaunchRequest())
     assert tabs["translate"].added == [["C:\\movie_en.srt"]]
     assert shown == ["front", "translate", "front"]
+
+
+def test_the_updater_reads_the_update_preferences(monkeypatch):
+    """Preferences > Updates reach the updater, read each time it asks; metered downloads start off."""
+    saved: dict[str, Any] = {}
+    monkeypatch.setattr(app, "load_settings", lambda: saved)
+    monkeypatch.setattr(app, "_build_info", lambda: ("cuda", "ab" * 32))
+    config = app._update_config()
+    assert config.read_prefs() == (True, True) and config.allow_metered() is False
+    saved["updates"] = {"auto_check": False, "auto_install": False, "allow_metered": True}
+    assert config.read_prefs() == (False, False) and config.allow_metered() is True
+    assert (config.edition, config.runtime_id) == ("cuda", "ab" * 32)

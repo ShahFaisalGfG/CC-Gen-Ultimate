@@ -173,9 +173,11 @@ def _check_qml() -> None:
     from PySide6.QtWidgets import QApplication
 
     global _qt_app
-    QQuickStyle.setStyle("Material")
+    # The app's style (ccgen/qml/CcgenStyle), found like the app finds it: through the import path.
+    QQuickStyle.setStyle("CcgenStyle")
     _qt_app = QApplication.instance() or QApplication([sys.argv[0]])
     engine = QQmlEngine()
+    engine.addImportPath(resource_path(_QML_DIR))
     errors: list[str] = []
     for path in _qml_files():
         component = QQmlComponent(engine, QUrl.fromLocalFile(path))

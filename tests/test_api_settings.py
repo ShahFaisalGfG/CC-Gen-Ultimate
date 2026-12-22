@@ -42,6 +42,12 @@ class TestPutSettings:
         client.put("/settings", json={"key": "ui.theme", "value": "dark"})
         assert client.get("/settings").json()["ui"]["theme"] == "dark"
 
+    def test_the_metered_update_switch_saves(self, client):
+        """Preferences > Updates > Update on metered connections."""
+        assert client.get("/settings").json()["updates"]["allow_metered"] is False
+        resp = client.put("/settings", json={"key": "updates.allow_metered", "value": True})
+        assert resp.status_code == 200 and resp.json()["updates"]["allow_metered"] is True
+
     def test_other_defaults_untouched(self, client):
         client.put("/settings", json={"key": "model.name", "value": "small"})
         data = client.get("/settings").json()

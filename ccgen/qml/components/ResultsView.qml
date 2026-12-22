@@ -63,6 +63,7 @@ ColumnLayout {
 
         Icon { name: "captions"; color: Theme.accent }
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: view.fileName
             font.family: Theme.fontFamily
@@ -74,8 +75,9 @@ ColumnLayout {
             Accessible.name: "Lines of " + text
         }
         Text {
+            textFormat: Text.PlainText
             text: lines.count + " lines"
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilySmall
             font.pixelSize: Theme.fontCaption
             color: Theme.textMuted
         }
@@ -102,10 +104,11 @@ ColumnLayout {
         onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
 
         delegate: SegmentItem {
-            width: ListView.view.width
+            // Lines wrap, so they keep the scroll lane free even while the bar is hidden.
+            width: ListView.view.width - Theme.scrollLane
         }
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: AppScrollBar {}
 
         Keys.onUpPressed: flick(0, 800)
         Keys.onDownPressed: flick(0, -800)
@@ -136,6 +139,7 @@ ColumnLayout {
             color: Theme.textMuted
         }
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             Layout.leftMargin: Theme.spaceXl
             Layout.rightMargin: Theme.spaceXl

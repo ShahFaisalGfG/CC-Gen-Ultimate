@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
 
-// A short notice near the bottom of the window that fades out by itself (click to dismiss). Screen
-// readers announce it; it stays while the pointer is over it, and longer text stays long enough
-// to read.
+// A short notice near the bottom of the window that fades out by itself (click to dismiss). It is
+// a raised card in the window's own theme, like the app's tooltips and its desktop notifications
+// (NotificationCard). Screen readers announce it; it stays while the pointer is over it, and longer
+// text stays long enough to read. The same file is kept in every gfgRoyal app.
 Rectangle {
     id: toast
 
@@ -23,11 +24,25 @@ Rectangle {
     implicitWidth: Math.min(row.implicitWidth + 2 * Theme.spaceLg, 560)
     implicitHeight: row.implicitHeight + 2 * Theme.spaceMd
     radius: Theme.radiusLarge
-    color: Theme.inverseSurface
+    color: Theme.surface
+    border.width: 1
+    border.color: Theme.borderStrong
     opacity: 0
     visible: opacity > 0
 
-    Behavior on opacity { NumberAnimation { duration: 180 } }
+    Behavior on opacity { NumberAnimation { duration: Theme.motionMedium } }
+
+    // A soft edge under the card, so it lifts off the page (as the app's tooltips do).
+    Rectangle {
+        z: -1
+        anchors.fill: parent
+        anchors.topMargin: 1
+        anchors.bottomMargin: -2
+        anchors.leftMargin: -1
+        anchors.rightMargin: -1
+        radius: Theme.radiusLarge + 1
+        color: Theme.toolTipShadow
+    }
 
     Timer {
         id: hideTimer
@@ -46,7 +61,7 @@ Rectangle {
         Icon {
             name: "info"
             size: Theme.iconMd
-            color: Theme.inverseText
+            color: Theme.accent
         }
         Text {
             id: label
@@ -55,7 +70,7 @@ Rectangle {
             Layout.maximumWidth: 500
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontBody
-            color: Theme.inverseText
+            color: Theme.text
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StaticText
             Accessible.name: label.text

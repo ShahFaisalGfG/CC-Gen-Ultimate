@@ -12,13 +12,21 @@
 # (CUDA 12.6) on Maxwell cards such as the GTX 900 series and the 940MX up to RTX 40. A GPU outside
 # the build's range is skipped with a note naming the edition that can use it. A GPU too weak to
 # be sure of beating the CPU is timed against it, and the faster one is used.
+#
+# On the processor, Keep the PC responsive (performance.keep_responsive, on by default) leaves one
+# logical thread free for Windows: each runtime uses its own thread count, lowered to every thread
+# but one where it would take them all. Nothing else changes; a GPU run is left as it is.
 
 import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, TypeVar
 
-from ccgen.config.defaults import DubbingDefaults
+import psutil
+
+from ccgen.config.defaults import DubbingDefaults, ProfileDefaults
+from ccgen.utils.settings import load_settings
 
 _log = logging.getLogger(__name__)
 
@@ -48,6 +56,57 @@ _GB = 1024 ** 3
 # change while the app runs, so later jobs open the model there directly: opening a session can
 # take seconds, and probing opens one per device.
 _fastest_onnx: dict[tuple[str, str], str] = {}
+# CTranslate2 (faster-whisper and the translation models) runs 4 threads on the processor unless
+# told otherwise.
+CT2_THREADS = 4
+# PyTorch's own thread count, read before the app first changes it (torch's count is process-wide).
+_torch_threads: Optional[int] = None
+
+
+def physical_cores() -> int:
+    """This PC's physical processor cores: ONNX Runtime's and PyTorch's default thread count."""
+    return psutil.cpu_count(logical=False) or os.cpu_count() or 1
+
+
+def keep_responsive() -> bool:
+    """The saved Keep the PC responsive setting; anything but true or false counts as the default (on)."""
+    value = load_settings().get("performance", {}).get("keep_responsive")
+    return value if isinstance(value, bool) else ProfileDefaults.KEEP_RESPONSIVE
+
+
+def cpu_threads(default: int, keep_free: Optional[bool] = None) -> int:
+    """The threads a model on the processor runs: `default`, its runtime's own count, or with Keep the
+    PC responsive on (the saved setting unless `keep_free` says), at most every logical thread but one
+    and never fewer than 1. A count already below that is left as it is."""
+    if keep_free is None:
+        keep_free = keep_responsive()
+    if not keep_free:
+        return default
+    return max(1, min(default, (os.cpu_count() or 1) - 1))
+
+
+def ct2_threads(device: str) -> int:
+    """CTranslate2's processor threads for a model on `device` ("cpu" or "cuda"): its own 4, leaving
+    one of the PC's threads free, or 0 (CTranslate2's default) on a GPU, which it leaves alone."""
+    return cpu_threads(CT2_THREADS) if device == "cpu" else 0
+
+
+def limit_torch_threads(keep_free: Optional[bool] = None) -> int:
+    """Set PyTorch's processor threads for a model about to run on the processor, and return them.
+
+    PyTorch's count is process-wide, so it is set again at each load from torch's own default: turning
+    the setting off gives a later load every thread back.
+    """
+    import torch
+
+    global _torch_threads
+    if _torch_threads is None:
+        _torch_threads = torch.get_num_threads()
+    threads = cpu_threads(_torch_threads, keep_free)
+    if torch.get_num_threads() != threads:
+        torch.set_num_threads(threads)
+        _log.info("PyTorch runs %d processor threads", threads)
+    return threads
 
 
 @dataclass(frozen=True)
@@ -235,6 +294,8 @@ def onnx_session(
             # DirectML does not support memory patterns or parallel execution.
             options.enable_mem_pattern = False
             options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
+        if not accelerator.is_gpu:
+            options.intra_op_num_threads = cpu_threads(physical_cores())
         return onnxruntime.InferenceSession(model_path, sess_options=options, providers=accelerator.handle)
 
     accelerators = onnx_accelerators(preference)

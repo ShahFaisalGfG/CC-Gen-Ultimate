@@ -129,7 +129,9 @@ class TestQueue:
         controller.cancelQueue()
         assert ("/jobs/job2/cancel", None) in controller._api.posts
         _finish(controller, "job2", success=False, cancelled=True)
-        assert [_status(controller, r) for r in range(3)] == ["done", "cancelled", "pending"]
+        assert [controller.fileModel.item(path)["status"] for path in media] == ["done", "cancelled", "pending"]
+        # The queue shows what is still to come above what is finished.
+        assert [_status(controller, r) for r in range(3)] == ["cancelled", "pending", "done"]
         controller.startQueue()
         assert controller._api.jobs()[-1]["input_path"] == media[1]
 
@@ -395,12 +397,11 @@ class TestDubTab:
         ctrl = _make(DubController)
         (tmp_path / "movie_es.srt").write_text("")
         ctrl.addFiles([str(tmp_path / "movie_es.srt")])
-        # On the Light profile Automatic speaks with Kokoro's stock voices, which need no licence.
-        assert ctrl.blocker == ""
-        assert ctrl.pendingLicence == ""
-        # On Balanced, Automatic resolves to OmniVoice, whose licence comes first.
-        ctrl._saved_settings["performance"] = {"profile": "balanced"}
+        # Automatic clones with OmniVoice on every profile, so its licence comes first, on the Light
+        # profile (the default here) as on Balanced.
         assert "OmniVoice licence" in ctrl.blocker
+        assert ctrl.pendingLicence == "omnivoice"
+        ctrl._saved_settings["performance"] = {"profile": "balanced"}
         assert ctrl.pendingLicence == "omnivoice"
         ctrl.setOption("mode", "xtts")
         assert "XTTS-v2 licence" in ctrl.blocker

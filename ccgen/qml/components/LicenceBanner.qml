@@ -35,9 +35,9 @@ Rectangle {
             id: message
             Layout.fillWidth: true
             textFormat: Text.PlainText
-            text: (banner.terms.title || "This model's licence") + " allows non-commercial use only. Review and accept it once to continue."
+            text: (banner.terms.title || "This model's licence") + " allows non-commercial use only."
             wrapMode: Text.WordWrap
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilySmall
             font.pixelSize: Theme.fontCaption
             color: Theme.text
             Accessible.role: Accessible.StaticText
@@ -45,7 +45,6 @@ Rectangle {
         }
         AppButton {
             text: "Review licence"
-            toolTipText: "Read the licence terms and accept them"
             onClicked: termsDialog.open()
         }
     }

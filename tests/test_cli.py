@@ -242,6 +242,13 @@ class TestSettings:
         code, events = run_json(capsys, ["settings", "list", "--json"])
         assert events[0]["translation"]["target_lang"] == "ur"
 
+    def test_the_metered_update_switch_takes_on_and_off(self, capsys, private_settings):
+        assert run_json(capsys, ["settings", "set", "updates.allow_metered", "on", "--json"])[0] == cli.EXIT_OK
+        code, events = run_json(capsys, ["settings", "get", "updates.allow_metered", "--json"])
+        assert code == cli.EXIT_OK and events[0] == {"key": "updates.allow_metered", "value": True}
+        code, events = run_json(capsys, ["settings", "set", "updates.allow_metered", "sometimes", "--json"])
+        assert code == cli.EXIT_INVALID and "true or false" in events[0]["error"]
+
     def test_a_value_the_setting_doesn_t_take_is_refused(self, capsys):
         code, events = run_json(capsys, ["settings", "set", "model.name", "huge", "--json"])
         assert code == cli.EXIT_INVALID and "Choose one of" in events[0]["error"]

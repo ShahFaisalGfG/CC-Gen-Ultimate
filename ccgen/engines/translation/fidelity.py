@@ -14,6 +14,7 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
+from ccgen.engines.devices import cpu_threads, physical_cores
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.translation.model_files import ensure_meaning_model
 
@@ -118,7 +119,9 @@ def _load(folder: str) -> tuple[Any, Any]:
     tokenizer.enable_truncation(_MAX_TOKENS)
     tokenizer.enable_padding()
     model = os.path.join(folder, "onnx", "model_quint8_avx2.onnx")
-    session = onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = cpu_threads(physical_cores())
+    session = onnxruntime.InferenceSession(model, sess_options=options, providers=["CPUExecutionProvider"])
     return session, tokenizer
 
 

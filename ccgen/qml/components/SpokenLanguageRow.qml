@@ -11,12 +11,11 @@ FormRow {
     signal changed(string value)
 
     label: "Spoken language"
-    hint: "For videos and audio, which are transcribed first. Subtitles use the language shown in the queue."
+    hint: "For videos and audio."
 
     StyledComboBox {
         Layout.fillWidth: true
         accessibleName: "Spoken language"
-        toolTipText: "Language spoken in the videos and audio files. Auto-detect works it out from the speech."
         model: prefsController.languageOptions
         value: row.value
         onActivated: row.changed(currentValue)

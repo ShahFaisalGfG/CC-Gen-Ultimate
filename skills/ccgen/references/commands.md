@@ -78,7 +78,7 @@ Writes `talk_tr_ur_roman.srt`. Speech is transcribed in its own script and conve
 | Option | What it does |
 |---|---|
 | `--to LANG` | The language to speak, or `auto` for the language of the text |
-| `--voices auto\|omnivoice\|xtts\|kokoro\|piper` | `omnivoice` and `xtts` clone the original voices (non-commercial licences); `kokoro` and `piper` are stock voices; `auto` clones with OmniVoice, or uses Kokoro and Piper on the light profile |
+| `--voices auto\|omnivoice\|xtts\|kokoro\|piper` | `omnivoice` and `xtts` clone the original voices (non-commercial licences); `kokoro` and `piper` are stock voices; `auto` clones with OmniVoice, in its fast mode except on the quality profile |
 | `--voice KEY` | A Kokoro or Piper voice, such as `piper:ur_PK-fasih-medium` (`ccgen options --json` lists them) |
 | `--speakers auto\|single` | Clone each speaker, or one voice for everyone |
 | `--max-speakers N` | Most speakers to tell apart, 1 to 6 |

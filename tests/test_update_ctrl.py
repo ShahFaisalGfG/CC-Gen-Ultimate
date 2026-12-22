@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 from ccgen.controllers import update_ctrl
 from ccgen.controllers.update_ctrl import UpdateController, UpdaterConfig
 from ccgen.services import update_install as install
-from ccgen.services.update_feed import FeedError, Release, UpdateFile, UpdatePackage, UpdateSource
+from ccgen.services.update_feed import FeedError, FeedUnreachable, Release, UpdateFile, UpdatePackage, UpdateSource
 
 BODY = b"installer bytes"
 SHA = hashlib.sha256(BODY).hexdigest()
@@ -36,7 +36,7 @@ class SyncPool:
 
 
 class Run(QObject):
-    busyChanged = Signal(bool)
+    busyChanged = Signal()  # like the queue's and the link reader's: no value
 
     def __init__(self):
         super().__init__()
@@ -46,11 +46,13 @@ class Run(QObject):
 class Harness:
     """A controller for one install kind, with the network, installer, and preferences faked."""
 
-    def __init__(self, monkeypatch, tmp_path, kind="user", latest=None, error="", metered=False,
-                 auto_check=True, auto_install=True, runtime_id=""):
+    def __init__(self, monkeypatch, tmp_path, kind="user", latest=None, error="", error_type=FeedError,
+                 metered=False, auto_check=True, auto_install=True, runtime_id="", allow_metered=False):
         self.prefs = [auto_check, auto_install]
+        self.allow_metered = allow_metered
         self.latest = latest
         self.error = error
+        self.download_error: Exception | None = None
         self.logs: list[tuple[str, bool]] = []
         self.launched: list[tuple[str, str]] = []
         self.started: list[str] = []
@@ -63,11 +65,13 @@ class Harness:
 
         def fetch(source):
             if self.error:
-                raise FeedError(self.error)
+                raise error_type(self.error)
             return self.latest
 
         def fake_download(source, tag, package, folder, progress, cancel, target_names=()):
             self.downloads += 1
+            if self.download_error is not None:
+                raise self.download_error
             names = list(target_names) or [item.name for item in package.files]
             paths = []
             for name in names:
@@ -113,6 +117,7 @@ class Harness:
             log=lambda message, error: self.logs.append((message, error)),
             release_locks=release_locks,
             runtime_id=runtime_id,
+            allow_metered=lambda: self.allow_metered,
         )
         self.run = Run()
         self.notices: list[str] = []
@@ -169,16 +174,16 @@ class TestCheck:
         assert h.logs == [("Update check failed: no route", False)]
 
     def test_a_failed_manual_check_says_what_to_do(self, harness):
-        h = harness(error="no route")
+        h = harness(error="https://example.com/update.json could not be read: no route", error_type=FeedUnreachable)
         h.ctrl.checkNow()
-        # The error itself goes to the log; the notice says what to do in plain words.
-        assert h.ctrl.status == "error" and h.notices == ["Couldn't check for updates right now. Try again later."]
-        assert h.logs[-1] == ("Update check failed: no route", False)
+        assert h.ctrl.status == "error" and h.notices == [update_ctrl.CHECK_OFFLINE]
+        assert h.logs == [("Update check failed: https://example.com/update.json could not be read: no route", True)]
 
-    def test_an_offline_check_says_to_check_the_connection(self, harness):
-        h = harness(error="unexpected error: ConnectionError: [Errno 11001] getaddrinfo failed")
+    def test_untrusted_update_information_is_not_blamed_on_the_connection(self, harness):
+        h = harness(error="the update information is not signed by the publisher")
         h.ctrl.checkNow()
-        assert h.notices == ["Couldn't check for updates. Check your internet connection and try again."]
+        assert h.ctrl.status == "error" and h.ctrl.message == update_ctrl.CHECK_FAILED
+        assert "signed" not in h.ctrl.message
 
     def test_daily_check_respects_the_switch_and_the_day(self, harness):
         h = harness(latest=release("3.3.0"), auto_check=False)
@@ -213,7 +218,30 @@ class TestCheck:
         h = harness(latest=release(), metered=True)
         h.ctrl.checkNow()
         assert h.ctrl.status == "available" and h.downloads == 0
-        assert "metered" in h.ctrl.message
+        assert "limited connection" in h.ctrl.message
+
+    def test_updates_over_a_metered_connection_when_allowed(self, harness):
+        h = harness(latest=release(), metered=True, allow_metered=True)
+        h.ctrl.checkNow()
+        assert h.ctrl.status == "ready" and h.downloads == 1
+
+    def test_allowing_metered_updates_starts_the_waiting_download(self, harness):
+        h = harness(latest=release(), metered=True)
+        h.ctrl.checkNow()
+        assert h.ctrl.status == "available"
+        h.allow_metered = True
+        h.ctrl.preferencesChanged()
+        assert h.ctrl.status == "ready" and h.downloads == 1
+
+    def test_a_waiting_download_starts_once_the_connection_is_not_metered(self, harness, monkeypatch):
+        """The hourly look at the connection keeps the banner's promise; the daily check isn't needed."""
+        h = harness(latest=release(), metered=True)
+        h.ctrl.checkNow()
+        h.ctrl._maybe_check()
+        assert h.ctrl.status == "available" and h.downloads == 0
+        monkeypatch.setattr(update_ctrl.install, "is_metered", lambda: False)
+        h.ctrl._maybe_check()
+        assert h.ctrl.status == "ready" and h.downloads == 1
 
     def test_turning_installs_on_starts_the_download(self, harness):
         h = harness(latest=release(), auto_install=False)
@@ -223,13 +251,36 @@ class TestCheck:
         assert h.ctrl.status == "ready"
 
 
+class TestDownloadFailures:
+    @pytest.mark.parametrize("error, text", [
+        (install.DownloadInterrupted("The download of setup.exe stopped: [WinError 10054] reset"),
+         update_ctrl.DOWNLOAD_INTERRUPTED),
+        (install.FileMismatch("setup.exe didn't match its published checksum, so it was deleted."),
+         update_ctrl.DOWNLOAD_DAMAGED),
+        (install.SaveError(r"Couldn't create C:\updates\3.4.0: Access is denied"), update_ctrl.SAVE_FAILED),
+        (RuntimeError("a bug"), update_ctrl.DOWNLOAD_FAILED),
+    ])
+    def test_the_notice_says_what_to_do_and_the_log_keeps_the_details(self, harness, error, text):
+        h = harness(latest=release())
+        h.download_error = error
+        h.ctrl.checkNow()
+        h.ctrl.dismiss()
+        h.ctrl.download()  # Try again
+        assert h.ctrl.status == "error" and h.ctrl.message == text and h.ctrl.bannerVisible
+        message, is_error = h.logs[-1]
+        assert is_error and message.startswith("Update download failed: ") and str(error) in message
+        h.download_error = None
+        h.ctrl.download()
+        assert h.ctrl.status == "ready"
+
+
 class TestCopiesThatCantUpdateThemselves:
     @pytest.mark.parametrize("kind", [install.PORTABLE_FOLDER, install.SOURCE])
-    def test_they_link_to_the_releases_page(self, harness, kind):
+    def test_they_link_to_the_download_page(self, harness, kind):
         h = harness(kind=kind, latest=release())
         h.ctrl.checkNow()
         assert h.ctrl.status == "available" and not h.ctrl.canDownload and h.downloads == 0
-        assert h.ctrl.message == "CC-Gen-Ultimate 3.4.0 is available. Get it from the releases page."
+        assert h.ctrl.message == "CC-Gen-Ultimate 3.4.0 is available. Get it from the download page."
         h.ctrl.download()
         assert h.opened == ["https://github.com/owner/repo/releases/latest"]
 
@@ -254,11 +305,16 @@ class TestInstallOnExit:
     def test_restart_waits_for_a_run(self, harness):
         h = harness(latest=release())
         h.ctrl.checkNow()
+        changes = []
+        h.ctrl.stateChanged.connect(lambda: changes.append(h.ctrl.canRestart))
         h.run.busy = True
-        h.run.busyChanged.emit(True)
-        assert not h.ctrl.canRestart
+        h.run.busyChanged.emit()
+        assert changes == [False] and not h.ctrl.canRestart
         h.ctrl.restartNow()
         assert not h.ctrl._relaunch
+        h.run.busy = False
+        h.run.busyChanged.emit()
+        assert changes == [False, True]
 
     def test_nothing_runs_without_a_download(self, harness):
         h = harness(latest=release(), auto_install=False)
@@ -290,6 +346,7 @@ class TestInstallOnExit:
         again = h.make()
         again.start()
         assert again.status == "failed" and "wasn't installed" in again.message
+        assert "choose Yes when Windows asks for permission" in again.message
         again.install_on_exit()  # not on its own
         assert h.launched == []
         monkeypatch.setattr(update_ctrl.install, "launch_installer", lambda path, args: h.launched.append((path, args)))
@@ -344,6 +401,11 @@ class TestPatches:
         h = harness(latest=release(patch_runtime="ab" * 32), runtime_id="cd" * 32)
         h.ctrl.checkNow()
         assert h.state().pending_kind == "user"
+
+
+def test_the_exit_word_reaches_the_window(harness):
+    h = harness()
+    assert h.ctrl.exitWord == "close"
 
 
 def test_sizes_read_naturally():

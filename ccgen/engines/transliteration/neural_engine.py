@@ -15,6 +15,7 @@ from transformers import AutoTokenizer, M2M100ForConditionalGeneration, PreTrain
 
 from ccgen.config.defaults import ModelRepos
 from ccgen.core import Segment, TranslatedSegment, TransliteratedSegment
+from ccgen.engines.devices import limit_torch_threads
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.transliteration.base import TransliterationEngine
 from ccgen.engines.transliteration.rekhta_backend import RekhtaBackend
@@ -115,6 +116,8 @@ class NeuralEngine(TransliterationEngine):
             return tokenizer, model
 
         self._m2m_tokenizer, self._m2m_model = _m2m_models.get_or_load(model_id, loader)
+        # The model runs on the processor, leaving one thread free (Keep the PC responsive).
+        limit_torch_threads()
         emit_status(progress_cb, "Neural transliteration model ready.")
 
     def _convert_one(

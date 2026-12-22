@@ -77,8 +77,8 @@ Rectangle {
                         if (bar._blocked) return bar.controller.blocker
                         if (bar.controller.summary) return bar.controller.summary
                         if (bar.controller.blocker) return bar.controller.blocker
-                        if (bar._allDone) return "Every file is done. Run again to make the results again."
-                        return "Ready to process " + bar.queue.runnableCount + (bar.queue.runnableCount === 1 ? " file." : " files.")
+                        if (bar._allDone) return "Every file is done."
+                        return bar.queue.runnableCount + (bar.queue.runnableCount === 1 ? " file ready" : " files ready")
                     }
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fontBody
@@ -95,7 +95,7 @@ Rectangle {
                     visible: bar.busy
                     textFormat: Text.PlainText
                     text: Math.round(bar.controller.overallProgress * 100) + "%"
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.textMuted
                 }
@@ -119,7 +119,7 @@ Rectangle {
                     + (bar.controller.stageProgress >= 0
                        ? "  ·  " + Math.round(bar.controller.stageProgress * 100) + "% of this step" : "")
                     + (bar.controller.timeText ? "  ·  " + bar.controller.timeText : "")
-                font.family: Theme.fontFamily
+                font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: Theme.textMuted
                 elide: Text.ElideMiddle
@@ -136,7 +136,7 @@ Rectangle {
                     if (bar.controller.summary && bar.controller.timeText) return bar.controller.timeText
                     return bar.controller.downloadNote
                 }
-                font.family: Theme.fontFamily
+                font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: Theme.textMuted
                 wrapMode: Text.WordWrap
@@ -155,7 +155,6 @@ Rectangle {
             visible: bar._blocked && bar.controller.pendingLicence.length > 0
             text: "Review licence"
             iconName: "page"
-            toolTipText: "Read the licence terms and accept them once"
             onClicked: termsDialog.open()
         }
 
@@ -163,15 +162,13 @@ Rectangle {
             visible: bar._blocked && bar.controller.blockingPath.length > 0
             text: "Choose language"
             iconName: "globe"
-            toolTipText: "Show the file whose language Start needs"
             onClicked: bar.languageRequested(bar.controller.blockingPath)
         }
 
         AppButton {
             visible: bar._failedRun && !bar._blocked
-            text: "Try again failed"
+            text: "Try again"
             iconName: "sync"
-            toolTipText: "Run only the files that failed"
             onClicked: bar.controller.retryFailed()
         }
 
@@ -188,7 +185,7 @@ Rectangle {
             kind: "danger"
             text: "Cancel"
             iconName: "stop"
-            toolTipText: "Stop now. The file being processed stops at its next safe point; it and the rest stay queued (Esc)"
+            toolTipText: "Unfinished files stay in the queue (Esc)"
             onClicked: bar.controller.cancelQueue()
         }
 
@@ -198,8 +195,8 @@ Rectangle {
             text: bar._allDone ? "Run again" : bar.queue.runnableCount > 0 ? "Start (" + bar.queue.runnableCount + ")" : "Start"
             iconName: bar._allDone ? "sync" : "play"
             enabled: bar.controller.blocker.length === 0
-            toolTipText: enabled ? (bar._allDone ? "Process every file again (Ctrl+Enter)" : "Process the queue (Ctrl+Enter)")
-                                 : bar.controller.blocker
+            // Why Start is unavailable, also its accessible description (the status line says it too).
+            toolTipText: enabled ? "" : bar.controller.blocker
             onClicked: bar.controller.startQueue()
         }
     }

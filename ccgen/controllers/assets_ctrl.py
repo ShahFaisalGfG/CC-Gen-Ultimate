@@ -265,7 +265,8 @@ class AssetsController(QObject):
     assetFinished   = Signal(str, bool, str)
     # (asset id, a plain message naming the model, for the window's banner)
     removeFailed    = Signal(str, str)
-    busyChanged     = Signal(bool)
+    # No value: listeners read `busy` (UpdateController's busy sources share this shape).
+    busyChanged     = Signal()
     busyTextChanged = Signal()
 
     def __init__(self, base_url: str, parent=None, clock: Callable[[], float] = time.monotonic):
@@ -494,7 +495,7 @@ class AssetsController(QObject):
         busy = any(live.state in (STATE_QUEUED, STATE_DOWNLOADING) for live in self._live.values())
         if busy != self._busy:
             self._busy = busy
-            self.busyChanged.emit(busy)
+            self.busyChanged.emit()
         text = self._describe_busy()
         if text != self._busy_text:
             self._busy_text = text

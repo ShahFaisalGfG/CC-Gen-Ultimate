@@ -9,7 +9,6 @@ Rectangle {
     id: panel
 
     required property var controller
-    property var firstRunSteps: []
     property var sendTargets: []
     property bool allowCompanion: false
 
@@ -22,6 +21,7 @@ Rectangle {
     function showRow(path) { fileList.showRow(path) }
 
     color: Theme.surface
+    topLeftRadius: Theme.radiusLarge
 
     FileDialog {
         id: filePicker
@@ -62,8 +62,9 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
+                    textFormat: Text.PlainText
                     text: "Queue"
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilyDisplay
                     font.pixelSize: Theme.fontTitle
                     font.weight: Font.DemiBold
                     color: Theme.text
@@ -72,9 +73,10 @@ Rectangle {
                 }
                 Item { Layout.fillWidth: true }
                 Text {
+                    textFormat: Text.PlainText
                     text: panel.queue.count === 0 ? "" :
                         panel.queue.count + (panel.queue.count === 1 ? " file" : " files") + "  ·  " + panel.queue.totalSize
-                    font.family: Theme.fontFamily
+                    font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.textMuted
                 }
@@ -88,13 +90,12 @@ Rectangle {
                     kind: "primary"
                     text: "Add files"
                     iconName: "add"
-                    toolTipText: "Add " + panel.controller.fileNoun + "s (Ctrl+O)"
                     onClicked: filePicker.open()
                 }
                 AppButton {
                     text: "Add folder"
                     iconName: "folder"
-                    toolTipText: "Add every usable file in a folder and its subfolders (Ctrl+Shift+O)"
+                    toolTipText: "With its subfolders (Ctrl+Shift+O)"
                     onClicked: folderPicker.open()
                 }
                 Item { Layout.fillWidth: true }
@@ -102,7 +103,7 @@ Rectangle {
                     id: queueMenuButton
                     kind: "ghost"
                     iconName: "more"
-                    toolTipText: "More queue actions"
+                    toolTipText: "More actions"
                     enabled: panel.queue.count > 0
                     onClicked: queueMenu.popup(queueMenuButton, 0, queueMenuButton.height)
 
@@ -163,7 +164,6 @@ Rectangle {
             busy: panel.controller.busy
             scanning: panel.controller.scanning
             scanFound: panel.controller.scanFound
-            firstRunSteps: panel.firstRunSteps
             sendTargets: panel.sendTargets
             allowCompanion: panel.allowCompanion
             languageOptions: prefsController.targetOptions

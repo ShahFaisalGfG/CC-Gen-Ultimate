@@ -222,6 +222,21 @@ function Write-BuildInfo {
     if ($LASTEXITCODE -ne 0) { throw "runtime_id.py failed (exit $LASTEXITCODE)" }
 }
 
+function New-OfflineReadme {
+    <#
+    .SYNOPSIS
+        Renders README.md and the docs pages it links to as build\docs\*.html, the offline
+        documentation the installers ship.
+    .DESCRIPTION
+        scripts\make_readme_html.py embeds the pages' images and the app's theme colours, so the
+        pages work offline. It fails on a missing image or a link to a heading or file that isn't there.
+    #>
+    Write-Host "   Rendering : build\docs\*.html" -ForegroundColor DarkGray
+    python (Join-Path $PSScriptRoot "make_readme_html.py") `
+        --repo-url "https://github.com/ShahFaisalGfG/CC-Gen-Ultimate" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "make_readme_html.py failed (exit $LASTEXITCODE)" }
+}
+
 function Invoke-InstallerBuild {
     <#
     .SYNOPSIS
@@ -230,6 +245,7 @@ function Invoke-InstallerBuild {
         An installer at or above $ReleaseFileLimit is compiled again with Inno Setup's disk
         spanning (SplitInstaller), which leaves a small exe and data parts under the limit; the
         parts must sit next to the exe when it runs. The app metadata comes from pyproject.toml.
+        The offline readme (New-OfflineReadme) is rendered first.
     #>
     param(
         [Parameter(Mandatory)] [string]$Iscc,
@@ -250,6 +266,7 @@ function Invoke-InstallerBuild {
     $script = [IO.Path]::GetFileNameWithoutExtension($IssFile) -replace '^ccgenultimate_', ''
     $base = Join-Path $OutputDir "$($Meta.AppName)_$($Meta.Version)${Suffix}_$script"
     Get-ChildItem "$base-*.bin" -ErrorAction SilentlyContinue | Remove-Item -Force
+    New-OfflineReadme
     Write-Host "   Compiling : $IssFile" -ForegroundColor DarkGray
     & $Iscc @defines $IssFile | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for '$IssFile' (exit $LASTEXITCODE)" }

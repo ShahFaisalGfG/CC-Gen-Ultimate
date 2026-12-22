@@ -12,7 +12,7 @@ ColumnLayout {
     // transcribed first in the spoken language. A workflow step picks its source here instead.
     property bool forTab: false
     // In a workflow, "Detect" means the language the input step produced.
-    property string detectHint: "Detect reads the language from names like movie_en.srt, or from the tab the file came from."
+    property string detectHint: "Detect reads names such as movie_en.srt."
     signal optionChanged(string key, var value)
 
     readonly property string engine: root.options.engine || "auto"
@@ -38,7 +38,6 @@ ColumnLayout {
     Card {
         Layout.fillWidth: true
         title: "Translation"
-        description: "Translates whole sentences offline, through English when a model has no direct pair."
         iconName: "globe"
 
         FormRow {
@@ -46,7 +45,6 @@ ColumnLayout {
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Translation model"
-                toolTipText: "Which offline model translates the subtitles."
                 model: prefsController.translationEngineOptions
                 value: root.engine
                 onActivated: root.optionChanged("engine", currentValue)
@@ -56,9 +54,10 @@ ColumnLayout {
         // The chosen model's trade-offs, on a full-width line so the long text never squeezes
         // the label column.
         Text {
+            textFormat: Text.PlainText
             Layout.fillWidth: true
             text: root.engineInfo.hint + (root.automatic ? " On this PC: " + root.automatic + "." : "")
-            font.family: Theme.fontFamily
+            font.family: Theme.fontFamilySmall
             font.pixelSize: Theme.fontCaption
             color: Theme.textMuted
             wrapMode: Text.WordWrap
@@ -81,7 +80,6 @@ ColumnLayout {
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Translate from"
-                toolTipText: "Language the subtitles are written in."
                 model: prefsController.sourceOptions
                 value: root.options.source_lang
                 onActivated: root.optionChanged("source_lang", currentValue)
@@ -95,7 +93,6 @@ ColumnLayout {
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Translate to"
-                toolTipText: "Language the text is translated into, e.g. movie_ur.srt."
                 model: prefsController.targetOptions
                 value: root.options.target_lang
                 readiness: root.translationReadiness(modelsController.readiness, root.source, root.engine)

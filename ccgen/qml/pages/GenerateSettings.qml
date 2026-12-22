@@ -28,16 +28,14 @@ ColumnLayout {
     Card {
         Layout.fillWidth: true
         title: "Speech recognition"
-        description: "Runs offline with Whisper."
         iconName: "mic"
 
         FormRow {
             label: "Model"
-            hint: root.automatic ? "On this PC: " + root.automatic + ", from the performance profile." : "Larger models are more accurate but slower."
+            hint: root.automatic ? "On this PC: " + root.automatic : "Larger is more accurate but slower."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Transcription model"
-                toolTipText: "Whisper model used to recognize speech. Bigger models are more accurate but slower; models download once on first use."
                 model: prefsController.modelOptions
                 value: root.options.model_name
                 readiness: root.whisperReadiness(modelsController.readiness)
@@ -47,11 +45,9 @@ ColumnLayout {
 
         FormRow {
             label: "Spoken language"
-            hint: "Auto-detect works for most files; pick the language if detection guesses wrong."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Spoken language"
-                toolTipText: "Language spoken in the files. Auto-detect listens to the opening minutes; choose a language to skip detection."
                 model: prefsController.languageOptions
                 value: root.options.language || ""
                 onActivated: root.optionChanged("language", currentValue)

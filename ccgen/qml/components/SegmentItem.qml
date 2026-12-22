@@ -44,10 +44,11 @@ Item {
         spacing: Theme.spaceMd
 
         Text {
+            textFormat: Text.PlainText
             Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: 92
             text: segItem._time(segItem.segStart) + " - " + segItem._time(segItem.segEnd)
-            font.family: "Cascadia Mono, Consolas"
+            font.family: Theme.fontFamilyMono
             font.pixelSize: Theme.fontCaption
             color: Theme.accent
             Accessible.ignored: true
@@ -58,6 +59,7 @@ Item {
             spacing: 3
 
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: segItem.segText
                 font.family: Theme.fontFamily
@@ -67,6 +69,7 @@ Item {
                 Accessible.ignored: true
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: segItem.segTranslation.length > 0
                 text: segItem.segTranslation
@@ -77,6 +80,7 @@ Item {
                 Accessible.ignored: true
             }
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 visible: segItem.segTransliteration.length > 0
                 text: segItem.segTransliteration

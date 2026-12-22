@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from TTS.tts.configs.xtts_config import XttsConfig
 from TTS.tts.models.xtts import Xtts
 
-from ccgen.engines.devices import Accelerator, first_working, release_gpu_memory, torch_accelerators
+from ccgen.engines.devices import Accelerator, first_working, limit_torch_threads, release_gpu_memory, torch_accelerators
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.speech.base import (
     REFERENCE_RATE,
@@ -166,6 +166,8 @@ class XttsEngine(CloningEngine):
 def _place(model: Xtts, accelerator: Accelerator) -> Xtts:
     """Move the model to a device and, for a GPU, prove it can speak there. A failed GPU
     attempt hands the model back to the CPU and releases the GPU's memory."""
+    if not accelerator.is_gpu:
+        limit_torch_threads()
     try:
         model.to(accelerator.handle)
         if accelerator.is_gpu:

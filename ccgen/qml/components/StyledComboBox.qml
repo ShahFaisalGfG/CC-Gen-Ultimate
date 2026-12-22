@@ -45,6 +45,17 @@ ComboBox {
         return ready ? "Downloaded" : "Downloads on first use"
     }
 
+    // The tooltip: a missing or required choice, then toolTipText and the shown choice's badge.
+    // It shows whenever any part has text, so a box without toolTipText still warns.
+    readonly property string _tip: {
+        var badge = control._badge(control.currentValue)
+        var about = [control.toolTipText, badge ? control.currentText + ": " + badge.toLowerCase() + "." : ""]
+            .filter(part => part.length > 0).join("\n")
+        if (control.choiceMissing) about = about.length > 0 ? "Required. " + about : "Required."
+        return (control.valueMissing ? "Your saved choice isn't available any more. Pick another." : "")
+            + (control.valueMissing && about.length > 0 ? "\n" : "") + about
+    }
+
     textRole: "label"
     valueRole: "code"
     implicitHeight: Theme.controlHeight
@@ -53,18 +64,15 @@ ComboBox {
     hoverEnabled: true
 
     Accessible.name: control.accessibleName
-    Accessible.description: control.toolTipText
+    Accessible.description: control._tip
 
-    ToolTip.visible: control.toolTipText.length > 0 && !control.popup.visible && (control.hovered || control.visualFocus)
-    ToolTip.text: (control.valueMissing ? "The saved choice \"" + control.value + "\" isn't available here. Pick another.\n" : "")
-        + (control.choiceMissing ? "Required. " : "")
-        + (control._badge(control.currentValue)
-           ? control.toolTipText + "\n" + control.currentText + ": " + control._badge(control.currentValue).toLowerCase() + "."
-           : control.toolTipText)
+    ToolTip.visible: control._tip.length > 0 && !control.popup.visible && (control.hovered || control.visualFocus)
+    ToolTip.text: control._tip
     ToolTip.delay: 600
     ToolTip.timeout: control.hovered ? -1 : Theme.focusTipTimeout
 
     contentItem: Text {
+        textFormat: Text.PlainText
         leftPadding: 10
         rightPadding: control.indicator.width + 6
         readonly property bool showsPlaceholder: control.currentIndex < 0 && control.placeholderText.length > 0
@@ -85,7 +93,8 @@ ComboBox {
     }
 
     // Draws attention to a value the app changed on its own (for example after a test picked it):
-    // the box glows in the accent color twice and fades back.
+    // the box glows in the accent color twice and fades back. Its timings don't follow Theme.motion:
+    // the glow tells the user something changed, so it stays when Windows' animations are off.
     function flash() { flashAnimation.restart() }
 
     SequentialAnimation {
@@ -104,6 +113,8 @@ ComboBox {
             : control._warn ? Theme.warning
             : flashFill.opacity > 0 ? Theme.accent
             : control.enabled ? Theme.inputBorder : Theme.border
+        Behavior on color { ColorAnimation { duration: Theme.motionFast } }
+        Behavior on border.color { ColorAnimation { duration: Theme.motionFast } }
 
         Rectangle {
             id: flashFill
@@ -121,19 +132,30 @@ ComboBox {
 
         readonly property string badge: control._badge(row.modelData[control.valueRole])
 
-        width: control.popup.width
-        height: 34
+        // Inside the popup's padding, so a row's hover keeps clear of its border.
+        width: control.popup.availableWidth - popupBar.lane
+        height: Theme.controlHeight - 2
+        // AppMenuItem's insets, in place of Material's wider list padding.
+        leftPadding: Theme.spaceMd
+        rightPadding: Theme.spaceMd
+        topPadding: 0
+        bottomPadding: 0
         highlighted: control.highlightedIndex === row.index
         Accessible.name: row.modelData[control.textRole] + (row.badge ? ", " + row.badge : "")
 
         contentItem: RowLayout {
             spacing: Theme.spaceSm
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: row.modelData[control.textRole]
-                font: control.font
-                color: Theme.text
+                font.family: control.font.family
+                font.pixelSize: control.font.pixelSize
+                // The choice in place shows in the accent, as the app's other lists mark theirs.
+                font.weight: row.index === control.currentIndex ? Font.DemiBold : Font.Normal
+                color: row.index === control.currentIndex ? Theme.accent : Theme.text
                 elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
             }
             Icon {
                 visible: row.badge.length > 0
@@ -142,8 +164,11 @@ ComboBox {
                 color: control.readiness[row.modelData[control.valueRole]] ? Theme.success : Theme.textMuted
             }
         }
+        // Rows as AppMenuItem draws them: one height, radius, and hover across the app's lists.
         background: Rectangle {
-            color: row.highlighted ? Theme.accentSoft : "transparent"
+            radius: Theme.radius
+            color: row.highlighted || row.hovered ? Theme.surfaceHover : Qt.alpha(Theme.surfaceHover, 0)
+            Behavior on color { ColorAnimation { duration: Theme.motionFast; easing.type: Theme.easeOut } }
         }
     }
 
@@ -155,17 +180,25 @@ ComboBox {
         // Keeps the list inside the window; near the bottom edge it shifts up instead of
         // opening off-screen.
         margins: Theme.spaceSm
+        // Fades and grows in a touch, as the app's menus do (still while motion is off).
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motionFast; easing.type: Theme.easeOut }
+            NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Theme.motionMedium; easing.type: Theme.easeOut }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: Theme.motionFast; easing.type: Theme.easeOut }
+        }
 
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
             model: control.popup.visible ? control.delegateModel : null
             currentIndex: control.highlightedIndex
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: AppScrollBar { id: popupBar }
         }
 
         background: Rectangle {
-            radius: Theme.radius
+            radius: Theme.radiusLarge
             color: Theme.surface
             border.width: 1
             border.color: Theme.borderStrong

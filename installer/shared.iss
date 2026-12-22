@@ -15,6 +15,8 @@ VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Setup
 VersionInfoCopyright=Copyright (c) 2026 Shah Faisal
+; The privacy policy, shown before installing: every connection the app makes.
+InfoBeforeFile=..\PRIVACY.md
 ; Setup asks the user to close CC-Gen-Ultimate (an update waits for it to exit) instead of
 ; replacing a running copy's files.
 AppMutex={#AppMutexes}

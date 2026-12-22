@@ -49,7 +49,7 @@ AppDialog {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 activeFocusOnTab: true
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: AppScrollBar {}
 
                 Accessible.role: Accessible.StaticText
                 Accessible.name: dialog.terms.title
@@ -75,8 +75,8 @@ AppDialog {
 
                 ColumnLayout {
                     id: termsColumn
-                    // Room on the right for the scroll bar, which draws over the text's edge.
-                    width: termsView.width - Theme.spaceMd
+                    // The text keeps the scroll lane free, so the bar never covers its edge.
+                    width: termsView.width - Theme.scrollLane
                     spacing: Theme.spaceSm
 
                     Text {
@@ -94,7 +94,7 @@ AppDialog {
                         textFormat: Text.PlainText
                         text: dialog.terms.note
                         wrapMode: Text.WordWrap
-                        font.family: Theme.fontFamily
+                        font.family: Theme.fontFamilySmall
                         font.pixelSize: Theme.fontCaption
                         color: Theme.textMuted
                         Accessible.ignored: true
@@ -116,7 +116,6 @@ AppDialog {
             AppButton {
                 kind: "primary"
                 text: "I agree"
-                toolTipText: "Accept the licence and continue"
                 onClicked: {
                     var values = {}
                     values[dialog.terms.setting] = true
