@@ -3,7 +3,8 @@ import QtQuick
 // A glyph from the Windows icon font. Decorative by default: screen readers skip it, since the
 // control or text next to it carries the accessible name. A selectable icon (a page tab, a
 // Preferences section, a chosen segment, a toggle) whose name is in Theme.fluentIcons comes from the
-// bundled Fluent System Icons instead: outlined, and filled while `selected`.
+// bundled Fluent System Icons instead: outlined, and filled while `selected`. One in
+// Theme.solidIcons stays in the Windows font, which has its filled form.
 Text {
     id: icon
     textFormat: Text.PlainText
@@ -19,7 +20,9 @@ Text {
     // so nothing beside it moves.
     readonly property real glyphScale: icon._fluent ? Theme.fluentScale : 1
 
-    text: icon._fluent ? icon._pair[icon.selected ? 1 : 0] : (Theme.icons[icon.name] ?? "")
+    text: icon._fluent ? icon._pair[icon.selected ? 1 : 0]
+        : icon.selectable && icon.selected && Theme.solidIcons[icon.name] ? Theme.solidIcons[icon.name]
+        : (Theme.icons[icon.name] ?? "")
     font.family: !icon._fluent ? Theme.iconFont : icon.selected ? Theme.fluentFilled : Theme.fluentRegular
     font.pixelSize: icon.size
     color: Theme.text

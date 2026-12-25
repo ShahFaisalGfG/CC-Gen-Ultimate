@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from ccgen.api.app import app
 from ccgen.config.defaults import LanguageOptions, ModelDefaults, TransliterationDefaults
+from ccgen.engines import hardware
 
 
 @pytest.fixture
@@ -21,7 +22,7 @@ class TestGetOptions:
         expected_keys = {
             "models", "languages", "translation_targets", "translation_engines",
             "translit_schemes", "translit_engines",
-            "dub_modes", "dub_languages", "dub_qualities", "dub_speakers", "voices",
+            "dub_modes", "dub_languages", "dub_qualities", "dub_speakers", "dub_outputs", "dub_backgrounds", "voices",
             "devices", "compute_types", "subtitle_formats", "profiles", "licences",
         }
         assert set(data.keys()) == expected_keys
@@ -60,10 +61,18 @@ class TestGetOptions:
 
     def test_dub_modes_put_voice_cloning_first_with_trade_offs(self, client):
         modes = client.get("/options").json()["dub_modes"]
-        assert [m["code"] for m in modes] == ["auto", "omnivoice", "xtts", "kokoro", "piper"]
+        assert [m["code"] for m in modes] == ["auto", "omnivoice", "zonos", "xtts", "kokoro", "piper"]
         assert all(m["hint"] for m in modes)
 
     def test_voices_cover_urdu(self, client):
         voices = client.get("/options").json()["voices"]
         assert any(v["language"] == "ur" and v["engine"] == "piper" for v in voices)
-        assert set(voices[0].keys()) == {"key", "engine", "language", "label"}
+        assert set(voices[0].keys()) == {"key", "engine", "language", "label", "use"}
+
+
+def test_hardware_comes_with_the_profile_that_suits_it(client, monkeypatch):
+    found = hardware.HardwareProfile(gpu="NVIDIA RTX 4090", vram_gb=24.0, ram_gb=64.0, physical_cores=16)
+    monkeypatch.setattr(hardware, "detect", lambda: found)
+    data = client.get("/hardware").json()
+    assert data["recommended"] == "quality" and data["summary"] == found.summary
+    assert (data["fingerprint"], data["gpu"], data["gpu_note"]) == (found.fingerprint, "NVIDIA RTX 4090", "")

@@ -21,12 +21,12 @@ _log = logging.getLogger(__name__)
 
 # The "finished" error of a download stopped by Cancel.
 CANCELLED = "Cancelled"
-# What a failure nothing else explains says, pointing at the log Preferences > Advanced opens. The
+# What a failure nothing else explains says, pointing at the log Settings > Logs opens. The
 # app puts "Couldn't remove <model>." before the removal sentence.
 _DOWNLOAD_FAILED = ("The download stopped with an unexpected error. Try again; if it happens again, "
-                    "open the logs folder from Preferences > Advanced.")
+                    "open the logs folder from Settings > Logs.")
 _REMOVE_FAILED = ("Close any task that uses the model, then try again. If it happens again, open the logs "
-                  "folder from Preferences > Advanced.")
+                  "folder from Settings > Logs.")
 
 
 def plain_error(error: BaseException, fallback: str) -> str:

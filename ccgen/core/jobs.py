@@ -16,10 +16,11 @@ import logging
 import os
 from typing import Any, Callable, Iterable, Iterator, Optional
 
+from av import FFmpegError
+
 from ccgen.config import licences
 from ccgen.config.capabilities import language_from_filename, language_name, scheme_name, script_for_language
 from ccgen.config.defaults import (
-    AUTO,
     ComputeDefaults,
     DubbingDefaults,
     ModelDefaults,
@@ -28,10 +29,30 @@ from ccgen.config.defaults import (
     TranslationDefaults,
     TransliterationDefaults,
 )
-from ccgen.config.profiles import dub_engine, effective_profile, translation_engines, whisper_model
-from ccgen.config.translation_models import engine_info
-from ccgen.config.voices import ENGINE_LABELS
-from ccgen.core.tasks.configs import INPUT_SOURCE, SUBTITLE_FORMATS
+from ccgen.config.profiles import dub_engine, effective_profile, translation_engines, voice_engine, whisper_model
+from ccgen.config.voices import ENGINE_LABELS, voice_by_key
+from ccgen.core import muxing
+from ccgen.core.projects import (
+    GOAL_DUB,
+    GOAL_TRANSLATE,
+    GOAL_TRANSLITERATE,
+    GOAL_VOICE,
+    GOALS,
+    SPOKEN_GOALS,
+    STAGE_TEXT,
+    STATUS_REVIEW,
+    STATUS_STOPPED,
+    Project,
+)
+from ccgen.core.tasks.configs import (
+    EXISTING_KEEP_BOTH,
+    INPUT_SOURCE,
+    SUBTITLE_FORMATS,
+    StudioOptions,
+    validate_translate,
+    validate_transliterate,
+    validate_voice,
+)
 from ccgen.core.tasks.outputs import output_base, output_path
 
 _log = logging.getLogger(__name__)
@@ -304,6 +325,7 @@ def dub_step_options(settings: dict[str, Any]) -> dict[str, Any]:
         "default_track": bool(dubbing.get("default_track", DubbingDefaults.DEFAULT_TRACK)),
         "device": dubbing.get("device", DubbingDefaults.DEVICE_AUTO),
         "quality": dubbing.get("quality", DubbingDefaults.DEFAULT_QUALITY),
+        "background": dubbing.get("background", DubbingDefaults.DEFAULT_BACKGROUND),
     }
 
 
@@ -352,6 +374,26 @@ def dub_options(settings: dict[str, Any]) -> dict[str, Any]:
         "spoken_language": spoken_language(settings),
         "language": translate_step_options(settings)["target_lang"],
         "output_dir": settings.get("output", {}).get("directory") or "",
+    }
+
+
+def studio_options(settings: dict[str, Any]) -> dict[str, Any]:
+    """A new project's options (StudioOptions): the saved preferences for everything it isn't asked."""
+    speech = generate_step_options(settings)
+    dub = dub_step_options(settings)
+    translate = translate_step_options(settings)
+    script = transliterate_step_options(settings)
+    return {
+        "spoken_language": speech["language"], "target_language": translate["target_lang"],
+        "source_script": TransliterationDefaults.SOURCE_AUTO, "target_script": script["target_scheme"], "text_path": "",
+        "model_name": speech["model_name"], "whisper_device": speech["device"],
+        "compute_type": speech["compute_type"], "beam_size": speech["beam_size"], "vad_filter": speech["vad_filter"],
+        "translation_engine": translate["engine"], "transliteration_engine": script["engine"],
+        "voice": dub["voice"], "mode": dub["mode"], "quality": dub["quality"], "device": dub["device"],
+        "speakers": dub["speakers"], "max_speakers": dub["max_speakers"], "max_speedup": dub["max_speedup"],
+        "audio": dub["output"], "default_track": dub["default_track"], "background": dub["background"],
+        **subtitle_output_from_settings(settings),
+        "existing": EXISTING_KEEP_BOTH, "review": False, "profile": effective_profile(settings),
     }
 
 
@@ -538,8 +580,134 @@ def dub_job(item: dict[str, Any], options: dict[str, Any], settings: dict[str, A
         "default_track": bool(options["default_track"]),
         "device": options["device"],
         "quality": options["quality"],
+        "background": options["background"],
     })
     return {**body, "steps": steps}
+
+
+def studio_goals(has_media: bool, has_text_only: bool) -> list[str]:
+    """The goals that suit every file: a subtitle file has nothing to listen to or to re-voice."""
+    if has_text_only:
+        return [GOAL_TRANSLATE, GOAL_DUB, GOAL_TRANSLITERATE]
+    return list(GOALS) if has_media else []
+
+
+def studio_language(goal: str, options: dict[str, Any], text_path: str = "") -> str:
+    """The language a project's result will be in ("" while only the speech can tell)."""
+    if goal in (GOAL_TRANSLATE, GOAL_DUB):
+        return str(options["target_language"])
+    return str(options["spoken_language"] or language_from_filename(text_path) or "")
+
+
+def voice_misfit(voice: str, language: str) -> bool:
+    """True when a stock voice was chosen that doesn't speak `language`."""
+    option = voice_by_key(voice)
+    return option is not None and bool(language) and option.language != language
+
+
+# Options that change what a project's text says.
+_TEXT_OPTIONS = frozenset({
+    "spoken_language", "target_language", "source_script", "target_script", "text_path", "model_name",
+    "translation_engine", "transliteration_engine",
+})
+
+
+def set_project_option(project: Project, key: str, value: Any) -> bool:
+    """Change one of a project's options for its next run; True when that changed it. Voices that
+    don't speak a new target language go back to the automatic choice."""
+    if project.options.get(key) == value:
+        return False
+    project.options[key] = value
+    if key in _TEXT_OPTIONS:
+        project.text_checked = False  # the next text is another one
+        if project.status == STATUS_REVIEW:
+            project.status = STATUS_STOPPED
+    if key == "target_language":
+        if voice_misfit(str(project.options.get("voice", "")), value):
+            project.options["voice"] = DubbingDefaults.VOICE_AUTO
+        for speaker in project.speakers:
+            if voice_misfit(speaker.voice, value):
+                speaker.voice = ""
+    project.changed = True
+    return True
+
+
+# Options a project isn't asked about, which Settings decides: how it listens, and the rest.
+_LISTENING_OPTIONS = ("model_name", "whisper_device", "compute_type", "beam_size", "vad_filter", "max_line_length",
+                      "max_lines")
+_ENGINE_OPTIONS = ("translation_engine", "transliteration_engine", "mode", "quality", "device", "max_speakers",
+                   "max_speedup", "default_track", "profile")
+
+
+def settings_changes(project: Project, settings: dict[str, Any]) -> dict[str, Any]:
+    """The options that Settings now decides differently from when the project was made. How it
+    listens is left out once its text is written down, because listening again drops the user's edits."""
+    keys = _ENGINE_OPTIONS if project.stages.get(STAGE_TEXT) else (*_LISTENING_OPTIONS, *_ENGINE_OPTIONS)
+    now = studio_options(settings)
+    return {key: now[key] for key in keys if project.options.get(key) != now[key]}
+
+
+def use_settings(project: Project, settings: dict[str, Any]) -> bool:
+    """Give a project the models, quality, devices, and speed that Settings has now; True when that
+    changed any. Text that is written down stays."""
+    changes = settings_changes(project, settings)
+    if "profile" in changes and project.stages.get(STAGE_TEXT):
+        # The profile picks the model that listens, so the one that did is named.
+        project.options["model_name"] = whisper_model(project.options["model_name"], project.options["profile"])
+    for key, value in changes.items():
+        set_project_option(project, key, value)
+    return bool(changes)
+
+
+def studio_problem(
+    goal: str, options: dict[str, Any], text_paths: Iterable[str] = (), voices: Iterable[str] = ()
+) -> str:
+    """What is wrong with a project's options, in a sentence for the user ("" when nothing is).
+
+    `text_paths` are the subtitle files whose text is used, `voices` the speakers' own choices.
+    Licences are a separate question; see licences.pending.
+    """
+    texts = [path for path in text_paths if path]
+    voices = list(voices)
+    spoken = options["spoken_language"]
+    unnamed = next((p for p in texts if not (spoken or language_from_filename(p))), "")
+    if unnamed:
+        return f"Choose the language {os.path.basename(unnamed)} is in."
+    languages = tuple(dict.fromkeys(filter(None, (spoken or language_from_filename(p) for p in texts))))
+    try:
+        StudioOptions(**options)
+        if goal in (GOAL_TRANSLATE, GOAL_DUB):
+            if not options["target_language"]:
+                return "Choose the language to translate into."
+            for source in languages or (spoken,):
+                if source and (goal == GOAL_TRANSLATE or source != options["target_language"]):
+                    validate_translate(source, options["target_language"], options["translation_engine"],
+                                       options["profile"])
+        if goal == GOAL_VOICE and options["voice"] in ("", DubbingDefaults.VOICE_AUTO, DubbingDefaults.VOICE_ORIGINAL):
+            if not any(voices):
+                return "Choose the new voice."
+        if goal in SPOKEN_GOALS:
+            language = studio_language(goal, options, texts[0] if texts else "") or DubbingDefaults.LANGUAGE_AUTO
+            for voice in (options["voice"], *voices):
+                option = voice_by_key(voice)
+                validate_voice(voice, option.engine if option else options["mode"], language)
+        if goal == GOAL_TRANSLITERATE:
+            source = options["source_script"]
+            if source == TransliterationDefaults.SOURCE_AUTO:
+                source = script_for_language(languages[0] if languages else spoken) if languages or spoken else ""
+                if texts and source == options["target_script"]:
+                    source = ""  # the subtitle may be in Roman letters, which the run finds out
+            if source:
+                validate_transliterate(options["transliteration_engine"], source, options["target_script"],
+                                       options["profile"])
+    except ValueError as error:
+        return str(error)
+    return ""
+
+
+def studio_job(project: Project) -> dict[str, Any]:
+    """Start, continue, or update a project."""
+    return {"task": "studio", "input_path": project.source, "project": project.id}
 
 
 def workflow_job(item: dict[str, Any], options: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
@@ -582,20 +750,6 @@ def task_job(
 # ── What can't run, before it starts ────────────────────────────────────────
 
 
-def relies_on(task: str, options: dict[str, Any], settings: dict[str, Any]) -> str:
-    """The saved choices a tab runs with besides its own options ("" for none), such as
-    "Uses Whisper small for speech and OPUS-MT or Hy-MT2 for translation"."""
-    if task not in ("translate", "transliterate", "dub"):
-        return ""
-    profile = effective_profile(settings)
-    speech = f"Whisper {whisper_model(str(generate_step_options(settings)['model_name']), profile)}"
-    if task != "dub" or options.get("language") == DubbingDefaults.LANGUAGE_AUTO:
-        return f"Uses {speech} for speech in videos and audio."
-    engine = dub_translation_engine(settings)
-    translation = "OPUS-MT or Hy-MT2" if engine == AUTO else engine_info(engine).label
-    return f"Uses {speech} for speech and {translation} for translation."
-
-
 def dub_translation_engine(settings: dict[str, Any]) -> str:
     """The saved translation model, which translates text into the dub language."""
     return str(translate_step_options(settings)["engine"])
@@ -613,7 +767,25 @@ def translation_models(options: dict[str, Any], settings: dict[str, Any], langua
 
 def dub_model(options: dict[str, Any], settings: dict[str, Any]) -> str:
     """The dubbing engine a dub tab or step will run with these options."""
-    return dub_engine(options["mode"], effective_profile(settings)).mode
+    return voice_engine(options.get("voice", DubbingDefaults.VOICE_AUTO), options["mode"], effective_profile(settings))
+
+
+def studio_models(
+    goal: str, options: dict[str, Any], voices: Iterable[str] = (), languages: tuple[str, ...] = (),
+) -> list[str]:
+    """The models with licence terms a project may run: its voices' engines (`voices` are its
+    speakers' own choices), and the translation engines for a text in one of these languages."""
+    models: list[str] = []
+    profile = options["profile"]
+    if goal in SPOKEN_GOALS:
+        choices = [options["voice"], *(v for v in voices if v)]
+        models += dict.fromkeys(voice_engine(choice, options["mode"], profile) for choice in choices)
+    target = options["target_language"]
+    if goal in (GOAL_TRANSLATE, GOAL_DUB) and target not in ("", DubbingDefaults.LANGUAGE_AUTO):
+        source = options["spoken_language"] or TranslationDefaults.DEFAULT_SOURCE_LANG
+        if source != target:
+            models += sorted(translation_engines(options["translation_engine"], profile, source, target, languages))
+    return models
 
 
 def task_models(
@@ -828,7 +1000,7 @@ def planned_outputs(body: dict[str, Any]) -> list[str]:
 
 
 def _planned_dub(path: str, step: dict[str, Any], out_dir: Optional[str]) -> list[str]:
-    """The dub file a step writes: movie_dub_ur.mkv (.mka for audio), or a WAV file."""
+    """The dub file a step writes: movie_dub_ur.mp4, in the media's own format where it fits."""
     language = step.get("language", DubbingDefaults.LANGUAGE_AUTO)
     if language == DubbingDefaults.LANGUAGE_AUTO:
         return []
@@ -836,7 +1008,12 @@ def _planned_dub(path: str, step: dict[str, Any], out_dir: Optional[str]) -> lis
     ext = ext_of(path)
     if ext in SUBTITLE_EXTS or step.get("output") == DubbingDefaults.OUTPUT_WAV:
         return [output_path(path, suffix, ".wav", out_dir)]
-    return [output_path(path, suffix, ".mkv" if ext in VIDEO_EXTS else ".mka", out_dir)]
+    replace = step.get("output", DubbingDefaults.DEFAULT_OUTPUT) == DubbingDefaults.OUTPUT_REPLACE
+    try:
+        ext = muxing.output_ext(path, replace)
+    except (OSError, FFmpegError):
+        return []  # not a readable media file, which the job itself reports
+    return [output_path(path, suffix, ext, out_dir)]
 
 
 def existing_outputs(body: dict[str, Any]) -> list[str]:

@@ -1,4 +1,4 @@
-# app.py — FastAPI application instance exposing the engines, embedded in the desktop process
+# app.py - FastAPI application instance exposing the engines
 
 import logging
 from contextlib import asynccontextmanager

@@ -1,1 +1,1 @@
-# api — FastAPI backend exposing the engines; embedded in-process by app.py
+# api - FastAPI backend exposing the engines; run by app.py in a process of its own

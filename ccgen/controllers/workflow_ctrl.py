@@ -22,6 +22,8 @@ from PySide6.QtCore import (
     Slot,
 )
 
+from ccgen.config.defaults import AUTO, DubbingDefaults
+from ccgen.config.voices import CLONING_ENGINES, voices_for
 from ccgen.controllers.task_ctrl import TaskController
 from ccgen.core import jobs
 from ccgen.core.jobs import VOICE_RESETS, step_title
@@ -246,6 +248,14 @@ class WorkflowController(TaskController):
         if 0 <= row < len(self._steps_model.steps):
             self._edited_steps()
             self._steps_model.set_option(row, key, value)
+
+    @Slot(str, str, result=list)
+    def voiceOptions(self, mode: str, language: str) -> list:
+        """Voices a dub step's mode offers for a language, after the automatic choice."""
+        items = [{"label": "Best voice for the language", "code": DubbingDefaults.VOICE_AUTO}]
+        if mode != AUTO and mode not in CLONING_ENGINES and language != DubbingDefaults.LANGUAGE_AUTO:
+            items += [{"label": v.label, "code": v.key} for v in voices_for(mode, language)]
+        return items
 
     @Slot(str, result=bool)
     def savePreset(self, name: str) -> bool:

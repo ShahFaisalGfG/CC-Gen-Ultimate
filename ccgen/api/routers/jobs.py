@@ -19,8 +19,13 @@ def reset_manager() -> None:
 
 
 def cancel_all_jobs() -> None:
-    """Cancel every running or waiting job; the desktop app calls this as it closes."""
+    """Cancel every running or waiting job; the engine process calls this as the app closes."""
     _manager.cancel_all()
+
+
+def jobs_running() -> bool:
+    """True while a job is running or waiting."""
+    return _manager.busy
 
 
 @router.post("/jobs")

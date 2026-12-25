@@ -16,8 +16,9 @@ from collections import OrderedDict
 from typing import Any, AsyncIterator, Optional
 
 from ccgen.core import AnySegment
-from ccgen.core.tasks import Task, TaskResult, cancelled_result, create_task, failed_result
+from ccgen.core.tasks.base import Task, TaskResult, cancelled_result, failed_result
 from ccgen.core.tasks.configs import TaskConfigBase
+from ccgen.core.tasks.registry import create_task
 from ccgen.engines import model_cache
 
 _log = logging.getLogger(__name__)
@@ -76,6 +77,11 @@ class JobManager:
             return True
         return job_id in self._results
 
+    @property
+    def busy(self) -> bool:
+        """True while a job is running or waiting."""
+        return bool(self._tasks)
+
     def cancel_all(self) -> None:
         """Cancel every running or waiting job (used when the app closes)."""
         for job_id in list(self._tasks):
@@ -91,7 +97,7 @@ class JobManager:
 
     def release_models(self) -> bool:
         """Free every cached model unless a job is running or waiting. Returns True when released."""
-        if self._tasks:
+        if self.busy:
             return False
         model_cache.release_all()
         return True
@@ -118,20 +124,18 @@ class JobManager:
         def emit(event: dict[str, Any]) -> None:
             loop.call_soon_threadsafe(queue.put_nowait, event)
 
+        def where() -> dict[str, Any]:
+            start, share = task.span
+            return {"stage": task.stage, "step": task.step, "start": round(start, 4), "share": round(share, 4)}
+
         def status_cb(message: str) -> None:
-            emit({
-                "event": "status", "message": message,
-                "stage": task.stage, "step": task.step, "steps": len(task.stages),
-            })
+            emit({"event": "status", "message": message, **where()})
 
         def segment_cb(seg: AnySegment) -> None:
             emit(segment_event(seg, task.stage, task.step))
 
         def progress_cb(done: int, total: int) -> None:
-            emit({
-                "event": "progress", "done": done, "total": total,
-                "stage": task.stage, "step": task.step, "steps": len(task.stages),
-            })
+            emit({"event": "progress", "done": done, "total": total, **where()})
 
         result: Optional[TaskResult] = None
         try:

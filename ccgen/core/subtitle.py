@@ -6,6 +6,7 @@ from typing import Iterator, Optional, Union
 
 from ccgen.config.defaults import OutputDefaults
 from ccgen.core import AnySegment, Segment, TranslatedSegment, TransliteratedSegment
+from ccgen.utils.files import replacing
 
 SubtitleSource = Union[list[Segment], list[TranslatedSegment], list[TransliteratedSegment]]
 
@@ -333,6 +334,6 @@ def _ass_time(seconds: float) -> str:
 
 
 def _write_file(path: str, lines: list[str]) -> None:
-    """Write joined lines to a UTF-8 text file."""
-    with open(path, "w", encoding="utf-8") as fh:
+    """Write joined lines to a UTF-8 text file, which replaces an older one only once it is complete."""
+    with replacing(path) as pending, open(pending, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines))

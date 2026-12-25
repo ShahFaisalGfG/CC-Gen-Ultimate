@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 
+import numpy as np
 import pytest
 
 from ccgen.engines.captions.whisper_engine import WhisperEngine, resolve_compute
@@ -212,6 +213,66 @@ class TestTranscribe:
         result = engine.transcribe(tmp_wav, language="en")
 
         assert result[0]["language"] == "en"
+
+
+def _broken_after(segments, error):
+    """A model's lazy segments, ending in `error` instead of the end of the file."""
+    yield from segments
+    raise error
+
+
+@patch("ccgen.engines.captions.whisper_engine.download_progress")
+@patch("ccgen.engines.captions.whisper_engine.WhisperModel")
+class TestGoesOn:
+    """A GPU or the memory giving out in the middle of a file."""
+
+    AUDIO = np.zeros(16000 * 10, dtype=np.float32)
+
+    @patch("ccgen.engines.devices.ct2_gpu_compute_type", return_value="float16")
+    def test_the_processor_goes_on_where_the_gpu_stopped(self, _, mock_model_cls, mock_download_progress):
+        first = [_fake_segment(0.0, 4.0, " One.", [_fake_word(" One.", 0.5, 1.0)])]
+        rest = [_fake_segment(1.0, 3.0, " Two.", [_fake_word(" Two.", 1.0, 2.0)])]
+        gpu, cpu = MagicMock(), MagicMock()
+        gpu.transcribe.return_value = (_broken_after(first, RuntimeError("cuBLAS failed")), _fake_info("ur"))
+        cpu.transcribe.return_value = (rest, _fake_info("en", 6.0))
+        mock_model_cls.side_effect = [gpu, cpu]
+        engine = WhisperEngine(model_name="tiny")
+        engine.load()
+        streamed, progress = [], []
+        found = engine.transcribe(self.AUDIO, segment_cb=streamed.append,
+                                  progress_num_cb=lambda done, total: progress.append((done, total)))
+        assert [(s["id"], s["text"], s["start"], s["end"]) for s in found] == [
+            (0, " One.", 0.0, 4.0), (1, " Two.", 5.0, 7.0)]
+        assert found[1]["words"][0]["start"] == 5.0
+        assert streamed == found and progress == [(4000, 10000), (7000, 10000)]
+        assert cpu.transcribe.call_args.args[0].size == 16000 * 6  # only the rest is listened to
+        assert cpu.transcribe.call_args.kwargs["language"] == "ur"  # as heard at the start
+        assert engine.notes == []
+
+    def test_a_smaller_model_takes_over_when_memory_runs_out(self, mock_model_cls, mock_download_progress):
+        big, small = MagicMock(), MagicMock()
+        big.transcribe.side_effect = RuntimeError("std::bad_alloc")
+        small.transcribe.return_value = ([_fake_segment(0.0, 1.0, " Hi.")], _fake_info())
+        mock_model_cls.side_effect = [big, small]
+        engine = WhisperEngine(model_name="large-v3", device="cpu")
+        engine.load()
+        assert [s["text"] for s in engine.transcribe(self.AUDIO)] == [" Hi."]
+        assert mock_model_cls.call_args.args == ("large-v3-turbo",)
+        assert "smaller large-v3-turbo model" in engine.notes[0]
+
+    def test_a_model_that_does_not_fit_gives_way_while_loading(self, mock_model_cls, mock_download_progress):
+        mock_model_cls.side_effect = [MemoryError(), MagicMock()]
+        engine = WhisperEngine(model_name="small", device="cpu")
+        engine.load()
+        assert mock_model_cls.call_args.args == ("base",) and engine.notes
+
+    def test_other_errors_are_not_hidden(self, mock_model_cls, mock_download_progress):
+        mock_model_cls.return_value.transcribe.side_effect = ValueError("bad audio")
+        engine = WhisperEngine(model_name="large-v3", device="cpu")
+        engine.load()
+        with pytest.raises(RuntimeError, match="bad audio"):
+            engine.transcribe(self.AUDIO)
+        assert mock_model_cls.call_count == 1
 
 
 class TestIsLoadedAndUnload:

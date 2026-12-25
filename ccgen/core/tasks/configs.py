@@ -9,7 +9,7 @@ from typing import Annotated, Literal, Optional, Union
 from pydantic import Field
 
 from ccgen.config import profiles
-from ccgen.config.capabilities import transliteration_supported
+from ccgen.config.capabilities import scheme_name, transliteration_supported
 from ccgen.config.translation_models import DEFAULT_ENGINE as DEFAULT_TRANSLATION_ENGINE
 from ccgen.config.translation_models import ENGINE_KEYS as TRANSLATION_ENGINE_KEYS
 from ccgen.config.translation_models import route as translation_route
@@ -124,7 +124,7 @@ class TransliterateConfig(SubtitleOutputConfig):
 
 @dataclass(kw_only=True)
 class DubConfig(TaskConfigBase):
-    """Speak a subtitle file and add the speech to its video or audio as a new track.
+    """Speak a subtitle file and put the speech into its video or audio.
 
     `input_path` is the media to dub, or a subtitle file alone (which can only produce a WAV
     file and needs `reference_audio` to clone a voice). `language` "auto" reads the language
@@ -143,13 +143,16 @@ class DubConfig(TaskConfigBase):
     default_track: bool = DubbingDefaults.DEFAULT_TRACK
     device: str = DubbingDefaults.DEVICE_AUTO
     quality: str = DubbingDefaults.DEFAULT_QUALITY
+    background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    # Voices for single speakers, by speaker number from 0; the others use `voice`.
+    speaker_voices: dict[int, str] = field(default_factory=dict)
     reference_audio: Optional[str] = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
         if is_subtitle(self.input_path):
-            if self.output == DubbingDefaults.OUTPUT_TRACK:
-                raise ValueError("A subtitle file has no video to add a track to. Choose a separate WAV file.")
+            if self.output != DubbingDefaults.OUTPUT_WAV:
+                raise ValueError("A subtitle file has no video to put the voice into. Choose audio only.")
         elif not self.subtitle_path:
             raise ValueError("Choose the subtitle file to speak.")
         elif not is_subtitle(self.subtitle_path):
@@ -158,7 +161,7 @@ class DubConfig(TaskConfigBase):
             raise ValueError("The voice to clone must be a video or audio file.")
         validate_dub(
             self.language, self.mode, self.speakers, self.max_speakers, self.max_speedup, self.output, self.device,
-            self.voice, self.quality,
+            self.voice, self.quality, self.background, self.speaker_voices,
         )
 
     @property
@@ -170,6 +173,118 @@ class DubConfig(TaskConfigBase):
     def voice_source(self) -> Optional[str]:
         """The recording whose speakers are cloned: the media itself or a separate reference."""
         return self.reference_audio or (None if is_subtitle(self.input_path) else self.input_path)
+
+
+@dataclass(kw_only=True)
+class StudioOptions:
+    """What a project was asked to do; saved with the project (see ccgen/core/projects.py).
+
+    One set for every goal: a goal reads the options it needs. "" for a language or a script means
+    "find out" for the spoken one and "keep it" for the target.
+    """
+
+    spoken_language: str = ""
+    target_language: str = ""
+    source_script: str = TransliterationDefaults.SOURCE_AUTO
+    target_script: str = TransliterationDefaults.DEFAULT_TARGET
+    # A subtitle file holding the source's text, used instead of listening to it.
+    text_path: str = ""
+    model_name: str = ModelDefaults.DEFAULT_MODEL
+    whisper_device: str = ComputeDefaults.DEFAULT_DEVICE
+    compute_type: str = ComputeDefaults.DEFAULT_COMPUTE_TYPE
+    beam_size: int = TranscriptionDefaults.BEAM_SIZE
+    vad_filter: bool = TranscriptionDefaults.VAD_FILTER
+    translation_engine: str = DEFAULT_TRANSLATION_ENGINE
+    transliteration_engine: str = TransliterationDefaults.DEFAULT_ENGINE
+    voice: str = DubbingDefaults.VOICE_AUTO
+    mode: str = DubbingDefaults.DEFAULT_MODE
+    quality: str = DubbingDefaults.DEFAULT_QUALITY
+    device: str = DubbingDefaults.DEVICE_AUTO
+    speakers: str = DubbingDefaults.DEFAULT_SPEAKERS
+    max_speakers: int = DubbingDefaults.MAX_SPEAKERS
+    max_speedup: float = DubbingDefaults.MAX_SPEEDUP
+    audio: str = DubbingDefaults.DEFAULT_OUTPUT
+    # With the original audio kept as well, whether players start with the new one.
+    default_track: bool = DubbingDefaults.DEFAULT_TRACK
+    background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    formats: list[str] = field(default_factory=lambda: [OutputDefaults.DEFAULT_FORMAT])
+    max_line_length: int = OutputDefaults.MAX_LINE_LENGTH
+    max_lines: int = OutputDefaults.MAX_LINES
+    output_dir: str = ""
+    existing: str = EXISTING_KEEP_BOTH
+    # Stop before speaking so the user can correct the text.
+    review: bool = False
+    profile: str = ProfileDefaults.DEFAULT_PROFILE
+
+    def __post_init__(self) -> None:
+        validate_generate(self.model_name, self.whisper_device, self.compute_type, self.beam_size)
+        validate_subtitle_output(self.formats, self.max_line_length, self.max_lines)
+        if self.translation_engine not in TRANSLATION_ENGINE_KEYS:
+            raise ValueError(f"Unknown translation model: '{self.translation_engine}'.")
+        validate_transliteration_target(self.transliteration_engine, self.target_script)
+        validate_dub(
+            DubbingDefaults.LANGUAGE_AUTO, self.mode, self.speakers, self.max_speakers, self.max_speedup, self.audio,
+            self.device, DubbingDefaults.VOICE_AUTO, self.quality, self.background,
+        )
+        if self.existing not in EXISTING_CHOICES:
+            raise ValueError(f"Unknown choice for files that already exist: {self.existing}.")
+
+
+@dataclass(kw_only=True)
+class StudioConfig(TaskConfigBase):
+    """Bring a saved project up to date: start it, continue it, or apply its edits.
+
+    `input_path` is the project's source. Everything else about the run is saved with the project,
+    so the other shared fields are not used. `store` is the folder holding the projects ("" for the
+    app's own).
+    """
+
+    task: Literal["studio"] = "studio"
+    project: str
+    store: str = ""
+
+
+@dataclass(kw_only=True)
+class SaveVoiceConfig(TaskConfigBase):
+    """Save a voice to the user's library.
+
+    `input_path` is a recording of the person, or a project's source together with `project` and
+    the number of the `speaker` to save. `source` says where the voice came from, `library` and
+    `store` name other folders than the app's own.
+    """
+
+    task: Literal["save_voice"] = "save_voice"
+    name: str
+    permission: bool = False
+    source: Literal["microphone", "file", "project"] = "file"
+    project: str = ""
+    speaker: int = 0
+    library: str = ""
+    store: str = ""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not self.name.strip():
+            raise ValueError("Give the voice a name.")
+        if not self.permission:
+            raise ValueError("Confirm that you have permission to use this voice.")
+        if is_subtitle(self.input_path):
+            raise ValueError("The voice to save must be a video or audio file.")
+
+
+@dataclass(kw_only=True)
+class VoiceSampleConfig(TaskConfigBase):
+    """Speak one sentence with a stock voice, so the user can hear it before choosing it."""
+
+    task: Literal["voice_sample"] = "voice_sample"
+    input_path: str = "sample"
+    voice: str
+    folder: str = ""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if voice_by_key(self.voice) is None:
+            raise ValueError(f"Unknown voice: {self.voice}.")
 
 
 INPUT_SOURCE = "source"
@@ -241,7 +356,7 @@ class TransliterateStep:
 
 @dataclass(kw_only=True)
 class DubStep:
-    """Workflow step: speak the text of an earlier step and add it to the workflow's media."""
+    """Workflow step: speak the text of an earlier step and put it into the workflow's media."""
 
     kind: Literal["dub"] = "dub"
     input: str = INPUT_SOURCE
@@ -255,11 +370,13 @@ class DubStep:
     default_track: bool = DubbingDefaults.DEFAULT_TRACK
     device: str = DubbingDefaults.DEVICE_AUTO
     quality: str = DubbingDefaults.DEFAULT_QUALITY
+    background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    speaker_voices: dict[int, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         validate_dub(
             self.language, self.mode, self.speakers, self.max_speakers, self.max_speedup, self.output, self.device,
-            self.voice, self.quality,
+            self.voice, self.quality, self.background, self.speaker_voices,
         )
 
 
@@ -335,8 +452,8 @@ def validate_workflow(input_path: str, steps: list, text_path: Optional[str] = N
             raise ValueError(f"{name} can only use a step that comes before it.")
         elif isinstance(steps[index], DubStep):
             raise ValueError(f"{name} can't use step {index + 1}: a dub produces no text.")
-        if isinstance(step, DubStep) and source_is_subtitle and step.output == DubbingDefaults.OUTPUT_TRACK:
-            raise ValueError(f"{name}: a subtitle file has no video to add a track to. Choose a separate WAV file.")
+        if isinstance(step, DubStep) and source_is_subtitle and step.output != DubbingDefaults.OUTPUT_WAV:
+            raise ValueError(f"{name}: a subtitle file has no video to put the voice into. Choose audio only.")
 
 
 def _written_suffix(step) -> Optional[str]:
@@ -354,6 +471,8 @@ def validate_dub(
     language: str, mode: str, speakers: str, max_speakers: int, max_speedup: float, output: str, device: str,
     voice: str = DubbingDefaults.VOICE_AUTO,
     quality: str = DubbingDefaults.DEFAULT_QUALITY,
+    background: str = DubbingDefaults.DEFAULT_BACKGROUND,
+    speaker_voices: Optional[dict[int, str]] = None,
 ) -> None:
     """Reject unknown dubbing options and out-of-range limits."""
     languages = {code for _, code in DubbingDefaults.LANGUAGES} | {DubbingDefaults.LANGUAGE_AUTO}
@@ -374,13 +493,22 @@ def validate_dub(
         raise ValueError(f"Unknown device: {device}.")
     if quality not in {code for _, code, _ in DubbingDefaults.QUALITIES}:
         raise ValueError(f"Unknown voice cloning quality: {quality}.")
+    if background not in {code for _, code in DubbingDefaults.BACKGROUNDS}:
+        raise ValueError(f"Unknown choice for the background sound: {background}.")
     validate_voice(voice, mode, language)
+    for number, chosen in (speaker_voices or {}).items():
+        if not 0 <= int(number) < DubbingDefaults.MAX_SPEAKERS:
+            raise ValueError(f"There is no speaker {number}.")
+        # A speaker's own voice may come from any engine, whatever the others use.
+        option = voice_by_key(chosen)
+        validate_voice(chosen, option.engine if option else mode, language)
 
 
 def validate_voice(voice: str, mode: str, language: str) -> None:
     """Reject a named voice that belongs to other voices or speaks another language."""
-    if voice == DubbingDefaults.VOICE_AUTO:
-        return
+    unnamed = ("", DubbingDefaults.VOICE_AUTO, DubbingDefaults.VOICE_ORIGINAL, DubbingDefaults.VOICE_STOCK)
+    if voice in unnamed or voice.startswith(DubbingDefaults.VOICE_LIBRARY_PREFIX):
+        return  # whether a saved voice is still there is checked when the job starts
     option = voice_by_key(voice)
     if option is None or option.engine != mode:
         raise ValueError(f"The voice {voice} isn't one of the chosen voices. Pick another voice.")
@@ -435,7 +563,7 @@ def validate_transliterate(engine: str, source_scheme: str, target_scheme: str, 
     """Reject identical scripts and script pairs the chosen engine cannot convert."""
     validate_transliteration_target(engine, target_scheme)
     if source_scheme == target_scheme:
-        raise ValueError("Choose two different transliteration scripts.")
+        raise ValueError(f"The text is already written in {scheme_name(target_scheme)}. Choose another script to write it in.")
     engine = profiles.transliteration_engine(engine, profile, source_scheme, target_scheme)
     if not transliteration_supported(engine, source_scheme, target_scheme):
         raise ValueError(f"The {engine} engine can't convert {source_scheme} to {target_scheme}.")

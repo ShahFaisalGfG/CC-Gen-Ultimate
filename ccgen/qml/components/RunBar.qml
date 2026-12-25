@@ -11,8 +11,6 @@ Rectangle {
     id: bar
 
     required property var controller
-    // The app's UpdateController, whose notice shows below the status while no run is going.
-    property var updates: null
     // The app's AssetsController, whose downloads show here while they run.
     property var models: null
     readonly property var queue: bar.controller.fileModel
@@ -144,11 +142,6 @@ Rectangle {
                 elide: Text.ElideRight
             }
 
-            UpdateNotice {
-                Layout.fillWidth: true
-                controller: bar.updates
-                visible: !bar.busy && bar.updates !== null && bar.updates.bannerVisible
-            }
         }
 
         AppButton {

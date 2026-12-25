@@ -1,4 +1,4 @@
-# embedded.py — runs the FastAPI app on a background thread inside the desktop process
+# embedded.py - runs the FastAPI app on a background thread (of the engine process: engine_process.py)
 
 import logging
 import threading
@@ -46,9 +46,9 @@ class EmbeddedServer:
         _log.info("Embedded API server starting on %s (port requested: %s)", self._host, self._port or "auto")
 
     def wait_ready(self, timeout: float = 10.0) -> bool:
-        """Block until the server reports it has started serving, or timeout elapses."""
+        """Block until the server reports it has started serving. False when it can't, or after `timeout`."""
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and self._thread is not None and self._thread.is_alive():
             if self._server is not None and self._server.started:
                 self._resolve_bound_port()
                 return True
@@ -72,6 +72,11 @@ class EmbeddedServer:
                 self._server.should_exit = True
         except Exception:
             _log.warning("Failed to signal embedded API server shutdown", exc_info=True)
+
+    @property
+    def port(self) -> int:
+        """The port the server listens on, once it is ready."""
+        return self._port
 
     @property
     def base_url(self) -> str:

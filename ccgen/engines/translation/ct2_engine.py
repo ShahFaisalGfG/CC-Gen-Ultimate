@@ -27,7 +27,7 @@ from ccgen.config.translation_models import (
     route,
 )
 from ccgen.core import Segment, TranslatedSegment
-from ccgen.engines.devices import ct2_open, ct2_threads
+from ccgen.engines.devices import ct2_open, ct2_threads, leave_gpu
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.engines.translation.fidelity import MeaningCheck
@@ -119,7 +119,12 @@ class Ct2Engine(TranslationEngine):
         total = len(segments)
         for start in range(0, total, _BATCH):
             batch = segments[start:start + _BATCH]
-            translations = self._translate_texts([seg["text"].strip() for seg in batch])
+            texts = [seg["text"].strip() for seg in batch]
+            try:
+                translations = self._translate_texts(texts)
+            except Exception as e:
+                self._leave_gpu(e, progress_cb)
+                translations = self._translate_texts(texts)
             for seg, translated in zip(batch, translations):
                 result = TranslatedSegment(
                     id=seg["id"], start=seg["start"], end=seg["end"],
@@ -129,6 +134,18 @@ class Ct2Engine(TranslationEngine):
                 emit_segment(segment_cb, result)
                 emit_progress(progress_num_cb, len(results), total)
         return results
+
+    def _leave_gpu(self, error: Exception, progress_cb: Optional[Callable[[str], None]]) -> None:
+        """Load the models on the CPU after the GPU failed; re-raise when they were there already."""
+        on_gpu = [key for key, loaded in self._loaded.items() if loaded.device == "gpu"]
+        if not on_gpu:
+            raise error
+        _log.warning("Translation failed on the GPU, continuing on the CPU: %r", error)
+        for key in on_gpu:
+            leave_gpu(key)
+        self._loaded = {}
+        _models.clear()
+        self.ensure_model(progress_cb)
 
     def _translate_texts(self, texts: list[str]) -> list[str]:
         """Run texts through every leg of the route; empty texts stay empty."""
@@ -189,7 +206,7 @@ class Ct2Engine(TranslationEngine):
         """Open a model on an NVIDIA GPU when one works (and, on an older GPU, beats the CPU),
         otherwise on the CPU."""
         translator, device, _ = ct2_open(
-            folder,
+            model.key,
             lambda d, c: ctranslate2.Translator(folder, device=d, compute_type=c, intra_threads=ct2_threads(d)),
             lambda t: t.translate_batch([_PROBE_TOKENS], max_decoding_length=8),
         )

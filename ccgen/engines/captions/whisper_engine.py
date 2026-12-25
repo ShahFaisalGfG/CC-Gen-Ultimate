@@ -2,16 +2,18 @@
 
 import logging
 import os
-from typing import Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 import numpy as np
 from faster_whisper import WhisperModel
+from faster_whisper.audio import decode_audio
 
 from ccgen.config.defaults import AUTO, AudioDefaults, ComputeDefaults, TranscriptionDefaults
 from ccgen.config.profiles import whisper_model
 from ccgen.core import Segment, WordToken
+from ccgen.core.errors import is_memory_error
 from ccgen.engines.captions.base import CaptionEngine
-from ccgen.engines.devices import ct2_gpu_compute_type, ct2_open, ct2_threads
+from ccgen.engines.devices import ct2_gpu_compute_type, ct2_open, ct2_threads, leave_gpu
 from ccgen.engines.model_cache import ModelCache
 from ccgen.utils.callbacks import JobCancelled, emit_progress, emit_segment, emit_status
 from ccgen.utils.download_progress import download_progress
@@ -21,6 +23,10 @@ _log = logging.getLogger(__name__)
 _models: ModelCache[WhisperModel] = ModelCache("Whisper")
 # One second of silence: enough to run the encoder once and prove the GPU libraries load.
 _CUDA_PROBE_SAMPLES = 16000
+# The model that takes over when there is too little memory for one.
+_SMALLER_MODEL = {
+    "large-v3": "large-v3-turbo", "large-v3-turbo": "small", "medium": "small", "small": "base", "base": "tiny",
+}
 
 
 def resolve_compute(device: str, compute_type: str) -> tuple[str, str]:
@@ -43,10 +49,12 @@ class WhisperEngine(CaptionEngine):
         device: str = ComputeDefaults.DEFAULT_DEVICE,
         compute_type: str = ComputeDefaults.DEFAULT_COMPUTE_TYPE,
     ) -> None:
+        super().__init__()
         self._model_name = whisper_model(model_name, "")
         self._device = device
         self._compute_type = compute_type
         self._model: Optional[WhisperModel] = None
+        self._on_gpu = False
 
     def load(
         self,
@@ -57,27 +65,20 @@ class WhisperEngine(CaptionEngine):
 
         With device "auto", a GPU that fails to initialise (for example missing CUDA runtime
         libraries) falls back to the CPU instead of failing the job, and an older GPU that runs
-        only in float32 is timed against the CPU and used only when faster.
+        only in float32 is timed against the CPU and used only when faster. A model that doesn't
+        fit in memory gives way to a smaller one.
         """
-        try:
-            emit_status(progress_cb, f"Loading model '{self._model_name}'...")
-            if self._device == ComputeDefaults.DEVICE_AUTO:
-                self._model, device, compute_type = ct2_open(
-                    f"whisper:{self._model_name}",
-                    lambda d, c: self._load_cached(d, c, progress_num_cb),
-                    lambda model: model.detect_language(np.zeros(_CUDA_PROBE_SAMPLES, dtype=np.float32)),
-                    self._compute_type,
-                )
-            else:
-                device, compute_type = resolve_compute(self._device, self._compute_type)
-                self._model = self._load_cached(device, compute_type, progress_num_cb)
-            emit_status(progress_cb, f"Model ready ({'GPU' if device == 'cuda' else 'CPU'}).")
-            _log.info("Whisper model ready: %s on %s/%s", self._model_name, device, compute_type)
-        except JobCancelled:
-            raise
-        except Exception as e:
-            _log.error("Model load failed (%s): %r", self._model_name, e, exc_info=True)
-            raise RuntimeError(f"Model load failed ({self._model_name}): {e}") from e
+        while True:
+            try:
+                self._open(progress_cb, progress_num_cb)
+                return
+            except JobCancelled:
+                raise
+            except Exception as e:
+                if is_memory_error(e) and self._choose_smaller(e):
+                    continue
+                _log.error("Model load failed (%s): %r", self._model_name, e, exc_info=True)
+                raise RuntimeError(f"Model load failed ({self._model_name}): {e}") from e
 
     def transcribe(
         self,
@@ -107,7 +108,7 @@ class WhisperEngine(CaptionEngine):
                 "Transcribing: %s (lang=%s, beam=%d, vad=%s)", source, language, beam_size, vad_filter,
             )
             segments = list(
-                self._iter_segments(audio, language, beam_size, vad_filter, segment_cb, progress_num_cb)
+                self._iter_segments(audio, language, beam_size, vad_filter, progress_cb, segment_cb, progress_num_cb)
             )
             _log.info("Transcription complete: %d segments", len(segments))
             return segments
@@ -116,6 +117,56 @@ class WhisperEngine(CaptionEngine):
         except Exception as e:
             _log.error("Transcription failed: %r", e, exc_info=True)
             raise RuntimeError(f"Transcription failed: {e}") from e
+
+    def _open(
+        self,
+        progress_cb: Optional[Callable[[str], None]],
+        progress_num_cb: Optional[Callable[[int, int], None]],
+    ) -> None:
+        """Load the chosen model on the device that runs it best."""
+        emit_status(progress_cb, f"Loading model '{self._model_name}'...")
+        if self._device == ComputeDefaults.DEVICE_AUTO:
+            self._model, device, compute_type = ct2_open(
+                self._device_key,
+                lambda d, c: self._load_cached(d, c, progress_num_cb),
+                lambda model: model.detect_language(np.zeros(_CUDA_PROBE_SAMPLES, dtype=np.float32)),
+                self._compute_type,
+            )
+        else:
+            device, compute_type = resolve_compute(self._device, self._compute_type)
+            self._model = self._load_cached(device, compute_type, progress_num_cb)
+        self._on_gpu = device == "cuda"
+        emit_status(progress_cb, f"Model ready ({'GPU' if self._on_gpu else 'CPU'}).")
+        _log.info("Whisper model ready: %s on %s/%s", self._model_name, device, compute_type)
+
+    @property
+    def _device_key(self) -> str:
+        """What the device this model runs best on is remembered under."""
+        return f"whisper:{self._model_name}"
+
+    def _choose_smaller(self, error: Exception) -> bool:
+        """Take the next smaller model after `error`; False when there is none."""
+        smaller = _SMALLER_MODEL.get(self._model_name)
+        if smaller is None:
+            return False
+        _log.warning("Too little memory for Whisper %s, using %s: %r", self._model_name, smaller, error)
+        self.notes = [f"There wasn't enough memory for the speech model, so the smaller {smaller} model was used. "
+                      "Some words may be less accurate."]
+        self._model_name = smaller
+        self._model = None
+        return True
+
+    def _recover(self, error: Exception, progress_cb: Optional[Callable[[str], None]]) -> bool:
+        """After `error` in the middle of a file, load a model that can go on: the same one on the
+        CPU when the GPU failed, or a smaller one when memory ran out. False when neither helps."""
+        if self._on_gpu and self._device == ComputeDefaults.DEVICE_AUTO:
+            _log.warning("Whisper %s failed on the GPU, continuing on the CPU: %r", self._model_name, error)
+            leave_gpu(self._device_key)
+            self._model = None
+        elif not (is_memory_error(error) and self._choose_smaller(error)):
+            return False
+        self.load(progress_cb)
+        return True
 
     def is_loaded(self) -> bool:
         """Return True when a model is currently held by this engine."""
@@ -151,36 +202,55 @@ class WhisperEngine(CaptionEngine):
         language: Optional[str],
         beam_size: int,
         vad_filter: bool,
-        segment_cb: Optional[Callable[["Segment"], None]] = None,
-        progress_num_cb: Optional[Callable[[int, int], None]] = None,
+        progress_cb: Optional[Callable[[str], None]],
+        segment_cb: Optional[Callable[["Segment"], None]],
+        progress_num_cb: Optional[Callable[[int, int], None]],
     ) -> Iterator[Segment]:
-        """Iterate faster-whisper output, yield typed Segment dicts, and fire segment_cb per segment."""
-        vad_params = {"min_silence_duration_ms": TranscriptionDefaults.VAD_MIN_SILENCE_MS}
-        segments, info = self._model.transcribe(  # type: ignore[union-attr]
+        """Yield typed Segments, firing segment_cb for each. When the GPU or the memory gives out
+        partway, another model goes on from the end of the last segment."""
+        count, reached, begun = 0, 0.0, 0.0
+        total_ms = 0
+        while True:
+            try:
+                segments, info = self._listen(audio, language, beam_size, vad_filter)
+                language = str(language or info.language)
+                total_ms = total_ms or int(info.duration * 1000)
+                for seg in segments:
+                    built = _segment(seg, count, begun, language)
+                    emit_progress(progress_num_cb, int(built["end"] * 1000), total_ms)
+                    count, reached = count + 1, built["end"]
+                    emit_segment(segment_cb, built)
+                    yield built
+                return
+            except JobCancelled:
+                raise
+            except Exception as e:
+                if not self._recover(e, progress_cb):
+                    raise
+            if isinstance(audio, str):
+                audio = np.asarray(decode_audio(audio, sampling_rate=AudioDefaults.SAMPLE_RATE))
+            audio = audio[int((reached - begun) * AudioDefaults.SAMPLE_RATE):]
+            begun = reached
+
+    def _listen(self, audio: str | np.ndarray, language: Optional[str], beam_size: int, vad_filter: bool) -> Any:
+        """Start one pass of the model over the audio: its lazy segments, and what it knows of the file."""
+        return self._model.transcribe(  # type: ignore[union-attr]
             audio,
             language=language,
             beam_size=beam_size,
             word_timestamps=TranscriptionDefaults.WORD_TIMESTAMPS,
             vad_filter=vad_filter,
-            vad_parameters=vad_params,
+            vad_parameters={"min_silence_duration_ms": TranscriptionDefaults.VAD_MIN_SILENCE_MS},
             condition_on_previous_text=TranscriptionDefaults.CONDITION_ON_PREVIOUS_TEXT,
             hallucination_silence_threshold=TranscriptionDefaults.HALLUCINATION_SILENCE_S,
             language_detection_segments=TranscriptionDefaults.LANGUAGE_DETECTION_SEGMENTS,
         )
-        detected = info.language if language is None else language
-        duration_ms = int(info.duration * 1000)
-        for idx, seg in enumerate(segments):
-            emit_progress(progress_num_cb, int(seg.end * 1000), duration_ms)
-            words: list[WordToken] = []
-            if seg.words:
-                words = [WordToken(word=w.word, start=w.start, end=w.end) for w in seg.words]
-            built = Segment(
-                id=idx,
-                start=seg.start,
-                end=seg.end,
-                text=seg.text,
-                words=words,
-                language=detected,
-            )
-            emit_segment(segment_cb, built)
-            yield built
+
+
+def _segment(seg: Any, number: int, begun: float, language: str) -> Segment:
+    """One of faster-whisper's segments as a Segment; `begun` is where its pass started in the file."""
+    return Segment(
+        id=number, start=begun + seg.start, end=begun + seg.end, text=seg.text,
+        words=[WordToken(word=w.word, start=begun + w.start, end=begun + w.end) for w in seg.words or []],
+        language=language,
+    )

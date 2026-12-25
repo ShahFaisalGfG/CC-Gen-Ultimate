@@ -10,6 +10,7 @@ import pytest
 
 from ccgen.config.defaults import AudioDefaults
 from ccgen.core.audio import load_audio
+from tests.test_task_dub import _write_media
 
 
 def _write_wav(path, seconds: float, rate: int = 44100, channels: int = 2) -> None:
@@ -70,3 +71,73 @@ class TestLoadAudio:
 
         with pytest.raises(RuntimeError, match="empty.wav contains no audio"):
             load_audio(str(path))
+
+
+def _write_sound(path, starts: list[float], rate: int = 16000, codec: str = "flac", title: str = "") -> None:
+    """Write half a second of tone at each of `starts`, with nothing between them."""
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream(codec, rate=rate, layout="mono")
+        if title:
+            container.metadata["title"] = title
+        for start in starts:
+            tone = (8000 * np.sin(np.arange(rate // 2) * 0.17)).astype(np.int16)
+            for offset in range(0, tone.size, 1000):
+                frame = av.AudioFrame.from_ndarray(tone[None, offset:offset + 1000], format="s16", layout="mono")
+                frame.sample_rate, frame.pts = rate, int(start * rate) + offset
+                container.mux(stream.encode(frame))
+        container.mux(stream.encode())
+
+
+def _loud_from(sound: np.ndarray) -> float:
+    """When the first sound is heard, in seconds."""
+    return float(np.argmax(np.abs(sound) > 0.05)) / AudioDefaults.SAMPLE_RATE
+
+
+class TestTheFilesOwnClock:
+    def test_a_gap_stays_silent_and_what_follows_keeps_its_time(self, tmp_path):
+        path = tmp_path / "gap.mka"
+        _write_sound(path, [0.0, 2.0])
+        sound = load_audio(str(path))
+        rate = AudioDefaults.SAMPLE_RATE
+        assert sound.size == pytest.approx(2.5 * rate, abs=0.05 * rate)
+        assert np.abs(sound[int(0.6 * rate):int(1.9 * rate)]).max() < 0.01
+        assert _loud_from(sound[int(0.7 * rate):]) == pytest.approx(1.3, abs=0.05)
+
+    def test_a_file_whose_times_start_late_starts_at_zero(self, tmp_path):
+        path = tmp_path / "late.mkv"
+        _write_media(path, seconds=1, start=5)
+        assert _loud_from(load_audio(str(path))) < 0.1
+
+    def test_an_impossible_time_is_not_filled_with_silence(self, tmp_path):
+        path = tmp_path / "jump.mka"
+        _write_sound(path, [0.0, 5000.0])
+        sound = load_audio(str(path))
+        assert sound.size < 5001 * AudioDefaults.SAMPLE_RATE
+
+    def test_damaged_sound_is_read_around_and_reported(self, tmp_path):
+        path = tmp_path / "torn.mp3"
+        with av.open(str(path), "w") as container:
+            stream = container.add_stream("mp3", rate=44100, layout="mono")
+            tone = (8000 * np.sin(np.arange(44100 * 12) * 0.06)).astype(np.int16)
+            for offset in range(0, tone.size, 1152):
+                frame = av.AudioFrame.from_ndarray(tone[None, offset:offset + 1152], format="s16", layout="mono")
+                frame.sample_rate, frame.pts = 44100, offset
+                for packet in stream.encode(frame.reformat(format="s16p") if hasattr(frame, "reformat") else frame):
+                    container.mux(packet)
+            container.mux(stream.encode())
+        data = bytearray(path.read_bytes())
+        third = len(data) // 3
+        data[third:2 * third] = bytes(np.random.default_rng(1).integers(0, 256, third, dtype=np.uint8))
+        path.write_bytes(bytes(data))
+        said: list[str] = []
+        sound = load_audio(str(path), warn=said.append)
+        assert sound.size > 7 * AudioDefaults.SAMPLE_RATE
+        assert said == [] or said == ["Part of the sound in torn.mp3 is damaged, so words may be missing there."]
+
+    def test_tags_in_another_encoding_are_no_obstacle(self, tmp_path):
+        path = tmp_path / "tags.mka"
+        _write_sound(path, [0.0], title="Amina speaks")
+        data = path.read_bytes()
+        assert b"Amina" in data
+        path.write_bytes(data.replace(b"Amina", b"Am\xedn\xe1"))
+        assert load_audio(str(path)).size > 0

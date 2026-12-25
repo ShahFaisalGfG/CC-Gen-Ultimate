@@ -26,10 +26,12 @@ from ccgen.config.translation_models import (
     engine_info,
 )
 from ccgen.config.voices import (
+    CLONING_ENGINES,
     ENGINE_KOKORO,
     ENGINE_OMNIVOICE,
     ENGINE_PIPER,
     ENGINE_XTTS,
+    ENGINE_ZONOS,
     VOICES,
     VoiceOption,
     voice_by_key,
@@ -59,6 +61,9 @@ ENGINE_WHISPER_GROUP = "Whisper"
 ENGINE_ARGOS_TRANSLATE = "Argos Translate"
 ENGINE_MEANING_CHECK = "Meaning check"
 ENGINE_NEURAL_GROUP = "Neural"
+ENGINE_BACKGROUND_GROUP = "Background sound"
+# The key of the model that separates voices from music, among the voices.
+SEPARATOR_KEY = "separation"
 _DUB_MODE_LABELS = {code: label for label, code, _ in DubbingDefaults.MODES}
 
 
@@ -135,8 +140,8 @@ def required_bytes(asset_id: str) -> int:
 def download_folder(asset_id: str) -> str:
     """The folder `asset_id` downloads into. Raises ValueError for an unknown category.
 
-    Whisper, the neural transliteration models, OmniVoice, and XTTS-v2 go to the Hugging Face
-    cache; the CTranslate2 translation models, Hy-MT2, and the meaning check to the app's
+    Whisper, the neural transliteration models, the voice cloning models, and the background sound
+    model go to the Hugging Face cache; the CTranslate2 translation models, Hy-MT2, and the meaning check to the app's
     translation folder; Argos packages to Argos's package folder; Kokoro and Piper to the app's
     voices folder.
     """
@@ -145,7 +150,7 @@ def download_folder(asset_id: str) -> str:
         if _is_model_folder(key):
             return translation_files.model_folder(key)
         return str(argostranslate.settings.package_data_dir)
-    if category == CATEGORY_VOICES and key not in (ENGINE_OMNIVOICE, ENGINE_XTTS):
+    if category == CATEGORY_VOICES and key not in (*CLONING_ENGINES, SEPARATOR_KEY):
         return voice_files.voices_root()
     if category in (CATEGORY_WHISPER, CATEGORY_TRANSLITERATION, CATEGORY_VOICES):
         return hf_constants.HF_HUB_CACHE
@@ -362,9 +367,10 @@ def _transliteration_assets(cache_info: Optional[Any]) -> list[AssetInfo]:
 
 
 def _voice_assets(cache_info: Optional[Any]) -> list[AssetInfo]:
-    """Build the Voices category rows: the OmniVoice and XTTS checkpoints, Kokoro's model, and each
-    Piper voice, grouped under the Dub tab's names for them."""
+    """Build the Voices category rows: the voice cloning checkpoints, Kokoro's model, the
+    background sound model, and each Piper voice, grouped under the Dub tab's names for them."""
     omnivoice_downloaded = voice_files.engine_files_cached(ENGINE_OMNIVOICE)
+    zonos_downloaded = voice_files.engine_files_cached(ENGINE_ZONOS)
     xtts_downloaded = voice_files.engine_files_cached(ENGINE_XTTS)
     kokoro_downloaded = voice_files.engine_files_cached(ENGINE_KOKORO)
     kokoro_dir = os.path.dirname(voice_files.kokoro_paths()[0])
@@ -380,6 +386,16 @@ def _voice_assets(cache_info: Optional[Any]) -> list[AssetInfo]:
                 _hf_repo_size(repo, cache_info) or 0 for repo in (ModelRepos.OMNIVOICE, ModelRepos.SPEAKER_VECTORS)
             ) if omnivoice_downloaded else None,
             approx_size_mb=_approx_mb(CATEGORY_VOICES, ENGINE_OMNIVOICE),
+        ),
+        AssetInfo(
+            id=f"{CATEGORY_VOICES}:{ENGINE_ZONOS}",
+            category=CATEGORY_VOICES,
+            engine=_DUB_MODE_LABELS[ENGINE_ZONOS],
+            label="Voice cloning model for every language and any use",
+            name="ZONOS3-Mini",
+            downloaded=zonos_downloaded,
+            size_bytes=_hf_repo_size(ModelRepos.ZONOS, cache_info) if zonos_downloaded else None,
+            approx_size_mb=_approx_mb(CATEGORY_VOICES, ENGINE_ZONOS),
         ),
         AssetInfo(
             id=f"{CATEGORY_VOICES}:{ENGINE_XTTS}",
@@ -402,6 +418,17 @@ def _voice_assets(cache_info: Optional[Any]) -> list[AssetInfo]:
             approx_size_mb=_approx_mb(CATEGORY_VOICES, ENGINE_KOKORO),
         ),
     ]
+    separator_downloaded = voice_files.separator_cached()
+    assets.append(AssetInfo(
+        id=f"{CATEGORY_VOICES}:{SEPARATOR_KEY}",
+        category=CATEGORY_VOICES,
+        engine=ENGINE_BACKGROUND_GROUP,
+        label="Keeps the music and effects when a voice is replaced",
+        name="the background sound model",
+        downloaded=separator_downloaded,
+        size_bytes=_hf_repo_size(ModelRepos.SEPARATOR, cache_info) if separator_downloaded else None,
+        approx_size_mb=_approx_mb(CATEGORY_VOICES, SEPARATOR_KEY),
+    ))
     for voice in VOICES:
         if voice.engine != ENGINE_PIPER:
             continue
@@ -435,10 +462,14 @@ def _approx_mb(category: str, key: str) -> Optional[int]:
     if category == CATEGORY_VOICES:
         if key == ENGINE_OMNIVOICE:
             return round((ModelRepos.OMNIVOICE_SIZE_BYTES + ModelRepos.SPEAKER_VECTORS_SIZE_BYTES) / 1_000_000)
+        if key == ENGINE_ZONOS:
+            return round((ModelRepos.ZONOS_SIZE_BYTES + ModelRepos.LLAMA_FILE[1]) / 1_000_000)
         if key == ENGINE_XTTS:
             return round(ModelRepos.XTTS_SIZE_BYTES / 1_000_000)
         if key == ENGINE_KOKORO:
             return round(sum(size for _, size, _ in ModelRepos.KOKORO_FILES) / 1_000_000)
+        if key == SEPARATOR_KEY:
+            return round(ModelRepos.SEPARATOR_SIZE_BYTES / 1_000_000)
         return round(_piper_voice(key).approx_size_bytes / 1_000_000) or None
     return None
 
@@ -460,27 +491,36 @@ def _existing_folder(folder: str) -> str:
 
 
 def _download_voice(key: str, progress_num_cb: Optional[Callable[[int, int], None]]) -> None:
-    """Download the OmniVoice or XTTS checkpoint, Kokoro's model, or one Piper voice."""
+    """Download a cloning checkpoint, Kokoro's model, the background sound model, or one Piper voice."""
     if key == ENGINE_OMNIVOICE:
         voice_files.ensure_omnivoice(progress_num_cb)
         voice_files.ensure_speaker_vectors(progress_num_cb)
+    elif key == ENGINE_ZONOS:
+        voice_files.ensure_zonos(progress_num_cb)
     elif key == ENGINE_XTTS:
         voice_files.ensure_xtts(progress_num_cb)
     elif key == ENGINE_KOKORO:
         voice_files.ensure_kokoro(progress_num_cb)
+    elif key == SEPARATOR_KEY:
+        voice_files.ensure_separator(progress_num_cb)
     else:
         voice_files.ensure_piper(_piper_voice(key), progress_num_cb)
 
 
 def _delete_voice(key: str) -> None:
-    """Remove the OmniVoice or XTTS checkpoint, Kokoro's model, or one Piper voice."""
+    """Remove a cloning checkpoint, Kokoro's model, the background sound model, or one Piper voice."""
     if key == ENGINE_OMNIVOICE:
         _delete_hf_repo(ModelRepos.OMNIVOICE)
         _delete_hf_repo(ModelRepos.SPEAKER_VECTORS)
+    elif key == ENGINE_ZONOS:
+        voice_files.remove_engine_files(ENGINE_ZONOS)
+        _delete_hf_repo(ModelRepos.ZONOS)
     elif key == ENGINE_XTTS:
         _delete_hf_repo(ModelRepos.XTTS)
     elif key == ENGINE_KOKORO:
         voice_files.remove_engine_files(ENGINE_KOKORO)
+    elif key == SEPARATOR_KEY:
+        _delete_hf_repo(ModelRepos.SEPARATOR)
     else:
         voice_files.remove_engine_files(ENGINE_PIPER, _piper_voice(key))
 

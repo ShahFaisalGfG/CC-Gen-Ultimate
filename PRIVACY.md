@@ -5,8 +5,8 @@ CC-Gen-Ultimate has no accounts, no cloud, no telemetry, and no ads. Your videos
 ## Connections you ask for
 
 - **Model downloads, the first time a feature needs one.** When you start a run that needs a model this PC doesn't have yet, or click **Download** in **Models**, the app downloads it from where its authors publish it and loads it from this PC after that. The `ccgen` command line downloads from the same places.
-  - **Hugging Face (huggingface.co):** the Whisper speech recognition models, the translation models (OPUS-MT, NLLB-200, MADLAD-400, Hy-MT2, and the multilingual MiniLM behind the meaning check), the neural transliteration models, Piper voices, OmniVoice, XTTS-v2, and the speaker model voice cloning uses to tell voices apart.
-  - **GitHub (github.com):** Kokoro voices.
+  - **Hugging Face (huggingface.co):** the Whisper speech recognition models, the translation models (OPUS-MT, NLLB-200, MADLAD-400, Hy-MT2, and the multilingual MiniLM behind the meaning check), the neural transliteration models, Piper voices, OmniVoice, ZONOS3-Mini, XTTS-v2, the speaker model voice cloning uses to tell voices apart, and Bandit v2, which separates voices from music.
+  - **GitHub (github.com):** Kokoro voices, and llama.cpp, the program that runs ZONOS3-Mini. It talks to the app on this PC only and never goes online.
   - **Argos Translate:** its list of language packages from GitHub (raw.githubusercontent.com), and the packages from argos-net.com.
 
   Like any download, each request carries the address of the file and your IP address; Hugging Face's download library also names its own version and Python's. Nothing about your files is sent.
@@ -15,19 +15,21 @@ CC-Gen-Ultimate has no accounts, no cloud, no telemetry, and no ads. Your videos
 
 ## The connection the app makes on its own
 
-- **Updates (GitHub), once a day.** CC-Gen-Ultimate asks GitHub whether a newer version exists; the request carries only the app's name and version. When a new version is out, an installed copy downloads the update for its own edition from GitHub's releases (a small patch when only the app changed) and installs it when you close the app, after checking the publisher's signature and every file's SHA-256 checksum. On mobile data or another metered connection, the download waits until you're off it, unless **Update on metered connections** in **Preferences > Updates** is on. Turn the check off at any time in **Preferences > Updates**; with it off, the app connects only when you click **Check now** in Preferences or **Check for updates** in the About dialog.
+- **Updates (GitHub), once a day.** CC-Gen-Ultimate asks GitHub whether a newer version exists; the request carries only the app's name and version. When a new version is out, an installed copy downloads the update for its own edition from GitHub's releases (a small patch when only the app changed) and installs it when you close the app, after checking the publisher's signature and every file's SHA-256 checksum. On mobile data or another metered connection, the download waits until you're off it, unless **Update on metered connections** in **Settings > Updates** is on. Turn the check off at any time in **Settings > Updates**; with it off, the app connects only when you click **Check for updates** in Settings or **Check for updates** in the About dialog.
 
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) and [Hugging Face's privacy policy](https://huggingface.co/privacy) cover the requests to those sites.
 
 ## Inside the app
 
-The window talks to the app's processing engine through a small server inside the app that listens only on the loopback address (127.0.0.1), which other computers can't reach. A second launch, such as Explorer's **Generate Subtitles with CC-Gen-Ultimate**, hands its files to the open window through a pipe that only your Windows account can use. Nothing goes over the network.
+The window talks to the app's processing engine, a second process on the same PC, through a small server that listens only on the loopback address (127.0.0.1), which other computers can't reach. A second launch, such as Explorer's **Generate Subtitles with CC-Gen-Ultimate**, hands its files to the open window through a pipe that only your Windows account can use. Nothing goes over the network.
 
 ## What stays on your PC
 
 - Your videos, audio, subtitles, translations, transliterations, dubs, and saved workflows. Transcription, translation, transliteration, and dubbing run on your own CPU or GPU, and a cloned voice is taken from the video on this PC and used only there.
+- Your projects: the text, the speakers' names and voices, and the spoken lines of each file, in `%LOCALAPPDATA%\CC-Gen-Ultimate\projects`. Removing a project deletes them.
+- The voices you save, in `%LOCALAPPDATA%\CC-Gen-Ultimate\my-voices`: a short recording, its words, the name you gave it, and when you confirmed permission to use it. The microphone is used only while you record a voice. A recording you cancel is deleted at once, and removing a voice deletes its recording.
 - The models and voices you downloaded, and your settings, including which model licences you accepted.
-- Logs, which record warnings and errors by default and can be turned off in **Preferences > Advanced**, stay on your PC.
+- Logs, which record warnings and errors by default and can be turned off in **Settings > Logs**, stay on your PC.
 
 ## Contact
 

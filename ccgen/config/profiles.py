@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from ccgen.config.capabilities import neural_model_key
 from ccgen.config.defaults import AUTO, DubbingDefaults, TransliterationDefaults
 from ccgen.config.translation_models import ENGINE_HYMT, ENGINE_OPUS_MT, OPUS_MT_LEGS, PIVOT
+from ccgen.config.voices import CLONING_ENGINES, ENGINE_KOKORO, ENGINE_OMNIVOICE, voice_by_key
 
 PROFILE_QUALITY = "quality"
 PROFILE_BALANCED = "balanced"
@@ -190,3 +191,14 @@ def describe(profile: str) -> list[tuple[str, str]]:
         ("Dubbing", dubbing),
     ]
 
+
+def voice_engine(voice: str, mode: str, profile: str) -> str:
+    """The speech engine a voice choice runs on (see ccgen/core/tasks/dubber.py for the choices)."""
+    option = voice_by_key(voice)
+    if option is not None:
+        return option.engine
+    if voice == DubbingDefaults.VOICE_STOCK:
+        return ENGINE_KOKORO  # or Piper, which has no licence to accept either
+    engine = dub_engine(mode, profile).mode
+    cloned = voice == DubbingDefaults.VOICE_ORIGINAL or voice.startswith(DubbingDefaults.VOICE_LIBRARY_PREFIX)
+    return ENGINE_OMNIVOICE if cloned and engine not in CLONING_ENGINES else engine

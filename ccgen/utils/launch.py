@@ -1,24 +1,24 @@
-# launch.py - what one start of the app asks for, and which tab each of its files joins
+# launch.py - what one start of the app asks for: the files it was given and what to make of them
 #
 # Explorer's menu, "Open with", a shortcut, or a drop on the exe start CC-Gen-Ultimate with file
-# paths, and the menu names the tab first (`--tab translate`). A later start hands its request to
-# the open window (single_instance.py), which routes it the same way as the first start's own.
+# paths, and the menu names the goal first (`--tab translate`; the names date from the app's tabs,
+# and installed menus keep using them). A later start hands its request to the open window
+# (single_instance.py), which takes it the same way as the first start's own.
 #
-# Standard library only: the routing is a pure function of the request and the extensions each
-# tab takes, which the tab controllers supply.
+# Standard library only.
 
 from __future__ import annotations
 
 import json
 import logging
 import os
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-TAB_KEYS = ("generate", "translate", "transliterate", "dub", "workflow")
-# Where a file goes when the launch names no tab, or a tab that can't take it: the first of these
-# that takes it (video and audio make subtitles, subtitle files get translated).
-DEFAULT_TABS = ("generate", "translate")
+# The goal on Home (ccgen/core/projects.py) each name chooses; "workflow" opens the Workflow page.
+TAB_GOALS = {"generate": "captions", "translate": "translate", "transliterate": "transliterate", "dub": "dub"}
+WORKFLOW_TAB = "workflow"
+TAB_KEYS = (*TAB_GOALS, WORKFLOW_TAB)
 _TAB_FLAG = "--tab"
 
 _log = logging.getLogger(__name__)
@@ -50,14 +50,6 @@ class LaunchRequest:
         return cls(tab if tab in TAB_KEYS else "", tuple(paths))
 
 
-@dataclass(frozen=True)
-class LaunchPlan:
-    """Where a launch's files go: each tab's share in launch order, and the tab to show ("" for none)."""
-
-    tab: str
-    files: dict[str, tuple[str, ...]]
-
-
 def parse_arguments(arguments: Sequence[str]) -> LaunchRequest:
     """The request in a command line (without the program): `--tab KEY` and the paths that exist.
 
@@ -75,27 +67,6 @@ def parse_arguments(arguments: Sequence[str]) -> LaunchRequest:
         else:
             _log.info("Ignored a command-line argument that isn't an existing file or folder: %s", argument)
     return LaunchRequest(tab, tuple(paths))
-
-
-def plan_launch(request: LaunchRequest, accepted: Mapping[str, Collection[str]]) -> LaunchPlan:
-    """Route each path to the named tab when it takes the file type, else to its default tab.
-
-    `accepted` maps tab keys to the extensions (".mp4") each takes. Folders and file types no tab
-    takes go to the named tab, or Generate, whose queue scans folders and says what it skipped.
-    The tab shown is the named one when it got files or there were none, else the first file's.
-    """
-    order = ((request.tab,) if request.tab else ()) + DEFAULT_TABS
-    fallback = request.tab or DEFAULT_TABS[0]
-    routes: dict[str, list[str]] = {}
-    for path in request.paths:
-        extension = os.path.splitext(path)[1].lower()
-        key = next((tab for tab in order if extension in accepted.get(tab, ())), fallback)
-        routes.setdefault(key, []).append(path)
-    if request.tab and (request.tab in routes or not routes):
-        tab = request.tab
-    else:
-        tab = next(iter(routes), "")
-    return LaunchPlan(tab, {key: tuple(paths) for key, paths in routes.items()})
 
 
 def _known_tab(name: str) -> str:

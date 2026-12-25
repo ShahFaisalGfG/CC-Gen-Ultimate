@@ -27,7 +27,7 @@ AppWindow {
         { key: "transliteration", label: "Transliteration", icon: "characters",
           hint: "More natural script conversion. The rule-based engine needs no download." },
         { key: "voices", label: "Voices", icon: "speaker",
-          hint: "OmniVoice and XTTS-v2 clone the speakers; Kokoro and Piper are ready-made voices." }
+          hint: "OmniVoice, ZONOS3-Mini, and XTTS-v2 clone the speakers; Kokoro and Piper are ready-made voices." }
     ]
 
     // Models licensed for non-commercial use only ask for their licence once before the
@@ -78,12 +78,11 @@ AppWindow {
         modelsController.downloadAsset(id)
     }
 
-    // Remove-confirmation for bulk actions: `ids` are removed when the user confirms.
+    // Removing always asks first: `what` names the model, or the models of a group.
     function askRemove(ids, what) {
         if (ids.length === 0) return
         confirmRemove.ids = ids
-        confirmRemove.message = "Remove " + what + " (" + ids.length + " model" + (ids.length === 1 ? "" : "s")
-            + ")? They download again the next time they're needed."
+        confirmRemove.what = what
         confirmRemove.open()
     }
 
@@ -96,19 +95,17 @@ AppWindow {
     AppDialog {
         id: confirmRemove
         property var ids: []
-        property string message: ""
-        title: "Remove downloaded models?"
-        standardButtons: Dialog.Yes | Dialog.Cancel
-        Text {
-            width: 360
-            textFormat: Text.PlainText
-            text: confirmRemove.message
-            wrapMode: Text.WordWrap
-            font.family: Theme.fontFamily
-            font.pixelSize: Theme.fontBody
-            color: Theme.text
+        property string what: ""
+        title: confirmRemove.ids.length === 1 ? "Remove this model?" : "Remove " + confirmRemove.ids.length + " models?"
+        width: Math.min(420, manageWin.width - 48)
+        standardButtons: Dialog.Cancel
+        actionText: "Remove"
+        actionKind: "danger"
+        onActionTriggered: confirmRemove.ids.forEach(id => modelsController.removeAsset(id))
+        DialogText {
+            text: confirmRemove.what + (confirmRemove.ids.length === 1 ? " downloads" : " download")
+                + " again the next time you need " + (confirmRemove.ids.length === 1 ? "it." : "them.")
         }
-        onAccepted: confirmRemove.ids.forEach(id => modelsController.removeAsset(id))
     }
 
     ColumnLayout {
@@ -238,7 +235,7 @@ AppWindow {
                 text: "Free up space"
                 iconName: "delete"
                 enabled: modelsController.downloadedIds.length > 0
-                onClicked: manageWin.askRemove(modelsController.downloadedIds, "every downloaded model")
+                onClicked: manageWin.askRemove(modelsController.downloadedIds, "All models")
             }
             AppButton {
                 kind: "primary"
@@ -275,7 +272,7 @@ AppWindow {
                 kind: "danger"
                 text: "Remove all"
                 enabled: group.removeIds.length > 0
-                onClicked: manageWin.askRemove(group.removeIds, "all " + group.engine + " models")
+                onClicked: manageWin.askRemove(group.removeIds, "The " + group.engine + " models")
             }
         ]
 
@@ -400,7 +397,7 @@ AppWindow {
                     Accessible.name: text + " " + row.name
                     onClicked: {
                         if (row.running) modelsController.cancelAsset(row.assetId)
-                        else if (row.downloaded) modelsController.removeAsset(row.assetId)
+                        else if (row.downloaded) manageWin.askRemove([row.assetId], row.name)
                         else manageWin.requestDownload(row.assetId)
                     }
                 }

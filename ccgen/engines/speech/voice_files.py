@@ -1,19 +1,21 @@
 # voice_files.py - where speech models live on disk, and fetching, checking, and removing them
 #
-# OmniVoice, XTTS-v2, and the speaker-vector model OmniVoice uses come from the Hugging Face Hub
-# and live in the shared Hugging Face cache, like the Whisper models. Piper voices and Kokoro's model are kept per voice under the app's local data
-# folder, so one voice can be removed without touching the others. Nothing here loads a model,
-# so the Manage Models catalog can check and manage files without importing torch or ONNX.
+# OmniVoice, ZONOS3-Mini, XTTS-v2, and the speaker-vector model come from the Hugging Face Hub and
+# live in the shared Hugging Face cache, like the Whisper models. Piper voices, Kokoro's model, and
+# the program that runs ZONOS3-Mini are kept under the app's local data folder, each in a folder of
+# its own, so one can be removed without touching the others. Nothing here loads a model, so the
+# Manage Models catalog can check and manage files without importing torch or ONNX.
 
 import logging
 import os
 import shutil
+import zipfile
 from typing import Callable, Optional
 
 from huggingface_hub import hf_hub_download
 
 from ccgen.config.defaults import AppInfo, ModelRepos
-from ccgen.config.voices import ENGINE_KOKORO, ENGINE_OMNIVOICE, ENGINE_PIPER, ENGINE_XTTS, VoiceOption
+from ccgen.config.voices import ENGINE_KOKORO, ENGINE_OMNIVOICE, ENGINE_PIPER, ENGINE_XTTS, ENGINE_ZONOS, VoiceOption
 from ccgen.utils.download_progress import download_file, download_progress, retry_hf_load
 
 _log = logging.getLogger(__name__)
@@ -23,11 +25,15 @@ ProgressCb = Optional[Callable[[int, int], None]]
 # (repo, pinned revision, files) of each engine kept in the Hugging Face cache.
 _XTTS = (ModelRepos.XTTS, ModelRepos.XTTS_REVISION, ModelRepos.XTTS_FILES)
 _OMNIVOICE = (ModelRepos.OMNIVOICE, ModelRepos.OMNIVOICE_REVISION, ModelRepos.OMNIVOICE_FILES)
+_ZONOS = (ModelRepos.ZONOS, ModelRepos.ZONOS_REVISION, ModelRepos.ZONOS_FILES)
 _SPEAKER_VECTORS = (ModelRepos.SPEAKER_VECTORS, ModelRepos.SPEAKER_VECTORS_REVISION, ModelRepos.SPEAKER_VECTORS_FILES)
+_SEPARATOR = (ModelRepos.SEPARATOR, ModelRepos.SEPARATOR_REVISION, ModelRepos.SEPARATOR_FILES)
+# The one program of the llama.cpp build that is needed, beside its libraries and licences.
+_SPEECH_SERVER = "llama-server.exe"
 
 
 def voices_root() -> str:
-    """Folder holding downloaded Piper voices and the Kokoro model."""
+    """Folder holding downloaded Piper voices, the Kokoro model, and ZONOS3-Mini's program."""
     base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
     return os.path.join(base, AppInfo.APP_NAME, "voices")
 
@@ -57,6 +63,8 @@ def engine_files_cached(engine: str, voice: Optional[VoiceOption] = None) -> boo
         return _hub_paths(*_XTTS, local_only=True) is not None
     if engine == ENGINE_OMNIVOICE:
         return all(_hub_paths(*repo, local_only=True) is not None for repo in (_OMNIVOICE, _SPEAKER_VECTORS))
+    if engine == ENGINE_ZONOS:
+        return os.path.isfile(speech_server_path()) and _hub_paths(*_ZONOS, local_only=True) is not None
     if engine == ENGINE_KOKORO:
         return all(
             os.path.isfile(path) and os.path.getsize(path) == size
@@ -78,9 +86,57 @@ def ensure_omnivoice(progress_num_cb: ProgressCb = None) -> str:
     return _ensure_hub(_OMNIVOICE, progress_num_cb)
 
 
+def speech_server_path() -> str:
+    """Where the program that runs ZONOS3-Mini is kept."""
+    build = os.path.splitext(ModelRepos.LLAMA_FILE[0])[0]
+    return os.path.join(voices_root(), ENGINE_ZONOS, build, _SPEECH_SERVER)
+
+
+def ensure_zonos(progress_num_cb: ProgressCb = None) -> tuple[str, str, str]:
+    """Download ZONOS3-Mini and the program that runs it when needed; return the paths of the
+    program, the model, and its audio part."""
+    program = speech_server_path()
+    if not os.path.isfile(program):
+        with download_progress(progress_num_cb):
+            _download_speech_server(os.path.dirname(program))
+    folder = _ensure_hub(_ZONOS, progress_num_cb)
+    model, audio = ModelRepos.ZONOS_FILES
+    return program, os.path.join(folder, model), os.path.join(folder, audio)
+
+
+def _download_speech_server(folder: str) -> None:
+    """Fetch the llama.cpp build and unpack what the server needs. The folder appears only once it is whole."""
+    name, size, sha256 = ModelRepos.LLAMA_FILE
+    archive = os.path.join(os.path.dirname(folder), name)
+    download_file(f"{ModelRepos.LLAMA_RELEASE}/{name}", archive, size, sha256)
+    unpacked = f"{folder}.part"
+    shutil.rmtree(unpacked, ignore_errors=True)
+    with zipfile.ZipFile(archive) as build:
+        build.extractall(unpacked, [n for n in build.namelist()
+                                    if n == _SPEECH_SERVER or n.endswith(".dll") or n.startswith("LICENSE")])
+    shutil.rmtree(folder, ignore_errors=True)
+    os.replace(unpacked, folder)
+    os.unlink(archive)
+
+
 def ensure_speaker_vectors(progress_num_cb: ProgressCb = None) -> str:
     """Download the WavLM speaker-vector model when needed; return its folder."""
     return _ensure_hub(_SPEAKER_VECTORS, progress_num_cb)
+
+
+def ensure_separator(progress_num_cb: ProgressCb = None) -> str:
+    """Download the voice separation model when needed; return its folder."""
+    return _ensure_hub(_SEPARATOR, progress_num_cb)
+
+
+def separator_cached() -> bool:
+    """True when the voice separation model is on this PC."""
+    return _hub_paths(*_SEPARATOR, local_only=True) is not None
+
+
+def speaker_vectors_cached() -> bool:
+    """True when the model that tells voices apart is on this PC."""
+    return _hub_paths(*_SPEAKER_VECTORS, local_only=True) is not None
 
 
 def ensure_kokoro(progress_num_cb: ProgressCb = None) -> tuple[str, str]:
@@ -107,9 +163,9 @@ def ensure_piper(voice: VoiceOption, progress_num_cb: ProgressCb = None) -> tupl
 
 
 def remove_engine_files(engine: str, voice: Optional[VoiceOption] = None) -> None:
-    """Delete a Kokoro model or a single Piper voice from the voices folder."""
-    if engine == ENGINE_KOKORO:
-        target = os.path.join(voices_root(), ENGINE_KOKORO)
+    """Delete Kokoro's model, ZONOS3-Mini's program, or a single Piper voice from the voices folder."""
+    if engine in (ENGINE_KOKORO, ENGINE_ZONOS):
+        target = os.path.join(voices_root(), engine)
     elif engine == ENGINE_PIPER and voice is not None:
         target = voice_dir(voice)
     else:

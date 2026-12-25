@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from ccgen import cli, cli_tasks
-from ccgen.core.tasks import TaskResult
+from ccgen.core.tasks.base import TaskResult
 from ccgen.utils import settings as settings_module
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +45,10 @@ class FakeTask:
         self.outcome = outcome
         self.cancelled = False
         self.stage, self.step = "", 0
+
+    @property
+    def span(self) -> tuple[float, float]:
+        return self.step / 2, 0.5
 
     def cancel(self) -> None:
         self.cancelled = True
@@ -191,6 +195,25 @@ class TestTasks:
         assert [e["input"] for e in events if e["event"] == "item"] == [video]
         config = made[0].config
         assert config.text_path.endswith("talk_es.srt") and config.steps[-1].mode == "piper"
+
+    def test_dub_takes_its_voice_background_and_audio(self, tmp_path, monkeypatch, capsys):
+        made = fake_tasks(monkeypatch)
+        code, events = run_json(capsys, ["dub", media(tmp_path), "--to", "ur", "--voice", "piper:ur_PK-fasih-medium",
+                                         "--background", "remove", "--audio", "add", "--json"])
+        assert code == cli.EXIT_OK, events
+        step = made[0].config.steps[-1]
+        assert (step.mode, step.voice, step.background, step.output) == (
+            "piper", "piper:ur_PK-fasih-medium", "remove", "track")
+
+    @pytest.mark.parametrize("command", [["translate", "--to", "es"], ["dub", "--to", "es", "--voice", "stock"]])
+    def test_the_speech_options_reach_the_transcription(self, command, tmp_path, monkeypatch, capsys):
+        made = fake_tasks(monkeypatch)
+        code, events = run_json(capsys, [*command, media(tmp_path), "--model", "tiny", "--device", "cuda", "--beam-size",
+                                         "2", "--spoken-language", "en", "--no-vad", "--json"])
+        assert code == cli.EXIT_OK, events
+        step = made[0].config.steps[0]
+        assert (step.model_name, step.device, step.beam_size, step.language, step.vad_filter) == (
+            "tiny", "cuda", 2, "en", False)
 
     def test_workflow_steps_file(self, tmp_path, monkeypatch, capsys):
         made = fake_tasks(monkeypatch)
@@ -404,7 +427,7 @@ def test_a_full_drive_stops_a_model_download(monkeypatch, capsys):
     monkeypatch.setattr(cli_tasks.asset_registry, "list_assets", lambda: TestModels.ROWS)
 
     def full(_asset):
-        raise OSError(errno.ENOSPC, "The drive for D:\Models is full. It needs about 354 MB free.")
+        raise OSError(errno.ENOSPC, "The drive for D: is full. It needs about 354 MB free.")
 
     monkeypatch.setattr(cli_tasks.asset_registry, "check_free_space", full)
     monkeypatch.setattr(cli_tasks.asset_registry, "download_asset", lambda *_args: pytest.fail("downloaded"))

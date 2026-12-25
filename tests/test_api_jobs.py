@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ccgen.api.app import app
-from ccgen.core.tasks import TaskResult
+from ccgen.core.tasks.base import TaskResult
 
 _SEGMENT = {"id": 0, "start": 0.0, "end": 1.0, "text": "hi", "words": [], "language": "en"}
 
@@ -41,7 +41,7 @@ def _fake_task(prepare_side_effect=None, run_side_effect=None):
     """Build a fake task whose methods invoke the callbacks job_manager passes in."""
     task = MagicMock()
     task.cancelled = False
-    task.stage, task.step, task.stages = "transcribe", 1, ["load", "transcribe"]
+    task.stage, task.step, task.span = "transcribe", 1, (0.2857, 0.7143)
     task.config = SimpleNamespace(input_path="in.mp4")
     task.cancel.side_effect = lambda: setattr(task, "cancelled", True)
     task.prepare.side_effect = prepare_side_effect or (lambda status_cb, progress_cb: None)
@@ -165,7 +165,7 @@ class TestStreamJob:
             "id": 0, "start": 0.0, "end": 1.0, "text": "hi",
         }
         assert events[1] == {
-            "event": "progress", "done": 1, "total": 4, "stage": "transcribe", "step": 1, "steps": 2,
+            "event": "progress", "done": 1, "total": 4, "stage": "transcribe", "step": 1, "start": 0.2857, "share": 0.7143,
         }
         assert events[2] == {
             "event": "finished", "success": True, "error": "", "error_detail": "", "error_kind": "", "cancelled": False,
@@ -213,7 +213,7 @@ class TestSerializedRuns:
 
         assert waiting == {
             "event": "status", "message": "Waiting for another task to finish...",
-            "stage": "transcribe", "step": 1, "steps": 2,
+            "stage": "transcribe", "step": 1, "start": 0.2857, "share": 0.7143,
         }
         assert second_events[-1]["success"] is True
         assert order == ["first-start", "first-end", "second-start"]

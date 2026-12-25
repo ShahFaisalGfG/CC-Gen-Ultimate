@@ -1,6 +1,8 @@
 # argos_engine.py - argostranslate wrapper with offline model management
 
 import logging
+import os
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 import argostranslate.package
@@ -13,7 +15,7 @@ from ccgen.core import Segment, TranslatedSegment
 from ccgen.engines.devices import ct2_threads, limit_torch_threads
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.utils.callbacks import JobCancelled, emit_progress, emit_segment, emit_status
-from ccgen.utils.download_progress import download_progress
+from ccgen.utils.download_progress import download_archive, download_progress
 
 _log = logging.getLogger(__name__)
 
@@ -76,11 +78,18 @@ def _install_package(
     progress_num_cb: Optional[Callable[[int, int], None]],
     progress_cb: Optional[Callable[[str], None]],
 ) -> None:
-    """Download one Argos package with byte progress, then install it."""
+    """Download one Argos package with byte progress, install it, and delete the archive.
+
+    Argos's own download keeps a file it only wrote in part and never fetches it again, and it
+    starts over after an interruption, so the app fetches the archive itself.
+    """
+    name = f"translate-{pkg.from_code}_{pkg.to_code}-{pkg.package_version}.argosmodel"
+    archive = os.path.join(argostranslate.settings.downloads_dir, name)
     with download_progress(progress_num_cb):
-        archive_path = pkg.download()
+        download_archive(pkg.links, archive)
     emit_status(progress_cb, "Installing...")
-    argostranslate.package.install_from_path(archive_path)
+    argostranslate.package.install_from_path(Path(archive))
+    os.remove(archive)
 
 
 class ArgosEngine(TranslationEngine):

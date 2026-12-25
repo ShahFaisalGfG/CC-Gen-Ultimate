@@ -41,11 +41,7 @@ class KokoroEngine(SpeechEngine):
 
     def synthesize(self, text: str, speed: float = 1.0, speaker: int = 0) -> tuple[np.ndarray, int]:
         """Speak `text` in the configured voice and accent."""
-        try:
-            return self._speak(text, speed)
-        except Exception as e:
-            self._fall_back_to_cpu(e)
-            return self._speak(text, speed)
+        return self._on_working_device(lambda: self._speak(text, speed))
 
     def _speak(self, text: str, speed: float) -> tuple[np.ndarray, int]:
         """One synthesis on the current session."""

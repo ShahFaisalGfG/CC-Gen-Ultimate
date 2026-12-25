@@ -317,7 +317,7 @@ var
   UserDataMoved: Boolean;
 
 // This user's data folders, which the copy installed for all users reads too: Roaming holds the
-// settings, workflows, and logs, Local the translation models and voices.
+// settings, workflows, and logs, Local the projects, voices, and translation models.
 function RoamingDir(): String;
 begin
   Result := ExpandConstant('{userappdata}\{#MyAppName}');
@@ -334,12 +334,11 @@ begin
   Result := Dir + ' (kept by Setup)';
 end;
 
-// Moves the file or folder Name from FromDir to ToDir; True when it moved.
-function MoveDataItem(const Name, FromDir, ToDir: String): Boolean;
+// Moves the file or folder Name, if it is there, from FromDir to ToDir.
+procedure MoveDataItem(const Name, FromDir, ToDir: String);
 var
   Source, Target: String;
 begin
-  Result := False;
   Source := AddBackslash(FromDir) + Name;
   Target := AddBackslash(ToDir) + Name;
   if not FileExists(Source) and not DirExists(Source) then
@@ -348,29 +347,30 @@ begin
     Log('Left ' + Source + ' where it is: ' + Target + ' already exists')
   else if not ForceDirectories(ToDir) then
     Log('Could not create ' + ToDir)
-  else
-  begin
-    Result := RenameFile(Source, Target);
-    if not Result then
-      Log('Could not move ' + Source + ' to ' + Target);
-  end;
+  else if not RenameFile(Source, Target) then
+    Log('Could not move ' + Source + ' to ' + Target);
+end;
+
+// Everything of this user's that a copy installed for all users goes on using. A per-user copy's
+// update state (updates.json), downloaded updates, and notes about running work go with that copy.
+procedure MoveUserData(const RoamingFrom, RoamingTo, LocalFrom, LocalTo: String);
+begin
+  MoveDataItem('settings.json', RoamingFrom, RoamingTo);
+  MoveDataItem('workflows.json', RoamingFrom, RoamingTo);
+  MoveDataItem('logs', RoamingFrom, RoamingTo);
+  MoveDataItem('projects', LocalFrom, LocalTo);
+  MoveDataItem('my-voices', LocalFrom, LocalTo);
+  MoveDataItem('voices', LocalFrom, LocalTo);
+  MoveDataItem('voice-samples', LocalFrom, LocalTo);
+  MoveDataItem('translation', LocalFrom, LocalTo);
 end;
 
 // The per-user uninstaller deletes this user's data, so it moves aside until that copy is gone.
-// That copy's update state (updates.json) and downloaded updates go with it. Keep in step with
-// the user installer's [UninstallDelete].
+// Keep the list in step with the user installer's [UninstallDelete].
 procedure KeepUserData();
 begin
-  if MoveDataItem('settings.json', RoamingDir(), KeptDir(RoamingDir())) then
-    UserDataMoved := True;
-  if MoveDataItem('workflows.json', RoamingDir(), KeptDir(RoamingDir())) then
-    UserDataMoved := True;
-  if MoveDataItem('logs', RoamingDir(), KeptDir(RoamingDir())) then
-    UserDataMoved := True;
-  if MoveDataItem('translation', LocalDir(), KeptDir(LocalDir())) then
-    UserDataMoved := True;
-  if MoveDataItem('voices', LocalDir(), KeptDir(LocalDir())) then
-    UserDataMoved := True;
+  MoveUserData(RoamingDir(), KeptDir(RoamingDir()), LocalDir(), KeptDir(LocalDir()));
+  UserDataMoved := True;
 end;
 
 // Puts back what KeepUserData moved; a later call does nothing.
@@ -378,12 +378,8 @@ procedure RestoreUserData();
 begin
   if not UserDataMoved then
     Exit;
-  MoveDataItem('settings.json', KeptDir(RoamingDir()), RoamingDir());
-  MoveDataItem('workflows.json', KeptDir(RoamingDir()), RoamingDir());
-  MoveDataItem('logs', KeptDir(RoamingDir()), RoamingDir());
+  MoveUserData(KeptDir(RoamingDir()), RoamingDir(), KeptDir(LocalDir()), LocalDir());
   RemoveDir(KeptDir(RoamingDir()));
-  MoveDataItem('translation', KeptDir(LocalDir()), LocalDir());
-  MoveDataItem('voices', KeptDir(LocalDir()), LocalDir());
   RemoveDir(KeptDir(LocalDir()));
   UserDataMoved := False;
 end;
@@ -398,7 +394,7 @@ begin
   begin
     if SuppressibleMsgBox(
       'A per-user installation of CC-Gen-Ultimate was found.' + #13#10#13#10 +
-      'Click Yes to remove it and continue with the system-wide installation. Your settings, workflows, logs, and downloaded models are kept.' + #13#10 +
+      'Click Yes to remove it and continue with the system-wide installation. Your settings, projects, voices, workflows, logs, and downloaded models are kept.' + #13#10 +
       'Click No to cancel - then use the per-user installer to update instead.',
       mbConfirmation, MB_YESNO, IDNO) = IDNO then
     begin
@@ -423,7 +419,7 @@ procedure InitializeWizard();
 begin
   WizardForm.WelcomeLabel2.Caption :=
     'This wizard will guide you through the installation of {#MyAppName}.'#13#13 +
-    'CC-Gen-Ultimate transcribes, translates, and transliterates video and audio files into subtitles on this PC; your media never leaves it.'#13#13 +
+    'CC-Gen-Ultimate captions, translates, transliterates, and dubs your videos and audio on this PC; your media never leaves it.'#13#13 +
     'It is recommended that you close all other applications before continuing.';
 end;
 

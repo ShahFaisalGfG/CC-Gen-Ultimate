@@ -3,8 +3,8 @@
 # OmniVoice (k2-fsa) reads 600+ languages, Urdu among them, and imitates a speaker from a few
 # seconds of their voice plus the transcript of those seconds. Its inference code is vendored in
 # ./omnivoice (that package lists the changes made to run on the app's transformers). Reference
-# clips arrive as arrays cut from the source media; their transcripts come from the app's own
-# Whisper, because the dub's cues hold the translated text, not what the speaker said. OmniVoice
+# clips are cut from the source media and carry the words of its transcript when it was made in
+# the same run; otherwise the app's own Whisper listens to them. OmniVoice
 # has no speaker encoder, so speakers are told apart with WavLM speaker vectors instead.
 
 import logging
@@ -23,16 +23,23 @@ from ccgen.engines.devices import (
     torch_accelerators,
 )
 from ccgen.engines.model_cache import ModelCache
-from ccgen.engines.speech.base import REFERENCE_RATE, CloningEngine, ProgressCb, StatusCb, finish_sentence
+from ccgen.engines.speech.base import (
+    REFERENCE_RATE,
+    CloningEngine,
+    ProgressCb,
+    ReferenceClip,
+    StatusCb,
+    finish_sentence,
+)
 from ccgen.engines.speech.line_check import load_transcriber
 from ccgen.engines.speech.numbers import spell_numbers, spells_numbers
-from ccgen.engines.speech.voice_files import ensure_omnivoice, ensure_speaker_vectors
+from ccgen.engines.speech.speaker_vectors import resample, speaker_vector
+from ccgen.engines.speech.voice_files import ensure_omnivoice
 from ccgen.utils.callbacks import emit_status
 
 _log = logging.getLogger(__name__)
 
 _models: ModelCache[tuple[Any, str]] = ModelCache("OmniVoice")
-_vectors: ModelCache[tuple[Any, Any]] = ModelCache("Speaker vectors")
 
 # Denoising steps per line. 32 is the model's own setting; 8 measured the same intelligibility
 # and speaker similarity on Urdu (CER 0.03, similarity 0.98) at a quarter of the time.
@@ -89,18 +96,13 @@ class OmniVoiceEngine(CloningEngine):
 
     def embed(self, audio: np.ndarray) -> np.ndarray:
         """WavLM speaker vector of one clip, used to tell speakers apart."""
-        extractor, model = _vectors.get_or_load("wavlm", _load_vectors)
-        inputs = extractor(_resample(audio, REFERENCE_RATE, _WHISPER_RATE), sampling_rate=_WHISPER_RATE,
-                           return_tensors="pt")
-        with torch.inference_mode():
-            return model(**inputs).embeddings[0].numpy()
+        return speaker_vector(audio, REFERENCE_RATE)
 
-    def set_speakers(self, references: dict[int, list[np.ndarray]]) -> None:
+    def _register(self, references: dict[int, list[ReferenceClip]]) -> None:
         """Build each speaker's voice prompt from their clips and what they say in them."""
-        transcriber = load_transcriber()
         self._prompts = {}
         for speaker, clips in references.items():
-            joined, text = _reference(transcriber, clips)
+            joined, text = _reference(clips)
             if not text:
                 # Music or noise: without a transcript the prompt would mislead the model, so
                 # this speaker gets OmniVoice's own neutral voice instead.
@@ -118,11 +120,15 @@ class OmniVoiceEngine(CloningEngine):
         tokens = self._model._estimate_target_tokens(self._spoken(text), ref_text, ref_tokens)
         return tokens / self._model.audio_tokenizer.config.frame_rate
 
-    @torch.inference_mode()
     def synthesize(self, text: str, speed: float = 1.0, speaker: int = 0) -> tuple[np.ndarray, int]:
         """Speak `text` in the registered speaker's cloned voice, `speed` times faster than normal."""
         if speaker not in self._prompts:
             raise RuntimeError(f"No reference voice was registered for speaker {speaker}.")
+        return self._on_working_device(lambda: self._speak(text, speed, speaker))
+
+    @torch.inference_mode()
+    def _speak(self, text: str, speed: float, speaker: int) -> tuple[np.ndarray, int]:
+        """One line on the current device."""
         audio = self._model.generate(
             text=self._spoken(text), language=self.voice.model_path, voice_clone_prompt=self._prompts[speaker],
             speed=speed if speed != 1.0 else None, generation_config=self._config,
@@ -142,8 +148,7 @@ def _settle(model: Any, accelerators: list[Accelerator]) -> Accelerator:
     Intel, Apple, DirectML) is timed against the CPU on a short line and used only when faster.
     """
     gpus = [a for a in accelerators if a.is_gpu]
-    gpu = cuda_gpu() if gpus and gpus[0].label.startswith(("NVIDIA", "AMD")) else None
-    if not gpus or (gpu is not None and gpu.strong):
+    if not gpus or _is_strong(gpus[0]):
         return first_working(accelerators, lambda a: _place(model, a))[1]
     # The CPU goes first, so a winning GPU (tried last) keeps the model without a second move.
     order = accelerators[-1:] + gpus
@@ -160,6 +165,12 @@ def _settle(model: Any, accelerators: list[Accelerator]) -> Accelerator:
     return best
 
 
+def _is_strong(accelerator: Accelerator) -> bool:
+    """True for an NVIDIA or AMD GPU that outruns any processor."""
+    gpu = cuda_gpu() if accelerator.label.startswith(("NVIDIA", "AMD")) else None
+    return gpu is not None and gpu.strong
+
+
 def _place(model: Any, accelerator: Accelerator) -> Any:
     """Move the model to a device and prove it can speak there.
 
@@ -169,6 +180,8 @@ def _place(model: Any, accelerator: Accelerator) -> Any:
     the model back to the CPU in full precision and releases the GPU's memory.
     """
     codec = model.audio_tokenizer
+    # Measured on a GeForce 940MX: four lines in 57 s with the rows apart, 83 s as a padded batch.
+    model.rows_apart = not _is_strong(accelerator)
     if not accelerator.is_gpu:
         limit_torch_threads()
         model.to("cpu")
@@ -211,16 +224,7 @@ def _warm_up(model: Any) -> None:
         model.generate(text=_WARMUP_TEXT, language="en", num_step=2)
 
 
-def _load_vectors() -> tuple[Any, Any]:
-    """The WavLM speaker-verification model and its feature extractor, on the CPU."""
-    from transformers import AutoFeatureExtractor, WavLMForXVector
-
-    folder = ensure_speaker_vectors()
-    limit_torch_threads()
-    return AutoFeatureExtractor.from_pretrained(folder), WavLMForXVector.from_pretrained(folder).eval()
-
-
-def _reference(engine: Any, clips: list[np.ndarray]) -> tuple[np.ndarray, str]:
+def _reference(clips: list[ReferenceClip]) -> tuple[np.ndarray, str]:
     """A speaker's voice prompt and its transcript: the whole words of their clips, joined with
     short pauses up to the length OmniVoice clones best from, then a moment of silence."""
     gap = np.zeros(int(_CLIP_GAP_S * REFERENCE_RATE), dtype=np.float32)
@@ -229,7 +233,7 @@ def _reference(engine: Any, clips: list[np.ndarray]) -> tuple[np.ndarray, str]:
     texts: list[str] = []
     for clip in clips:
         used = sum(part.size for part in parts) + (gap.size if parts else 0)
-        audio, text = _whole_words(engine, clip, (room - used) / REFERENCE_RATE)
+        audio, text = _whole_words(clip, (room - used) / REFERENCE_RATE)
         if not text or (parts and audio.size < _MIN_PIECE_S * REFERENCE_RATE):
             continue
         if parts:
@@ -242,14 +246,20 @@ def _reference(engine: Any, clips: list[np.ndarray]) -> tuple[np.ndarray, str]:
     return np.concatenate(parts), " ".join(texts)
 
 
-def _whole_words(engine: Any, clip: np.ndarray, limit: float) -> tuple[np.ndarray, str]:
-    """The part of a clip holding the words Whisper heard whole in it, at most `limit` seconds
-    long, and those words ("" when none fit)."""
+def _whole_words(reference: ReferenceClip, limit: float) -> tuple[np.ndarray, str]:
+    """The part of a clip holding the words heard whole in it, at most `limit` seconds long, and
+    those words ("" when none fit). A clip without a transcript is transcribed first."""
     if limit <= 0:
         return np.zeros(0, dtype=np.float32), ""
-    segments = engine.transcribe(_resample(clip, REFERENCE_RATE, _WHISPER_RATE), language=None, vad_filter=False)
+    clip = reference.audio
+    heard = reference.words
+    if heard is None:
+        segments = load_transcriber().transcribe(
+            resample(clip, REFERENCE_RATE, _WHISPER_RATE), language=None, vad_filter=False,
+        )
+        heard = [w for s in segments for w in s.get("words", [])]
     length = clip.size / REFERENCE_RATE
-    words = [w for s in segments for w in s.get("words", []) if w["start"] > _EDGE_S and w["end"] < length - _EDGE_S]
+    words = [w for w in heard if w["start"] > _EDGE_S and w["end"] < length - _EDGE_S]
     start = max(0.0, words[0]["start"] - _WORD_ROOM_S[0]) if words else 0.0
     words = [w for w in words if w["end"] + _WORD_ROOM_S[1] - start <= limit]
     if not words:
@@ -263,11 +273,3 @@ def _whole_words(engine: Any, clip: np.ndarray, limit: float) -> tuple[np.ndarra
         audio[-fade:] *= ramp[::-1]
     # Whisper's words carry their own leading spaces (none in Chinese or Japanese).
     return audio, "".join(w["word"] for w in words).strip()
-
-
-def _resample(audio: np.ndarray, rate: int, target: int) -> np.ndarray:
-    """Band-limited resampling with torchaudio (already loaded with torch)."""
-    import torchaudio
-
-    tensor = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))
-    return torchaudio.functional.resample(tensor, rate, target).numpy()

@@ -23,11 +23,12 @@ from ccgen.core.tasks.configs import (
     step_input_index,
     validate_transliterate,
 )
-from ccgen.core.tasks.dub import DUB_STAGES, Dubber, dub_settings
+from ccgen.core.tasks.dub import dub_settings
+from ccgen.core.tasks.dubber import Dubber, Source, dub_stage_seconds, dub_stages
 from ccgen.core.tasks.generate import transcribe
-from ccgen.core.tasks.outputs import write_track
+from ccgen.core.tasks.outputs import kept_message, place, transliteration_suffix, write_track
 from ccgen.core.tasks.translate import create_translator, load_subtitle_track, translate_track
-from ccgen.core.tasks.transliterate import transliterate_track, transliteration_suffix
+from ccgen.core.tasks.transliterate import transliterate_track
 from ccgen.engines.captions import create_engine as create_caption_engine
 from ccgen.engines.captions.base import CaptionEngine
 from ccgen.engines.transliteration import create_engine as create_transliteration_engine
@@ -46,7 +47,6 @@ _STEP_STAGES = {
     "generate": ["transcribe"],
     "translate": ["translate"],
     "transliterate": ["transliterate"],
-    "dub": DUB_STAGES,
 }
 
 
@@ -68,7 +68,16 @@ class WorkflowTask(Task[WorkflowConfig]):
     def stages(self) -> list[str]:
         """Model loading for every generate step, then every stage of every step, in order."""
         loads = ["load"] * len(self._captioners)
-        return loads + [stage for step in self.config.steps for stage in _STEP_STAGES[step.kind]]
+        has_media = not is_subtitle(self.config.input_path)
+        return loads + [
+            stage for step in self.config.steps
+            for stage in (dub_stages(step.background, has_media) if isinstance(step, DubStep) else _STEP_STAGES[step.kind])
+        ]
+
+    def stage_seconds(self, stage: str) -> float:
+        dubs = [step for step in self.config.steps if isinstance(step, DubStep)]
+        return max((dub_stage_seconds(stage, [d.voice, *d.speaker_voices.values()], d.mode, self.config.profile) for d in dubs),
+                   default=super().stage_seconds(stage))
 
     def _prepare(self, ctx: RunContext) -> None:
         # Speech recognition models load up front; translation, transliteration, and voice
@@ -84,11 +93,13 @@ class WorkflowTask(Task[WorkflowConfig]):
         languages: dict[str, str] = {}
         source_track: Optional[Track] = None
         detected = ""
+        heard: Optional[Track] = None
         for index, step in enumerate(cfg.steps):
             ctx.status(f"Step {index + 1} of {len(cfg.steps)}: {STEP_LABELS[step.kind]}")
             if isinstance(step, GenerateStep):
                 track = self._generate(index, step, ctx)
                 detected = detected or track.language
+                heard = heard or track
                 if step.write_output:
                     files += self._write(track, "", languages, ctx)
                 tracks.append(track)
@@ -110,7 +121,7 @@ class WorkflowTask(Task[WorkflowConfig]):
                     suffix = transliteration_suffix(source_scheme, target_scheme)
                     files += self._write(track, suffix, languages, ctx)
             else:
-                path, language = self._dub(step, text, ctx)
+                path, language = self._dub(step, text, heard, ctx)
                 if path:
                     files.append(path)
                     languages[path] = language
@@ -124,7 +135,7 @@ class WorkflowTask(Task[WorkflowConfig]):
     def _generate(self, index: int, step: GenerateStep, ctx: RunContext) -> Track:
         """Transcribe the workflow's media file."""
         ctx.begin("transcribe", "Reading audio...")
-        audio = load_audio(self.config.input_path)
+        audio = load_audio(self.config.input_path, warn=ctx.warn)
         ctx.status("Transcribing...")
         track = transcribe(
             self._captioners[index], audio, step.language, step.beam_size, step.vad_filter, self._layout, ctx,
@@ -179,22 +190,26 @@ class WorkflowTask(Task[WorkflowConfig]):
         )
         return transliterate_track(text, engine, source, target, ctx), source, target
 
-    def _dub(self, step: DubStep, text: Track, ctx: RunContext) -> tuple[str, str]:
-        """Speak an earlier step's text and add it to the workflow's media; return (path, language).
+    def _dub(self, step: DubStep, text: Track, heard: Optional[Track], ctx: RunContext) -> tuple[str, str]:
+        """Speak an earlier step's text and put it into the workflow's media; return (path, language).
 
-        The path is "" when a dub already there was kept.
+        `heard` is the transcript made in this run, whose words tell a cloning engine what each
+        speaker says. The path is "" when a dub already there was kept.
         """
+        cfg = self.config
         language = text.language if step.language == DubbingDefaults.LANGUAGE_AUTO else step.language
         if not language:
             raise ValueError("The language of this step's input is unknown. Choose the speech language.")
-        media = None if is_subtitle(self.config.input_path) else self.config.input_path
-        dubber = Dubber(dub_settings(step, self.config.profile), language, media is not None, ctx)
+        media = None if is_subtitle(cfg.input_path) else cfg.input_path
+        source = Source(media, original=heard)
+        dubber = Dubber(dub_settings(step, cfg.profile), language, source, ctx)
+        planned = dubber.planned_path(media, cfg.input_path, cfg.output_dir)
+        final = place(planned, cfg.existing)
+        if final is None:
+            ctx.warn(kept_message(planned))
+            return "", language
         dubber.load(ctx)
-        path = dubber.dub(
-            Track(cues=text.cues, language=language), media, None, self.config.input_path, self.config.output_dir, ctx,
-            self.config.existing,
-        )
-        return path, language
+        return dubber.dub(Track(cues=text.cues, language=language), source, final, ctx, cfg.existing), language
 
     def _write(self, track: Track, suffix: str, languages: dict[str, str], ctx: RunContext) -> list[str]:
         """Write one step's subtitles in the workflow's formats, noting their language."""

@@ -1,7 +1,7 @@
 # server.py — standalone dev entry point for the FastAPI backend
 #
-# The packaged desktop app does not use this file; app.py boots the same FastAPI app
-# in-thread via ccgen.api.embedded. This is only for running/testing the API on its own,
+# The packaged desktop app does not use this file; app.py runs the same FastAPI app in a process of
+# its own via ccgen.api.engine_process. This is only for running/testing the API on its own,
 # e.g. `python server.py` then `curl http://127.0.0.1:8756/health`.
 
 import uvicorn

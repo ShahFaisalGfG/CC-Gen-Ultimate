@@ -96,7 +96,6 @@ class MediaFileModel(QAbstractListModel):
     FolderRole    = _UserRole + 10
     OutputsRole   = _UserRole + 11
     LanguageRole  = _UserRole + 12
-    CompanionRole = _UserRole + 13
     ChosenLanguageRole = _UserRole + 14
     # The original error text of a failed file (or its warnings), for "Copy details".
     DetailRole    = _UserRole + 15
@@ -140,7 +139,6 @@ class MediaFileModel(QAbstractListModel):
             case self.FolderRole:   return item["folder"]
             case self.OutputsRole:  return item["outputs"]
             case self.LanguageRole: return item["language"]
-            case self.CompanionRole: return item["companion"]
             case self.ChosenLanguageRole: return item["chosen_language"]
             case self.DetailRole: return item["detail"]
         if role == Qt.ItemDataRole.DisplayRole:
@@ -161,7 +159,6 @@ class MediaFileModel(QAbstractListModel):
             self.FolderRole:   b"folder",
             self.OutputsRole:  b"outputs",
             self.LanguageRole: b"language",
-            self.CompanionRole: b"companion",
             self.ChosenLanguageRole: b"chosenLanguage",
             self.DetailRole: b"detail",
         }
@@ -294,17 +291,6 @@ class MediaFileModel(QAbstractListModel):
         self._update(row, **fields)
 
     @Slot(int, str)
-    def setCompanion(self, row: int, path: str) -> None:
-        """Pair a media row with the subtitle file it speaks ("" clears the pairing)."""
-        if 0 <= row < len(self._files):
-            companion = os.path.normpath(path) if path else ""
-            # The row speaks the new subtitle, so its language comes from that file's name.
-            self._update(
-                row, companion=companion, language=language_from_filename(companion) if companion else "",
-                chosen_language="",
-            )
-
-    @Slot(int, str)
     def setChosenLanguage(self, row: int, language: str) -> None:
         """Set the language the user picked for a row's text ("" goes back to the known one).
 
@@ -322,20 +308,6 @@ class MediaFileModel(QAbstractListModel):
         if changed:
             self.dataChanged.emit(self.index(changed[0]), self.index(changed[-1]), [self.ChosenLanguageRole])
             self.inputsChanged.emit()
-
-    def set_companion(self, path: str, companion: str, language: str = "") -> None:
-        """Pair the row for `path` with a subtitle file, optionally recording its language."""
-        row = self._row_of(path)
-        if row >= 0:
-            self.setCompanion(row, companion)
-            if language:
-                self._update(row, language=language)
-
-    def set_language(self, path: str, language: str) -> None:
-        """Record the language of a file's text (detected, or known from where it came from)."""
-        row = self._row_of(path)
-        if row >= 0 and language:
-            self._update(row, language=language)
 
     def item(self, path: str) -> Optional[dict[str, Any]]:
         """A copy of the row for `path`, or None when it is no longer in the queue."""
@@ -392,11 +364,6 @@ class MediaFileModel(QAbstractListModel):
         unfinished = sum(1 for f in self._files if f["status"] != STATUS_DONE)
         return unfinished or len(self._files)
 
-    @Slot(result=list)
-    def getPaths(self) -> list:
-        """Return a list of all file paths in the model."""
-        return [f["path"] for f in self._files]
-
     @Slot(str, result=int)
     def rowOf(self, path: str) -> int:
         """The row of a file in the queue, or -1."""
@@ -404,13 +371,13 @@ class MediaFileModel(QAbstractListModel):
 
     @Slot(int, result="QVariantMap")
     def rowAt(self, row: int) -> dict:
-        """The row's path, kind, outputs, and companion, for menus acting on one file."""
+        """The row's path, kind, and outputs, for menus acting on one file."""
         if not 0 <= row < len(self._files):
             return {}
         item = self._files[row]
         return {
             key: item[key]
-            for key in ("path", "kind", "status", "outputs", "companion", "language", "chosen_language", "message",
+            for key in ("path", "kind", "status", "outputs", "language", "chosen_language", "message",
                         "detail")
         }
 
@@ -439,8 +406,6 @@ class MediaFileModel(QAbstractListModel):
             "language": language_from_filename(path) if kind == "subtitle" else "",
             # The language the user picked for the text, overriding "language" ("" for Auto).
             "chosen_language": "",
-            # For dubbing: the subtitle file a media row speaks.
-            "companion": "",
             "detail": "",
             # Its place in the order files were added (set when it joins the queue).
             "order": 0,
@@ -516,7 +481,7 @@ class MediaFileModel(QAbstractListModel):
         role_for = {
             "status": self.StatusRole, "progress": self.ProgressRole,
             "message": self.MessageRole, "outputs": self.OutputsRole,
-            "language": self.LanguageRole, "companion": self.CompanionRole,
+            "language": self.LanguageRole,
             "chosen_language": self.ChosenLanguageRole, "detail": self.DetailRole,
         }
         item = self._files[row]
@@ -531,7 +496,7 @@ class MediaFileModel(QAbstractListModel):
         self.dataChanged.emit(idx, idx, roles)
         if "status" in fields:
             self.statusCountsChanged.emit()
-        if {self.LanguageRole, self.CompanionRole, self.ChosenLanguageRole} & set(roles):
+        if {self.LanguageRole, self.ChosenLanguageRole} & set(roles):
             self.inputsChanged.emit()
 
     def _row_of(self, path: str) -> int:

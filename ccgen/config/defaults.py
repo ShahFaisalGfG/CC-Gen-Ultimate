@@ -46,7 +46,7 @@ class UpdateDefaults:
 # A model choice that the performance profile resolves (see ccgen/config/profiles.py).
 AUTO = "auto"
 # Version of the settings file layout; ccgen/utils/settings.py migrates older files.
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 
 
 class ProfileDefaults:
@@ -115,11 +115,24 @@ class ModelRepos:
         "audio_tokenizer/config.json", "audio_tokenizer/model.safetensors", "audio_tokenizer/preprocessor_config.json",
     )
     OMNIVOICE_SIZE_BYTES = 3_267_458_000
-    # Speaker vectors that tell voices apart for OmniVoice, which has no speaker encoder of its own.
+    # ZONOS3-Mini (Apache-2.0) and the llama.cpp build that runs it: (name, size, sha256).
+    ZONOS = "ggml-org/ZONOS3-Mini-GGUF"
+    ZONOS_REVISION = "932e429e3c75b5eda8325bf9c21f6c3d2b3059e2"
+    ZONOS_FILES = ("ZONOS3-Mini-Q8_0.gguf", "mmproj-ZONOS3-Mini-F32.gguf")
+    ZONOS_SIZE_BYTES = 1_997_229_088
+    LLAMA_RELEASE = "https://github.com/ggml-org/llama.cpp/releases/download/b13689"
+    LLAMA_FILE = ("llama-b13689-bin-win-cpu-x64.zip", 27_771_354,
+                  "31a6fbf02585597785f319d1b2a2a28e23af658fb9e9bd67637d7ce36463ed03")
+    # Speaker vectors that tell voices apart for the engines without a speaker encoder of their own.
     SPEAKER_VECTORS = "microsoft/wavlm-base-plus-sv"
     SPEAKER_VECTORS_REVISION = "feb593a6c23c1cc3d9510425c29b0a14d2b07b1e"
     SPEAKER_VECTORS_FILES = ("config.json", "preprocessor_config.json", "pytorch_model.bin")
     SPEAKER_VECTORS_SIZE_BYTES = 404_606_000
+    # Bandit v2's speech head, which finds the voices in a soundtrack so the rest can be kept.
+    SEPARATOR = "rostrumstudios/bandit-v2"
+    SEPARATOR_REVISION = "45ebc82c605dd67b730a357ff0917cf1add6e2a6"
+    SEPARATOR_FILES = ("bandit_v2_speech.onnx",)
+    SEPARATOR_SIZE_BYTES = 80_780_627
     # Kokoro's ONNX export is published as GitHub release assets: (name, size, sha256).
     KOKORO_RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1"
     KOKORO_FILES: tuple[tuple[str, int, str], ...] = (
@@ -298,6 +311,7 @@ class DubbingDefaults:
     """Speech synthesis defaults for dubbing."""
 
     MODE_OMNIVOICE = "omnivoice"
+    MODE_ZONOS = "zonos"
     MODE_XTTS = "xtts"
     MODE_KOKORO = "kokoro"
     MODE_PIPER = "piper"
@@ -309,6 +323,9 @@ class DubbingDefaults:
         ("Voice cloning (OmniVoice)", MODE_OMNIVOICE,
          "Clones each speaker in every language. Best with an NVIDIA GPU. 3.7 GB, for "
          "non-commercial use only."),
+        ("Voice cloning for any use (ZONOS3-Mini)", MODE_ZONOS,
+         "Clones each speaker, for commercial work too. Arabic, Hindi, Urdu, Chinese, Japanese, and Korean "
+         "need a voice recorded in that language. Light on the processor. 2 GB."),
         ("Voice cloning (XTTS-v2)", MODE_XTTS,
          "Clones each speaker, except in Urdu. Slow without a GPU. 1.9 GB, for non-commercial use "
          "only."),
@@ -319,6 +336,12 @@ class DubbingDefaults:
          "Small, fast voices that sound more synthetic. No Japanese or Chinese. About 60 MB each."),
     ]
     VOICE_AUTO = "auto"
+    # The best stock voice for the language, a different one for each speaker.
+    VOICE_STOCK = "stock"
+    # Clone each speaker of the original, whatever engine the other voices use.
+    VOICE_ORIGINAL = "original"
+    # A voice the user saved: "library:<id>" (see ccgen/core/voice_library.py).
+    VOICE_LIBRARY_PREFIX = "library:"
     LANGUAGE_AUTO = "auto"
     SPEAKERS_AUTO = "auto"
     SPEAKERS_SINGLE = "single"
@@ -331,12 +354,24 @@ class DubbingDefaults:
     # Speech may be sped up this much to fit a sentence's time before it runs over.
     MAX_SPEEDUP = 1.35
     MAX_SPEEDUP_RANGE = (1.0, 2.0)
+    OUTPUT_REPLACE = "replace"
     OUTPUT_TRACK = "track"
     OUTPUT_WAV = "wav"
-    DEFAULT_OUTPUT = OUTPUT_TRACK
+    DEFAULT_OUTPUT = OUTPUT_REPLACE
     OUTPUTS: list[tuple[str, str]] = [
-        ("Add as a new audio track", OUTPUT_TRACK),
-        ("Separate WAV file", OUTPUT_WAV),
+        ("Replace the original audio", OUTPUT_REPLACE),
+        ("Add as a second audio track", OUTPUT_TRACK),
+        ("Audio only (WAV)", OUTPUT_WAV),
+    ]
+    # What happens to the music and effects behind the original voices.
+    BACKGROUND_KEEP = "keep"
+    BACKGROUND_QUIETER = "quieter"
+    BACKGROUND_REMOVE = "remove"
+    DEFAULT_BACKGROUND = BACKGROUND_KEEP
+    BACKGROUNDS: list[tuple[str, str]] = [
+        ("Keep", BACKGROUND_KEEP),
+        ("Quieter", BACKGROUND_QUIETER),
+        ("Remove", BACKGROUND_REMOVE),
     ]
     DEFAULT_TRACK = False
     DEVICE_AUTO = "auto"
@@ -407,6 +442,7 @@ def get_default_settings() -> dict[str, Any]:
             "speakers": DubbingDefaults.DEFAULT_SPEAKERS,
             "max_speedup": DubbingDefaults.MAX_SPEEDUP,
             "output": DubbingDefaults.DEFAULT_OUTPUT,
+            "background": DubbingDefaults.DEFAULT_BACKGROUND,
             "default_track": DubbingDefaults.DEFAULT_TRACK,
             "device": DubbingDefaults.DEVICE_AUTO,
             "quality": DubbingDefaults.DEFAULT_QUALITY,

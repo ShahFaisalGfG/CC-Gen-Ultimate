@@ -1,5 +1,5 @@
-# assets_ctrl.py - Manage Models controller (HTTP/WebSocket client of the embedded API) and the
-# list models its window shows
+# assets_ctrl.py - Manage Models controller (HTTP/WebSocket client of the API) and the list models
+# its window shows
 #
 # Each category tab lists groups of models (AssetGroupModel), and each group lists its models
 # (AssetRowModel). A download's progress changes one row through dataChanged, never a reset, so
@@ -19,11 +19,10 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtWebSockets import QWebSocket
 
 from ccgen.config import profiles
 from ccgen.config.capabilities import neural_model_key, translation_asset_ids
-from ccgen.config.voices import ENGINE_KOKORO, ENGINE_OMNIVOICE, ENGINE_PIPER, ENGINE_XTTS
+from ccgen.config.voices import CLONING_ENGINES, ENGINE_KOKORO, ENGINE_PIPER
 from ccgen.controllers.api_client import ApiClient
 from ccgen.core.errors import format_size
 
@@ -37,6 +36,7 @@ STATE_FAILED = "failed"
 
 # The error the assets stream sends when Cancel stopped a download (asset_manager.CANCELLED).
 _CANCELLED = "Cancelled"
+_STOPPED = "The download stopped. Try again."
 # Download speed is measured over at least this many seconds, then smoothed.
 _SPEED_WINDOW_S = 1.0
 
@@ -253,7 +253,7 @@ class AssetGroupModel(QAbstractListModel):
 
 
 class AssetsController(QObject):
-    """Lists and manages downloadable models/engines/languages via the embedded API."""
+    """Lists and manages downloadable models/engines/languages via the API."""
 
     assetsChanged   = Signal()
     assetQueued     = Signal(str)
@@ -280,7 +280,7 @@ class AssetsController(QObject):
         self._groups: dict[str, AssetGroupModel] = {}
         self._busy = False
         self._busy_text = ""
-        self._socket: Optional[QWebSocket] = self._api.open_stream("/assets/stream", self._on_stream_event)
+        self._stream = self._api.follow_stream("/assets/stream", self._on_stream_event, self._on_stream_lost)
         self.refreshAssets()
 
     @Property("QVariantList", notify=assetsChanged)  # type: ignore[arg-type]
@@ -303,11 +303,6 @@ class AssetsController(QObject):
     def readiness(self) -> dict:
         """Map of asset id to whether it is downloaded, for ready/needs-download badges."""
         return self._readiness
-
-    @Property(float, notify=assetsChanged)  # type: ignore[arg-type]
-    def usedBytes(self) -> float:
-        """Disk space the downloaded models take, in bytes."""
-        return float(self._used_bytes())
 
     @Property(str, notify=assetsChanged)  # type: ignore[arg-type]
     def usedText(self) -> str:
@@ -348,7 +343,7 @@ class AssetsController(QObject):
         mode = profiles.dub_engine(mode, profile).mode
         if mode == ENGINE_PIPER:
             return f"voices:{voice_key}" if voice_key.startswith(f"{ENGINE_PIPER}:") else ""
-        return f"voices:{mode}" if mode in (ENGINE_OMNIVOICE, ENGINE_XTTS, ENGINE_KOKORO) else ""
+        return f"voices:{mode}" if mode in (*CLONING_ENGINES, ENGINE_KOKORO) else ""
 
     @Slot(str, str, result=str)
     def neuralAssetId(self, source: str, target: str) -> str:
@@ -358,7 +353,7 @@ class AssetsController(QObject):
 
     @Slot()
     def refreshAssets(self) -> None:
-        """Re-fetch the asset catalog from the embedded API."""
+        """Re-fetch the asset catalog from the API."""
         self._api.get("/assets", self._on_assets)
 
     @Slot(str)
@@ -384,9 +379,7 @@ class AssetsController(QObject):
 
     def close(self) -> None:
         """Close the event stream (used on shutdown)."""
-        socket, self._socket = self._socket, None
-        if socket is not None:
-            socket.close()
+        self._stream.close()
 
     # ── Catalog ──────────────────────────────────────────────────────────────
 
@@ -461,10 +454,19 @@ class AssetsController(QObject):
                 # Shown as downloaded at once; the refresh below brings its size on disk.
                 self._by_id[asset_id]["downloaded"] = True
             elif not success and error != _CANCELLED:
-                self._live[asset_id] = _Live(STATE_FAILED, error=error or "The download stopped. Try again.")
+                self._live[asset_id] = _Live(STATE_FAILED, error=error or _STOPPED)
             self._changed(asset_id)
             self.assetFinished.emit(asset_id, success, error)
             self.refreshAssets()
+
+    def _on_stream_lost(self) -> None:
+        """The engine process ended, and with it every download; each row offers to try again."""
+        stopped = [i for i, live in self._live.items() if live.state != STATE_FAILED]
+        for asset_id in stopped:
+            self._live[asset_id] = _Live(STATE_FAILED, error=_STOPPED)
+            self._changed(asset_id)
+            self.assetFinished.emit(asset_id, False, _STOPPED)
+        self.refreshAssets()
 
     def _start(self, asset_id: str) -> _Live:
         """The download's live state, marked as running (the worker has reached it)."""

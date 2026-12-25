@@ -8,7 +8,7 @@ from ccgen.core import Segment
 from ccgen.core.cues import CueLayout
 from ccgen.core.tasks.base import RunContext, Task, TaskResult, Track
 from ccgen.core.tasks.configs import TransliterateConfig
-from ccgen.core.tasks.outputs import write_track
+from ccgen.core.tasks.outputs import transliteration_suffix, write_track
 from ccgen.core.tasks.translate import load_subtitle_track
 from ccgen.engines.transliteration import create_engine as create_transliteration_engine
 from ccgen.engines.transliteration.base import TransliterationEngine
@@ -56,11 +56,6 @@ def transliterate_track(
 def _letters(text: str) -> str:
     """Just the letters of `text`; engines also convert punctuation (". " to "۔ " for Urdu)."""
     return "".join(ch for ch in text if ch.isalpha())
-
-
-def transliteration_suffix(source_scheme: str, target_scheme: str) -> str:
-    """Output file suffix for a transliteration, e.g. `_tr_ur_roman`."""
-    return f"_tr_{source_scheme}_{target_scheme}"
 
 
 class TransliterateTask(Task[TransliterateConfig]):

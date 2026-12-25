@@ -1,9 +1,10 @@
 """ccgen - make, translate, transliterate, and dub subtitles offline from the command line.
 
-The commands do what the app's tabs do, from the same saved preferences: `generate`, `translate`,
-`transliterate`, `dub`, and `workflow` take files and folders; `models`, `options`, `hardware`, and
-`settings` cover Manage Models and Preferences; `skill` installs the Agent Skill that teaches AI
-coding agents to use ccgen.
+The commands do what the app does, from the same saved preferences: `generate`, `translate`,
+`transliterate`, `dub`, and `workflow` take files and folders; `projects` works on the app's projects,
+which can be corrected line by line and continued after a stop; `voices` covers the saved and the
+stock voices; `models`, `options`, `hardware`, and `settings` cover Manage Models and Preferences;
+`skill` installs the Agent Skill that teaches AI coding agents to use ccgen.
 
 With --json, stdout carries only JSON: one object for a short command, or one event per line for a
 task (start, item, status, progress, segment, file, warning, skipped, error, and a closing done with
@@ -40,6 +41,7 @@ from ccgen.config.defaults import (
 from ccgen.config.options import option_lists
 from ccgen.config.profiles import PROFILE_KEYS
 from ccgen.config.translation_models import ENGINE_KEYS as TRANSLATION_ENGINES
+from ccgen.core.projects import GOALS
 from ccgen.utils import agent_skills
 from ccgen.utils.logging import configure_from_settings
 from ccgen.utils.settings import load_settings
@@ -49,6 +51,10 @@ EXIT_OK, EXIT_FAILED, EXIT_INVALID, EXIT_UNAVAILABLE, EXIT_STOPPED = 0, 1, 2, 3,
 TASKS = ("generate", "translate", "transliterate", "dub", "workflow")
 # What --existing takes, and the value the task configs use for it.
 EXISTING = {"skip": "skip", "replace": "replace", "keep-both": "keep_both"}
+# What --audio takes, and the value the task configs use for it.
+AUDIO = {
+    "replace": DubbingDefaults.OUTPUT_REPLACE, "add": DubbingDefaults.OUTPUT_TRACK, "only": DubbingDefaults.OUTPUT_WAV,
+}
 _SPOKEN = [code for _, code in LanguageOptions.TRANSCRIPTION if code]
 _TARGETS = [code for _, code in LanguageOptions.TRANSLATION_TARGETS]
 _SCHEMES = [code for _, code in TransliterationDefaults.SCHEMES]
@@ -59,7 +65,9 @@ _EXAMPLES = """examples:
   ccgen translate "D:\\Videos\\talk.mp4" --to ur --json
   ccgen translate "D:\\Subs\\talk.srt" --subtitle-language en --to es --json
   ccgen transliterate "D:\\Subs\\talk_ur.srt" --to roman --json
-  ccgen dub "D:\\Videos\\talk.mp4" --to es --voices kokoro --json
+  ccgen dub "D:\\Videos\\talk.mp4" --to es --voice stock --background keep --json
+  ccgen projects new "D:\\Videos\\talk.mp4" --goal dub --to es --review --json
+  ccgen voices list --language es --json
   ccgen workflow "D:\\Videos" --preset "Urdu subtitles" --json
   ccgen models list --json
   ccgen settings set translation.target_lang ur
@@ -99,6 +107,13 @@ class Console:
     def say(self, text: str) -> None:
         """A line for people (stderr), whatever the mode."""
         print(text, file=self.err, flush=True)
+
+    def note(self, event: str, text: str, **fields: Any) -> None:
+        """An event line with --json, else its text for people."""
+        if self.json:
+            self.emit(event, **fields)
+        else:
+            self.say(text)
 
     def result(self, data: Any, text: str) -> None:
         """A short command's answer: `data` as one JSON object, or `text` on stdout for people."""
@@ -161,28 +176,16 @@ def build_parser() -> argparse.ArgumentParser:
     _subtitle_options(transliterate)
 
     dub = _task_parser(
-        commands, "dub", "Speak videos, audio, or subtitles in another language, as a new audio track.",
+        commands, "dub", "Speak videos, audio, or subtitles in another language.",
         "A video or audio file is transcribed, translated, and spoken; a subtitle beside its video (movie.mp4 and "
         "movie_es.srt) is spoken instead, and a subtitle on its own becomes a WAV file.")
     dub.add_argument("--to", dest="dub_language", metavar="LANG",
                      choices=[DubbingDefaults.LANGUAGE_AUTO, *_SPOKEN],
                      help="language to speak; auto keeps the spoken one (default: the saved translation language)")
-    dub.add_argument("--voices", "--mode", dest="mode", choices=[code for _, code, _ in DubbingDefaults.MODES],
-                     help="omnivoice or xtts clone the original voices; kokoro or piper use stock voices; auto "
-                          "clones with OmniVoice, in its fast mode except on the Maximum quality profile "
-                          "(default: the saved one)")
-    dub.add_argument("--voice", help="a Kokoro or Piper voice, such as piper:ur_PK-fasih-medium (`ccgen options`)")
-    dub.add_argument("--speakers", choices=[code for _, code in DubbingDefaults.SPEAKERS],
-                     help="clone each speaker (auto) or one voice for everyone (single)")
-    dub.add_argument("--max-speakers", type=int, metavar="N", help=f"most speakers to tell apart, 1 to "
-                     f"{DubbingDefaults.MAX_SPEAKERS} (default: {DubbingDefaults.MAX_SPEAKERS})")
-    dub.add_argument("--max-speedup", type=float, metavar="X",
-                     help="fastest speech allowed to fit a line's time, 1.0 to 2.0 (default: the saved one)")
-    dub.add_argument("--quality", choices=[code for _, code, _ in DubbingDefaults.QUALITIES],
-                     help="OmniVoice's care per line: full, fast, or auto from the profile")
-    dub.add_argument("--wav", action="store_true", help="write a separate WAV file instead of adding a track")
-    dub.add_argument("--default-track", action="store_true", help="make the dub the video's default audio track")
-    dub.add_argument("--cpu", action="store_true", help="never use the GPU for the voices")
+    _voice_options(dub)
+    dub.add_argument("--wav", action="store_true", help="the same as --audio only")
+    dub.add_argument("--default-track", action="store_true",
+                     help="with --audio add: make the dub the video's default audio track")
     dub.add_argument("--subtitle", metavar="FILE", help="the subtitle file to speak (with one video or audio file)")
     dub.add_argument("--reference", metavar="FILE",
                      help="a recording of the voice to clone, for a subtitle file on its own")
@@ -200,15 +203,17 @@ def build_parser() -> argparse.ArgumentParser:
     _text_language_option(workflow)
     _subtitle_options(workflow)
 
+    _projects_parser(commands)
+    _voices_parser(commands)
     _models_parser(commands)
     options = commands.add_parser("options", help="list every choice the task options take",
                                   description="List every choice the task options take: languages, models, "
                                               "scripts, voices, formats, profiles, and licences.")
-    options.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(options)
     hardware = commands.add_parser("hardware", help="show this PC's GPU, memory, and recommended profile",
                                    description="Show this PC's GPU, memory, and CPU cores, and the performance "
                                                "profile recommended for them.")
-    hardware.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(hardware)
     _settings_parser(commands)
     skill = commands.add_parser("skill", help="install the Agent Skill that teaches AI coding agents to use ccgen",
                                 description="The Agent Skill that teaches AI coding agents to use ccgen.")
@@ -229,15 +234,22 @@ def _task_parser(commands: Any, name: str, text: str, detail: str) -> argparse.A
     parser.add_argument("--existing", choices=sorted(EXISTING), default="skip",
                         help="results already there: skip the file (default), replace them, or keep-both "
                              "(the new file gets \" (2)\")")
+    _run_options(parser)
+    parser.set_defaults(task=name)
+    return parser
+
+
+def _run_options(parser: argparse.ArgumentParser, lines: bool = True) -> None:
+    """What every command that runs the engines takes; `lines` when it makes subtitle lines."""
     parser.add_argument("--accept-terms", action="append", default=[], choices=sorted(licences.TERMS),
                         metavar="MODEL", help="accept a model's licence for this PC (ask the user first): "
                                               f"{', '.join(sorted(licences.TERMS))}")
-    parser.add_argument("--segments", action="store_true", help="with --json, also report each subtitle line")
+    if lines:
+        parser.add_argument("--segments", action="store_true", help="with --json, also report each subtitle line")
     parser.add_argument("--json", action="store_true",
                         help="print one JSON event per line on stdout, for scripts and AI agents; the last is "
                              "a done event with ok and exit_code")
-    parser.set_defaults(task=name)
-    return parser
+    parser.set_defaults(events=True, segments=False)
 
 
 def _transcription_options(parser: argparse.ArgumentParser, primary: bool = False) -> None:
@@ -267,10 +279,139 @@ def _subtitle_options(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--max-lines", type=int, metavar="N", help="lines per subtitle, 1 to 3 (default: the saved one)")
 
 
+def _voice_options(parser: argparse.ArgumentParser, left_out: str = "the saved one") -> None:
+    """Who speaks, and what the finished file sounds like; `left_out` says what an option not given means."""
+    group = parser.add_argument_group("voices and sound")
+    group.add_argument("--voice", help="original (clone each speaker), stock (the best ready-made voice for the "
+                                       "language), a saved voice's name, or a voice's key (`ccgen voices list`)")
+    group.add_argument("--voices", "--mode", dest="mode", choices=[code for _, code, _ in DubbingDefaults.MODES],
+                       help="omnivoice, zonos, or xtts clone the original voices (zonos for any use, the others for "
+                            "non-commercial use); kokoro or piper use stock voices; auto "
+                            "clones with OmniVoice, in its fast mode except on the Maximum quality profile "
+                            f"(default: {left_out})")
+    group.add_argument("--background", choices=[code for _, code in DubbingDefaults.BACKGROUNDS],
+                       help=f"the music and effects behind the original voices (default: {left_out})")
+    group.add_argument("--audio", choices=list(AUDIO),
+                       help="replace the original audio, add the new one as a second track, or write only a WAV file "
+                            f"(default: {left_out})")
+    group.add_argument("--speakers", choices=[code for _, code in DubbingDefaults.SPEAKERS],
+                       help="tell the speakers apart (auto) or use one voice for everyone (single)")
+    group.add_argument("--max-speakers", type=int, metavar="N", help=f"most speakers to tell apart, 1 to "
+                       f"{DubbingDefaults.MAX_SPEAKERS} (default: {DubbingDefaults.MAX_SPEAKERS})")
+    group.add_argument("--max-speedup", type=float, metavar="X",
+                       help=f"fastest speech allowed to fit a line's time, 1.0 to 2.0 (default: {left_out})")
+    group.add_argument("--quality", choices=[code for _, code, _ in DubbingDefaults.QUALITIES],
+                       help="OmniVoice's care per line: full, fast, or auto from the profile")
+    group.add_argument("--cpu", action="store_true", help="never use the GPU for the voices")
+
+
 def _text_language_option(parser: argparse.ArgumentParser) -> None:
     """The language of subtitle files whose names don't carry one (movie_en.srt does)."""
     parser.add_argument("--subtitle-language", "--source-lang", dest="subtitle_language", metavar="LANG",
                         choices=_TARGETS, help="language of subtitle files whose names don't say it")
+
+
+def _projects_parser(commands: Any) -> None:
+    projects = commands.add_parser(
+        "projects", help="make, correct, continue, and export the app's projects",
+        description="Work on the projects the app shows on its Home page. A project keeps its text, its speakers, and "
+                    "every spoken line, so running it again continues a stopped run or redoes only what was changed.")
+    actions = projects.add_subparsers(dest="projects_action", required=True, metavar="ACTION")
+    _json_option(actions.add_parser("list", help="list the projects, the one changed last first"))
+    show = actions.add_parser("show", help="show a project's options, speakers, and lines")
+    show.add_argument("id", metavar="ID")
+    _json_option(show)
+
+    new = actions.add_parser("new", help="make a project of each file and run it")
+    new.add_argument("inputs", nargs="+", metavar="INPUT", help="files or folders")
+    new.add_argument("--goal", required=True, choices=GOALS,
+                     help="captions, translate (subtitles), dub, voice (the same words in another voice), or "
+                          "transliterate")
+    new.add_argument("--name", help="what to call the project (default: the file's name)")
+    new.add_argument("--no-run", action="store_true", help="only make it; `ccgen projects run ID` runs it")
+    new.add_argument("--subtitle", metavar="FILE", help="use this subtitle's text (with one video or audio file)")
+    new.add_argument("--output-dir", metavar="FOLDER", help="where to write (default: beside each file)")
+    new.add_argument("--profile", choices=PROFILE_KEYS, help="performance profile (default: the saved one)")
+    _project_options(new)
+    _text_language_option(new)
+    _transcription_options(new)
+    _subtitle_options(new)
+    _run_options(new)
+
+    run = actions.add_parser("run", help="start, continue, or apply the edits of projects")
+    run.add_argument("ids", nargs="+", metavar="ID")
+    _run_options(run)
+
+    edit = actions.add_parser("edit", help="change a line, a speaker, or the options of a project")
+    edit.add_argument("id", metavar="ID")
+    edit.add_argument("--line", type=int, metavar="N", help="the line to change, from 1")
+    edit.add_argument("--text", help="with --line: what the line says in the result")
+    edit.add_argument("--heard", metavar="TEXT", help="with --line: correct the original words; the line is "
+                                                      "translated again")
+    edit.add_argument("--again", action="store_true", help="with --line: speak the line anew")
+    edit.add_argument("--speaker", type=int, metavar="N",
+                      help="the speaker to change with --name or --voice; with --line, who says the line")
+    edit.add_argument("--name", help="a new name for the project, or for the speaker")
+    edit.add_argument("--current-settings", action="store_true",
+                      help="take the models, quality, devices, and speed the settings have now; finished text stays")
+    _project_options(edit, "the project's own")
+    _json_option(edit)
+
+    export = actions.add_parser("export", help="write a project's lines as subtitle files")
+    export.add_argument("id", metavar="ID")
+    export.add_argument("--formats", metavar="LIST", help=f"comma-separated: {', '.join(OutputDefaults.FORMATS)}")
+    export.add_argument("--original", action="store_true", help="write the original words, not the translated ones")
+    _json_option(export)
+    delete = actions.add_parser("delete", help="delete projects; their videos and finished files stay")
+    delete.add_argument("ids", nargs="+", metavar="ID")
+    _json_option(delete)
+
+
+def _project_options(parser: argparse.ArgumentParser, left_out: str = "the saved one") -> None:
+    """The options a project has and a plain task doesn't, with the voices'."""
+    parser.add_argument("--to", metavar="CODE", help="the language to translate or dub into, or the script to "
+                                                     f"transliterate into (default: {left_out})")
+    parser.add_argument("--from", dest="source_script", metavar="SCRIPT",
+                        choices=[TransliterationDefaults.SOURCE_AUTO, *_SCHEMES],
+                        help="with the goal transliterate: the script the text is in now (default: auto, which "
+                             "looks at the text)")
+    parser.add_argument("--review", action=argparse.BooleanOptionalAction, default=None,
+                        help="stop before speaking, so the text can be checked first")
+    _voice_options(parser, left_out)
+
+
+def _voices_parser(commands: Any) -> None:
+    voices = commands.add_parser("voices", help="list, hear, save, rename, or delete voices",
+                                 description="The voices the user saved, and the stock voices, as on the app's Voices "
+                                             "page.")
+    actions = voices.add_subparsers(dest="voices_action", required=True, metavar="ACTION")
+    listing = actions.add_parser("list", help="list the saved voices and the stock voices")
+    listing.add_argument("--language", choices=_SPOKEN, metavar="LANG", help="only stock voices that speak it")
+    listing.add_argument("--saved", action="store_true", help="only the saved ones")
+    _json_option(listing)
+    sample = actions.add_parser("sample", help="write a stock voice's sample, or name a saved voice's recording")
+    sample.add_argument("voice", metavar="VOICE")
+    _run_options(sample, lines=False)
+    save = actions.add_parser("save", help="save a voice from a recording or from a speaker of a project")
+    save.add_argument("recording", nargs="?", metavar="RECORDING", help="audio or video where one person speaks")
+    save.add_argument("--project", metavar="ID", help="take the voice from this project instead")
+    save.add_argument("--speaker", type=int, default=1, metavar="N", help="with --project: which speaker, from 1")
+    save.add_argument("--name", required=True, help="what to call the voice")
+    save.add_argument("--permission", action="store_true",
+                      help="the person agreed to their voice being used (ask the user first)")
+    _run_options(save, lines=False)
+    rename = actions.add_parser("rename", help="give a saved voice another name")
+    rename.add_argument("voice", metavar="VOICE")
+    rename.add_argument("name", metavar="NAME")
+    _json_option(rename)
+    delete = actions.add_parser("delete", help="delete saved voices and their recordings")
+    delete.add_argument("voices", nargs="+", metavar="VOICE")
+    _json_option(delete)
+
+
+def _json_option(parser: argparse.ArgumentParser) -> None:
+    """--json for a command that answers with one object."""
+    parser.add_argument("--json", action="store_true", help="print one JSON object")
 
 
 def _models_parser(commands: Any) -> None:
@@ -280,13 +421,13 @@ def _models_parser(commands: Any) -> None:
     listing = actions.add_parser("list", help="list every model with its size and whether it is downloaded")
     listing.add_argument("--category", choices=("whisper", "translation", "transliteration", "voices"))
     listing.add_argument("--downloaded", action="store_true", help="only the downloaded ones")
-    listing.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(listing)
     download = actions.add_parser("download", help="download models by id (from `ccgen models list`)")
     download.add_argument("ids", nargs="+", metavar="ID")
     download.add_argument("--json", action="store_true", help="print one JSON event per line")
     delete = actions.add_parser("delete", help="delete downloaded models by id")
     delete.add_argument("ids", nargs="+", metavar="ID")
-    delete.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(delete)
 
 
 def _settings_parser(commands: Any) -> None:
@@ -295,17 +436,55 @@ def _settings_parser(commands: Any) -> None:
                                                "from. Keys are dot-separated, such as translation.target_lang.")
     actions = settings.add_subparsers(dest="settings_action", required=True, metavar="ACTION")
     listing = actions.add_parser("list", help="every setting and its value")
-    listing.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(listing)
     get = actions.add_parser("get", help="one setting's value")
     get.add_argument("key")
-    get.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(get)
     change = actions.add_parser("set", help="change a setting (`ccgen options` lists the choices)")
     change.add_argument("key")
     change.add_argument("value")
-    change.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(change)
     reset = actions.add_parser("reset", help="put every setting back to its default (asks first on a terminal)")
     reset.add_argument("--yes", action="store_true", help="don't ask")
-    reset.add_argument("--json", action="store_true", help="print one JSON object")
+    _json_option(reset)
+
+
+# ── What the options name ─────────────────────────────────────────────────────
+
+
+def chosen_options(args: argparse.Namespace) -> dict[str, Any]:
+    """The options of the output, voice, and sound groups that were named, by their setting's name."""
+    output_dir, formats = getattr(args, "output_dir", None), getattr(args, "formats", None)
+    named = {name: getattr(args, name, None) for name in (
+        "profile", "max_line_length", "max_lines", "mode", "voice", "background", "speakers", "max_speakers",
+        "max_speedup", "quality",
+    )}
+    named["output_dir"] = os.path.abspath(output_dir) if output_dir else None
+    named["formats"] = _formats(formats) if formats else None
+    named["output"] = AUDIO.get(getattr(args, "audio", None) or ("only" if getattr(args, "wav", False) else ""))
+    named["device"] = DubbingDefaults.DEVICE_CPU if getattr(args, "cpu", False) else None
+    return {name: value for name, value in named.items() if value is not None}
+
+
+def speech_settings(args: argparse.Namespace, settings: dict[str, Any]) -> dict[str, Any]:
+    """The saved settings with the speech options named on the command line in their place."""
+    model = {"name": getattr(args, "model", None), "device": getattr(args, "device", None),
+             "compute_type": getattr(args, "compute_type", None)}
+    speech = {"beam_size": getattr(args, "beam_size", None), "vad_filter": getattr(args, "vad", None)}
+    spoken = getattr(args, "spoken_language", None)
+    changed = {section: {**settings.get(section, {}), **{k: v for k, v in given.items() if v is not None}}
+               for section, given in (("model", model), ("transcription", speech))}
+    if spoken is not None:
+        changed["transcription"]["language"] = None if spoken == AUTO else spoken
+    return {**settings, **changed}
+
+
+def _formats(text: str) -> list[str]:
+    formats = [part.strip().lower().lstrip(".") for part in text.split(",") if part.strip()]
+    unknown = [f for f in formats if f not in OutputDefaults.FORMATS]
+    if unknown:
+        raise UsageError(f"Unknown subtitle format: {', '.join(unknown)}. Use {', '.join(OutputDefaults.FORMATS)}.")
+    return formats
 
 
 # ── Entry ─────────────────────────────────────────────────────────────────────
@@ -331,6 +510,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if parsed.command == "models":
                 return cli_tasks.run_models(parsed, console)
             return cli_tasks.run_tasks(parsed, settings, console)
+        if parsed.command in ("projects", "voices"):
+            # Reads audio libraries the quick commands do without.
+            from ccgen import cli_studio
+
+            run = cli_studio.run_projects if parsed.command == "projects" else cli_studio.run_voices
+            return run(parsed, settings, console)
         if parsed.command == "options":
             return run_options(console)
         if parsed.command == "hardware":
@@ -339,13 +524,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return run_settings(parsed, console)
         return agent_skills.run_skill_command(parsed, PROG)
     except UsageError as error:
-        if console.json and parsed.command in TASKS:
+        if console.json and getattr(parsed, "events", False):
             console.emit("done", ok=False, exit_code=EXIT_INVALID, message=str(error))
             return EXIT_INVALID
         return console.fail(EXIT_INVALID, str(error))
     except KeyboardInterrupt:
         message = "Stopped."
-        if console.json and parsed.command in TASKS:
+        if console.json and getattr(parsed, "events", False):
             console.emit("done", ok=False, exit_code=EXIT_STOPPED, message=message)
             return EXIT_STOPPED
         return console.fail(EXIT_STOPPED, message)

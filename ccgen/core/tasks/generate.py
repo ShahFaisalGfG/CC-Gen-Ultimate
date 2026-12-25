@@ -49,6 +49,8 @@ def transcribe(
         segment_cb=lambda segment: stream(builder.add(segment)),
         progress_num_cb=ctx.progress,
     )
+    for note in engine.notes:
+        ctx.warn(note)
     # Engines are expected to stream every segment, but anything they returned without
     # streaming still has to become cues.
     for segment in raw[builder.source_count:]:
@@ -85,7 +87,7 @@ class GenerateTask(Task[GenerateConfig]):
     def _run(self, ctx: RunContext) -> TaskResult:
         cfg = self.config
         ctx.begin("transcribe", "Reading audio...")
-        audio = load_audio(cfg.input_path)
+        audio = load_audio(cfg.input_path, warn=ctx.warn)
         ctx.status("Transcribing...")
         track = transcribe(self._engine, audio, cfg.language, cfg.beam_size, cfg.vad_filter, self._layout, ctx)
         if not track.cues:

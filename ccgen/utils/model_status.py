@@ -5,7 +5,6 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-import argostranslate.package
 from huggingface_hub import scan_cache_dir
 
 from ccgen.config.defaults import ModelRepos
@@ -54,6 +53,9 @@ def translation_pair_cached(source: str, target: str) -> bool:
     An empty/unknown `source` (e.g. Auto-detect) falls back to checking any installed
     package that targets `target`, since the real source is only known at run time.
     """
+    # Deferred: it brings PyTorch along, which the app's window has no other use for.
+    import argostranslate.package
+
     try:
         installed = argostranslate.package.get_installed_packages()
         if source:

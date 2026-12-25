@@ -83,7 +83,7 @@ class TestDownloadAsset:
 
         error = events[-1]["error"]
         assert "network unreachable" not in error
-        assert error.startswith("The download stopped") and "Preferences > Advanced" in error
+        assert error.startswith("The download stopped") and "Settings > Logs" in error
 
     def test_progress_and_status_events_are_forwarded(self, client):
         def fake_download(asset_id, status_cb, progress_num_cb, cancel_check):

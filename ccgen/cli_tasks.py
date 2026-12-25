@@ -13,27 +13,31 @@ import json
 import os
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ccgen.api.schemas.job import parse_task_config
 from ccgen.api.services import settings_service
 from ccgen.api.services.job_manager import segment_event
 from ccgen.cli import (
-    AUTO,
     EXISTING,
     EXIT_FAILED,
     EXIT_OK,
     EXIT_STOPPED,
     Console,
     UsageError,
+    chosen_options,
+    speech_settings,
 )
+from ccgen.cli_studio import voice_choice
 from ccgen.config import licences
-from ccgen.config.defaults import DubbingDefaults, OutputDefaults
+from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.profiles import effective_profile
+from ccgen.config.voices import voice_by_key
 from ccgen.core import jobs
 from ccgen.core.errors import describe, format_size
 from ccgen.core.jobs import step_title
-from ccgen.core.tasks import TaskResult, cancelled_result, create_task, failed_result
+from ccgen.core.tasks.base import TaskResult, cancelled_result, failed_result
+from ccgen.core.tasks.registry import create_task
 from ccgen.services.power import awake
 from ccgen.utils import asset_registry, workflow_presets
 from ccgen.utils.app_mutex import hold_app_mutexes, release_app_mutexes
@@ -52,7 +56,7 @@ def run_tasks(args: argparse.Namespace, settings: dict[str, Any], console: Conso
         return _list_presets(console)
     if not args.inputs:
         raise UsageError("Name the files or folders to work on.")
-    settings = _accept_terms(args.accept_terms, settings, console)
+    settings = speech_settings(args, accept_terms(args.accept_terms, settings, console))
     files, unusable = jobs.expand_inputs(args.inputs, jobs.TASK_EXTS[task],
                                          lambda message: _warn(console, "", message))
     for path in unusable:
@@ -63,12 +67,20 @@ def run_tasks(args: argparse.Namespace, settings: dict[str, Any], console: Conso
     steps = workflow_steps(args, settings) if task == "workflow" else None
     items = task_items(args, files)
     _check_runnable(task, items, options, settings, steps)
-    bodies = _bodies(args, items, options, settings, steps)
-    console_start(console, task, len(bodies))
+    return run_bodies(args, task, _bodies(args, items, options, settings, steps), console)
+
+
+def run_bodies(
+    args: argparse.Namespace, command: str, bodies: list[dict[str, Any]], console: Console,
+    ended: Optional[Callable[[], None]] = None,
+) -> int:
+    """Run job bodies one after another and report them; returns the exit status. `ended` adds its own
+    words after the last one."""
+    console_start(console, command, len(bodies))
     hold_app_mutexes()  # the installers wait while ccgen works, as they do for the app
     try:
         with awake():
-            return _run_bodies(args, bodies, console)
+            return _run_bodies(args, bodies, console, ended)
     finally:
         release_app_mutexes()
 
@@ -77,37 +89,20 @@ def task_options(args: argparse.Namespace, settings: dict[str, Any]) -> dict[str
     """The tab's options from the saved preferences, with the ones given on the command line."""
     options = jobs.TAB_OPTIONS[args.task](settings)
     given = {
-        "output_dir": os.path.abspath(args.output_dir) if args.output_dir else None,
-        "formats": _formats(args.formats) if getattr(args, "formats", None) else None,
-        "max_line_length": getattr(args, "max_line_length", None),
-        "max_lines": getattr(args, "max_lines", None),
-        "model_name": getattr(args, "model", None),
-        "device": getattr(args, "device", None),
-        "compute_type": getattr(args, "compute_type", None),
-        "beam_size": getattr(args, "beam_size", None),
-        "vad_filter": getattr(args, "vad", None),
+        **chosen_options(args),
         "target_lang": getattr(args, "target_lang", None),
         "source_scheme": getattr(args, "source_scheme", None),
         "target_scheme": getattr(args, "target_scheme", None),
-        "mode": getattr(args, "mode", None),
-        "voice": getattr(args, "voice", None),
-        "speakers": getattr(args, "speakers", None),
-        "max_speakers": getattr(args, "max_speakers", None),
-        "max_speedup": getattr(args, "max_speedup", None),
-        "quality": getattr(args, "quality", None),
-        "language": getattr(args, "dub_language", None),
+        "engine": getattr(args, "engine", None),
     }
-    if args.task in ("translate", "transliterate"):
-        given["engine"] = args.engine
-    spoken = getattr(args, "spoken_language", None)
-    if spoken is not None:
-        given["spoken_language" if args.task != "generate" else "language"] = "" if spoken == AUTO else spoken
-    if getattr(args, "wav", False):
-        given["output"] = DubbingDefaults.OUTPUT_WAV
-    if getattr(args, "default_track", False):
-        given["default_track"] = True
-    if getattr(args, "cpu", False):
-        given["device"] = DubbingDefaults.DEVICE_CPU
+    if args.task == "dub":
+        given["language"] = args.dub_language
+        given["default_track"] = args.default_track or None
+        if args.voice:
+            given["voice"] = voice_choice(args.voice)
+            stock = voice_by_key(given["voice"])
+            if stock is not None:
+                given["mode"] = stock.engine
     for key, value in given.items():
         if value is not None and (key in options or key == "output_dir"):
             options[key] = value
@@ -166,13 +161,18 @@ def _check_runnable(
     languages = tuple(lang for lang in (jobs.effective_language(i) or options.get("spoken_language", "")
                                         for i in items) if lang)
     pending = jobs.pending_licence(task, options, settings, languages, steps)
+    refuse_licence(pending)
+    problem = jobs.queue_blocker(task, items, options, settings, steps)
+    if problem:
+        raise UsageError(problem.replace(" in the queue", " with --subtitle-language"))
+
+
+def refuse_licence(pending: str) -> None:
+    """Stop when a model's licence still has to be accepted ("" when none has)."""
     if pending:
         terms = licences.TERMS[pending]
         raise UsageError(f"{terms.body} Ask the user whether they accept the {terms.title} ({terms.url}), and if "
                          f"they do, run the command again with --accept-terms {pending}.")
-    problem = jobs.queue_blocker(task, items, options, settings, steps)
-    if problem:
-        raise UsageError(problem.replace(" in the queue", " with --subtitle-language"))
 
 
 def _bodies(
@@ -215,7 +215,7 @@ def _reference_dub(
     }
 
 
-def _accept_terms(keys: list[str], settings: dict[str, Any], console: Console) -> dict[str, Any]:
+def accept_terms(keys: list[str], settings: dict[str, Any], console: Console) -> dict[str, Any]:
     """Record the licences accepted with --accept-terms, as the app's licence notice does."""
     new = [key for key in dict.fromkeys(keys) if not licences.accepted(settings, key)]
     if not new:
@@ -229,14 +229,16 @@ def _accept_terms(keys: list[str], settings: dict[str, Any], console: Console) -
     return settings
 
 
-def _run_bodies(args: argparse.Namespace, bodies: list[dict[str, Any]], console: Console) -> int:
+def _run_bodies(
+    args: argparse.Namespace, bodies: list[dict[str, Any]], console: Console, ended: Optional[Callable[[], None]],
+) -> int:
     """Run each job in turn and report how it went; returns the exit status."""
     done = failed = skipped = 0
     written: list[str] = []
     started = time.monotonic()
     for index, body in enumerate(bodies, 1):
         path = body["input_path"]
-        if body["existing"] == "skip":
+        if body.get("existing") == "skip":
             planned = jobs.planned_outputs(body)
             if planned and all(os.path.exists(p) for p in planned):
                 skipped += 1
@@ -268,6 +270,8 @@ def _run_bodies(args: argparse.Namespace, bodies: list[dict[str, Any]], console:
                 console.emit("error", input=path, kind=kind, message=result.error, detail=result.error_detail)
             else:
                 console.say(f"{os.path.basename(path)}: {result.error}")
+    if ended is not None:
+        ended()
     code = EXIT_FAILED if failed else EXIT_OK
     return _finish(console, code, done, failed, skipped, written, started)
 
@@ -379,7 +383,8 @@ class _Progress:
             return
         self._last = now
         steps = max(1, len(self._task.stages))
-        fraction = min(1.0, (self._step + self._step_done) / steps)
+        start, share = self._task.span
+        fraction = min(1.0, start + share * self._step_done)
         overall = min(1.0, (self._index - 1 + fraction) / max(1, self._count))
         if self._console.json:
             self._console.emit("progress", input=self._path, index=self._index, count=self._count,
@@ -402,17 +407,11 @@ class _Progress:
 
 
 def _skip(console: Console, path: str, reason: str) -> None:
-    if console.json:
-        console.emit("skipped", input=path, reason=reason)
-    else:
-        console.say(f"Skipped {os.path.basename(path) or path}: {reason}")
+    console.note("skipped", f"Skipped {os.path.basename(path) or path}: {reason}", input=path, reason=reason)
 
 
 def _warn(console: Console, path: str, message: str) -> None:
-    if console.json:
-        console.emit("warning", input=path, message=message)
-    else:
-        console.say(f"{os.path.basename(path)}: {message}" if path else message)
+    console.note("warning", f"{os.path.basename(path)}: {message}" if path else message, input=path, message=message)
 
 
 def _unusable_reason(path: str, task: str) -> str:
@@ -421,14 +420,6 @@ def _unusable_reason(path: str, task: str) -> str:
     if task == "generate" and jobs.ext_of(path) in jobs.SUBTITLE_EXTS:
         return "generate makes subtitles from video or audio; use translate, transliterate, or dub for subtitles."
     return f"{task} needs a {jobs.TASK_NOUNS[task]}."
-
-
-def _formats(text: str) -> list[str]:
-    formats = [part.strip().lower().lstrip(".") for part in text.split(",") if part.strip()]
-    unknown = [f for f in formats if f not in OutputDefaults.FORMATS]
-    if unknown:
-        raise UsageError(f"Unknown subtitle format: {', '.join(unknown)}. Use {', '.join(OutputDefaults.FORMATS)}.")
-    return formats
 
 
 def _list_presets(console: Console) -> int:

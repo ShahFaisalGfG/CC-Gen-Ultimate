@@ -1,4 +1,4 @@
-# test_task_dub.py - unit tests for track assembly, muxing, and the dub task
+# test_task_dub.py - unit tests for track assembly and the dub task
 
 import wave
 from unittest.mock import MagicMock, patch
@@ -6,10 +6,15 @@ from unittest.mock import MagicMock, patch
 import av
 import numpy as np
 import pytest
+import soundfile as sf
 
-from ccgen.core.dubbing import TRACK_RATE, attach_track, synthesize_track
+from ccgen.core.dubbing import TRACK_RATE, synthesize_track
+from ccgen.core.takes import TakeStore
+from ccgen.core.tasks.base import RunContext, Track
 from ccgen.core.tasks.configs import DubConfig
 from ccgen.core.tasks.dub import DubTask
+from ccgen.core.tasks.dubber import Dubber, DubSettings, Source
+from ccgen.core.voice_library import VoiceLibrary
 from ccgen.engines.speech.base import CloningEngine, SpeechEngine, finish_sentence, split_for_speech
 
 _ENGINE_RATE = 24000
@@ -41,8 +46,21 @@ class FakeCloner(FakeEngine, CloningEngine):
     def embed(self, audio):
         return np.array([1.0, 0.0])
 
-    def set_speakers(self, references):
+    def _register(self, references):
         self.references = references
+
+
+class FakeSeparator:
+    """Writes a quiet background without a model."""
+
+    runs = 0
+
+    def load(self, status_cb=None, progress_num_cb=None):
+        pass
+
+    def write_background(self, media_path, path, progress=None, cancelled=None, speech=None):
+        FakeSeparator.runs += 1
+        sf.write(path, np.full((48000 * 3, 2), 0.1, dtype=np.float32), 48000)
 
 
 def _cue(i, start, end, text):
@@ -177,54 +195,42 @@ class TestSynthesizeTrack:
             synthesize_track([_cue(0, 0, 1, "a")], [0], FakeEngine(), 1.35, str(tmp_path / "t.wav"), cancelled=lambda: True)
 
 
-class TestAttachTrack:
-    def _dub_wav(self, path, seconds):
-        with wave.open(str(path), "wb") as wav:
-            wav.setnchannels(1)
-            wav.setsampwidth(2)
-            wav.setframerate(TRACK_RATE)
-            wav.writeframes((np.ones(int(seconds * TRACK_RATE)) * 1000).astype("<i2").tobytes())
+class TestSavedLines:
+    """Lines kept on disk (TakeStore) are only spoken again when something about them changed."""
 
-    def test_adds_a_tagged_track_and_keeps_the_originals(self, tmp_path):
-        _write_media(tmp_path / "in.mp4")
-        self._dub_wav(tmp_path / "dub.wav", 1.0)
-        attach_track(str(tmp_path / "in.mp4"), str(tmp_path / "dub.wav"), str(tmp_path / "out.mkv"),
-                     "Dub (es, Piper)", "es", make_default=True)
-        with av.open(str(tmp_path / "out.mkv")) as out:
-            kinds = [s.type for s in out.streams]
-            dub = out.streams.audio[1]
-            assert kinds == ["video", "audio", "audio"]
-            assert dub.metadata["title"] == "Dub (es, Piper)"
-            assert dub.metadata["language"] == "spa"
-            assert dub.disposition & av.stream.Disposition.default
-            assert not out.streams.audio[0].disposition & av.stream.Disposition.default
-            samples = sum(frame.samples for frame in out.decode(dub))
-        # Padded with silence to the source's length.
-        assert abs(samples / TRACK_RATE - 3.0) < 0.1
+    CUES = [_cue(0, 0.0, 1.0, "one."), _cue(1, 1.0, 2.0, "two."), _cue(2, 2.0, 3.0, "three.")]
 
-    def test_dub_starts_where_the_source_timestamps_start(self, tmp_path):
-        # MPEG-TS files start their timestamps well after zero; the dub must start there too.
-        _write_media(tmp_path / "in.ts", start=2)
-        self._dub_wav(tmp_path / "dub.wav", 1.0)
-        attach_track(str(tmp_path / "in.ts"), str(tmp_path / "dub.wav"), str(tmp_path / "out.mkv"), "Dub", "es", False)
-        with av.open(str(tmp_path / "in.ts")) as source:
-            start = source.start_time / av.time_base
-        assert start > 1.5
-        with av.open(str(tmp_path / "out.mkv")) as out:
-            dub = out.streams.audio[1]
-            first = next(p for p in out.demux(dub) if p.pts is not None)
-            original = next(p for p in out.demux(out.streams.audio[0]) if p.pts is not None)
-            assert abs(float(first.pts * first.time_base) - float(original.pts * original.time_base)) < 0.1
+    def _speak(self, tmp_path, cues=None, tries=None, **kwargs):
+        engine = FakeEngine(voice=MagicMock(key="kokoro:a"))
+        cues = cues or self.CUES
+        report = synthesize_track(cues, [0] * len(cues), engine, 1.35, str(tmp_path / "t.wav"),
+                                  takes=TakeStore(str(tmp_path / "lines")), tries=tries, **kwargs)
+        return [c[0] for c in engine.calls], report
 
-    def test_cancel_leaves_no_output(self, tmp_path):
+    def test_a_second_run_speaks_nothing_and_sounds_the_same(self, tmp_path):
+        spoken, _ = self._speak(tmp_path)
+        first = _read_track(tmp_path / "t.wav")
+        again, report = self._speak(tmp_path)
+        assert (spoken, again) == (["one.", "two.", "three."], [])
+        assert report.reused == report.spoken == 3
+        assert np.abs(first.astype(int) - _read_track(tmp_path / "t.wav")).max() <= 1
+
+    def test_only_the_edited_line_is_spoken_again(self, tmp_path):
+        self._speak(tmp_path)
+        cues = [self.CUES[0], {**self.CUES[1], "text": "new."}, self.CUES[2]]
+        assert self._speak(tmp_path, cues)[0] == ["new."]
+
+    def test_another_try_speaks_that_line_again(self, tmp_path):
+        self._speak(tmp_path)
+        assert self._speak(tmp_path, tries=[0, 0, 1])[0] == ["three."]
+
+    def test_a_stopped_dub_continues_where_it_was(self, tmp_path):
         from ccgen.utils.callbacks import JobCancelled
 
-        _write_media(tmp_path / "in.mp4")
-        self._dub_wav(tmp_path / "dub.wav", 1.0)
         with pytest.raises(JobCancelled):
-            attach_track(str(tmp_path / "in.mp4"), str(tmp_path / "dub.wav"), str(tmp_path / "out.mkv"),
-                         "Dub", "es", False, cancelled=lambda: True)
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["dub.wav", "in.mp4"]
+            stops = iter([False, False, True])
+            self._speak(tmp_path, cancelled=lambda: next(stops, True))
+        assert self._speak(tmp_path)[0] == ["three."]
 
 
 class TestDubConfig:
@@ -233,7 +239,7 @@ class TestDubConfig:
             DubConfig(input_path=str(tmp_path / "a.mp4"))
 
     def test_subtitle_alone_cannot_add_a_track(self, tmp_path):
-        with pytest.raises(ValueError, match="separate WAV"):
+        with pytest.raises(ValueError, match="audio only"):
             DubConfig(input_path=str(tmp_path / "a_es.srt"))
 
     def test_unknown_quality_is_rejected(self, tmp_path):
@@ -259,19 +265,43 @@ class TestDubTask:
         heard = MagicMock()
         heard.transcribe.side_effect = lambda audio, language=None, vad_filter=False: [{"text": "hola adios"}]
         with (
-            patch("ccgen.core.tasks.dub.create_engine", return_value=engine),
-            patch("ccgen.core.tasks.dub.load_transcriber", return_value=heard),
+            patch("ccgen.core.tasks.dubber.create_engine", return_value=engine),
+            patch("ccgen.core.tasks.dubber.load_transcriber", return_value=heard),
+            patch("ccgen.core.tasks.dubber.separation.create_separator", return_value=FakeSeparator()),
+            patch("ccgen.engines.speech.speaker_vectors.speaker_vector", return_value=np.array([1.0, 0.0])),
         ):
             task = DubTask(config)
             task.prepare()
             return task.run()
 
-    def test_dubs_video_into_mkv_named_after_the_language(self, files):
+    def test_replaces_the_voice_and_keeps_the_format(self, files):
         cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_es.srt"), mode="kokoro")
         result = self._run(cfg, FakeEngine())
         assert result.success, result.error
-        assert result.output_files == [str(files / "movie_dub_es.mkv")]
+        assert result.output_files == [str(files / "movie_dub_es.mp4")]
         assert result.detected_language == "es"
+        with av.open(result.output_files[0]) as out:
+            assert [s.type for s in out.streams] == ["video", "audio"]
+
+    @pytest.mark.parametrize("background, separated", [("keep", True), ("quieter", True), ("remove", False)])
+    def test_the_background_is_only_separated_when_it_is_wanted(self, files, background, separated):
+        cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_es.srt"), mode="kokoro",
+                        background=background)
+        FakeSeparator.runs = 0
+        assert self._run(cfg, FakeEngine()).success
+        assert FakeSeparator.runs == int(separated)
+        assert DubTask(cfg).stages.count("separate") == int(separated)
+
+    def test_nothing_is_left_beside_the_result(self, files):
+        cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_es.srt"), mode="kokoro")
+        self._run(cfg, FakeEngine())
+        assert sorted(p.name for p in files.iterdir()) == ["movie.mp4", "movie_dub_es.mp4", "movie_es.srt"]
+
+    def test_stock_voices_still_dub_when_speakers_cannot_be_told_apart(self, files):
+        cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_es.srt"), mode="kokoro")
+        with patch("ccgen.core.tasks.dubber.assign_speakers", side_effect=OSError("offline")):
+            result = self._run(cfg, FakeEngine())
+        assert result.success and "one voice speaks every line" in result.warnings[0]
 
     def test_cloning_registers_the_original_voices(self, files):
         cloner = FakeCloner()
@@ -290,6 +320,15 @@ class TestDubTask:
         result = self._run(cfg, FakeEngine())
         assert "has no original voice to clone, so Kokoro was used instead." in result.warnings[0]
 
+    def test_a_foreign_voice_gives_way_to_free_stock_voices_in_urdu(self, files):
+        (files / "movie_es.srt").rename(files / "movie_ur.srt")
+        engine = FakeEngine()
+        cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_ur.srt"), mode="zonos")
+        result = self._run(cfg, engine)
+        assert result.success and engine.calls
+        assert result.warnings == [
+            "ZONOS3-Mini can't copy a voice from another language into Urdu clearly, so Piper was used instead."]
+
     def test_automatic_voices_fall_back_without_a_note(self, files):
         # Automatic on Balanced picks OmniVoice; a subtitle alone has no voice to clone, which is expected.
         cfg = DubConfig(input_path=str(files / "movie_es.srt"), output="wav", profile="balanced")
@@ -301,6 +340,37 @@ class TestDubTask:
         cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie.srt"))
         with pytest.raises(ValueError, match="Choose the speech language"):
             DubTask(cfg).prepare()
+
+
+class TestForeignVoices:
+    """Which voice speaks a language that ZONOS3-Mini speaks clearly only in a native's voice."""
+
+    def _dubber(self, tmp_path, voice="auto", original="en", recording=None):
+        library = VoiceLibrary(str(tmp_path / "voices"))
+        words = [{"word": " Hello.", "start": 0.0, "end": 1.0}]
+        for language in ("en", "ur"):
+            saved = library.save(language, np.full(24000 * 4, 0.1, dtype=np.float32), 24000, words, language, "file", True)
+            voice = saved.key if voice == f"saved {language}" else voice
+        settings = DubSettings(mode="zonos", fast=False, voice=voice, speakers="auto", max_speakers=2, max_speedup=1.35,
+                               output="replace", default_track=True, device="cpu")
+        source = Source("movie.mp4", Track([], original), recording)
+        ctx = RunContext(MagicMock(), None, None)
+        with patch("ccgen.core.tasks.dubber.has_sound", return_value=True):
+            return Dubber(settings, "ur", source, ctx, library).voice.engine, ctx.warnings
+
+    @pytest.mark.parametrize("options, engine, warns", [
+        ({"original": "en"}, "piper", True),
+        ({"original": "en", "voice": "original"}, "piper", True),
+        ({"original": "ur"}, "zonos", False),
+        ({"original": "ur", "voice": "original"}, "zonos", False),
+        # What the user picked to be copied is copied, with a note where it may be unclear.
+        ({"voice": "saved en"}, "zonos", True),
+        ({"voice": "saved ur"}, "zonos", False),
+        ({"recording": "me.wav"}, "zonos", True),
+    ])
+    def test_choice(self, tmp_path, options, engine, warns):
+        spoken_by, warnings = self._dubber(tmp_path, **options)
+        assert (spoken_by, len(warnings)) == (engine, int(warns))
 
 
 class _Checker:
@@ -317,14 +387,14 @@ class _Checker:
 
 class TestLineCheck:
     def test_a_garbled_line_is_spoken_again(self, tmp_path):
-        engine = FakeEngine()
+        engine = FakeCloner()
         report = synthesize_track([_cue(0, 0.0, 2.0, "abc")], [0], engine, 1.35, str(tmp_path / "t.wav"),
                                   checker=_Checker(bad=1))
         assert len(engine.calls) == 2
         assert (report.retaken, report.unclear, report.warnings()) == ([1], [], [])
 
     def test_a_line_still_unclear_after_every_retake_is_reported(self, tmp_path):
-        engine = FakeEngine()
+        engine = FakeCloner()
         report = synthesize_track([_cue(0, 0.0, 2.0, "abc")], [0], engine, 1.35, str(tmp_path / "t.wav"),
                                   checker=_Checker(bad=5))
         assert len(engine.calls) == 3
@@ -332,9 +402,14 @@ class TestLineCheck:
         assert "may be hard to understand" in report.warnings()[0]
 
     def test_clear_lines_are_spoken_once(self, tmp_path):
-        engine = FakeEngine()
+        engine = FakeCloner()
         synthesize_track([_cue(0, 0.0, 2.0, "abc")], [0], engine, 1.35, str(tmp_path / "t.wav"), checker=_Checker(bad=0))
         assert len(engine.calls) == 1
+
+    def test_stock_voices_are_not_checked(self, tmp_path):
+        engine, checker = FakeEngine(), _Checker(bad=5)
+        synthesize_track([_cue(0, 0.0, 2.0, "abc")], [0], engine, 1.35, str(tmp_path / "t.wav"), checker=checker)
+        assert len(engine.calls) == 1 and not checker.seen
 
 
 class TestCharacterErrorRate:
@@ -358,7 +433,7 @@ class TestLineChecker:
 
         transcriber = MagicMock()
         transcriber.transcribe.return_value = [{"text": heard}]
-        return LineChecker(transcriber, language).score(np.zeros(16000, np.float32), 16000, text)
+        return LineChecker(lambda: transcriber, language).score(np.zeros(16000, np.float32), 16000, text)
 
     def test_names_in_latin_letters_are_not_held_against_a_native_script_line(self):
         assert self._score("میرا نام ابھیشیک ہے", "میرا نام Abhishek ہے", "ur") == 0.0

@@ -1,23 +1,48 @@
 # How It Works
 
-This page covers what CC-Gen-Ultimate does with a file: the steps each tab runs, the performance profiles that pick a model for every feature, and every Whisper model, language, translation model, transliteration engine, and dubbing voice the app uses.
+This page covers what CC-Gen-Ultimate does with a file: the steps of each goal, what a project saves, the performance profiles that pick a model for every feature, and every Whisper model, language, translation model, transliteration engine, and voice the app uses.
 
 [Back to the README](../readme.md)
 
 ## Pipeline
 
-Every tab runs one task, transcribing a video or audio file first when its task needs text; the Workflow tab runs several in the order you set, passing text from step to step in memory:
+A project runs the steps its goal needs, one after another, and saves each one as it finishes:
 
 ```
-Generate       video/audio ─► decode (PyAV) ─► transcribe (faster-whisper) ─► readable cues ─► video.srt
-Translate      subtitles or transcript ─► translate whole sentences (best model for the pair + meaning check) ─► video_<lang>.srt
-Transliterate  subtitles or transcript ─► convert script (rule or neural engine) ─► video_tr_<source>_<target>.srt
-Dub            video (transcribed, translated) or subtitles ─► find speakers ─► speak each sentence at its time, hear it back ─► video_dub_<lang>.mkv
+Captions       video/audio ─► decode (PyAV) ─► transcribe (faster-whisper) ─► readable lines ─► video.srt
+Translate      transcript or subtitles ─► translate whole sentences (best model for the pair + meaning check) ─► video_<lang>.srt
+Transliterate  transcript or subtitles ─► convert script (rule or neural engine) ─► video_tr_<source>_<target>.srt
+Dub            transcript ─► translate ─► find speakers ─► speak each sentence, hear it back ─► separate the music ─► mix ─► video_dub_<lang>.mp4
+Change voice   transcript ─► find speakers ─► speak each sentence in the chosen voice ─► separate the music ─► mix ─► video_dub_<lang>.mp4
 ```
+
+The models run in a process of their own. If one crashes, the window stays open, the project says so, and **Try again** continues from what was finished.
+
+## Projects
+
+Every file on Home becomes a project, stored in `%LOCALAPPDATA%\CC-Gen-Ultimate\projects`. It keeps the transcript, the translation, every spoken line, and the separated background, each with a fingerprint of what it was made from. Running a project again makes only the pieces whose fingerprint changed:
+
+| What you do | What runs again |
+|---|---|
+| Stop, close the app, or lose power, then **Continue** | The step or line that was cut short, and what comes after it |
+| Correct a result line | That line's speech, and the finished file |
+| Correct what was heard in a line | That line's translation and speech, and the finished file |
+| Give a speaker another voice | That speaker's lines, and the finished file |
+| Change **Music and effects** or **Audio** | The finished file (and the separation, if this project had not needed it before) |
+| Choose another language | The translation (lines you had corrected too), the speech, and the finished file |
+| Choose **Use current settings** | What the changed models, quality, or speed were used for, except the transcript |
+
+Speakers keep their names and voices when they are told apart again, and a line you gave to a speaker stays with them. A project that `ccgen` runs shows as running elsewhere in the app, and can be changed there once it ends.
+
+Removing a project deletes its folder. The original and the finished files stay.
+
+## Reading Sound
+
+Sound is read on the video's own clock. Where the audio starts later than the picture, has a gap, or is damaged, silence takes its place, so subtitles and speech after it stay in time. When part of the sound can't be read, the project says so.
 
 ## Performance Profiles
 
-Every model picker offers **Automatic**, which follows the performance profile under **Preferences > Performance**. The first time the app starts on a PC it measures the GPU, memory, and processor, chooses a profile, and says so; it measures again on every start and follows hardware changes unless you picked a profile yourself.
+Every model picker offers **Automatic**, which follows the performance profile under **Settings > Performance**. The first time the app starts on a PC it measures the GPU, memory, and processor, chooses a profile, and says so; it measures again on every start and follows hardware changes unless you picked a profile yourself.
 
 | Profile | Recommended for | Subtitles | Translation | Transliteration | Dubbing |
 |---|---|---|---|---|---|
@@ -25,7 +50,7 @@ Every model picker offers **Automatic**, which follows the performance profile u
 | **Balanced** | GPU with 4-8 GB, or 8+ CPU cores and 16 GB RAM | Whisper large-v3-turbo | Best free model for each pair | Neural where available | OmniVoice, fast mode |
 | **Light** | Any other PC | Whisper small | Best free model for each pair | Rule-based | OmniVoice, fast mode |
 
-Choosing a specific model on any tab or in Preferences overrides the profile for that feature only, and the Performance page marks it as chosen by hand. The **Custom** profile puts every choice on the Performance page: the model for subtitle generation, translation, transliteration, and dubbing, and the **Voice cloning quality** (full quality or fast mode). Its Automatic choices follow the profile recommended for this PC, and it is kept when the hardware changes. **Use Automatic for every model** hands every choice back to the profile. The choices come from the quality benchmark in [`scripts/eval`](../scripts/eval/README.md), which scores each model on professional reference translations (FLORES-200) and on native speakers (FLEURS) in every supported language.
+Choosing a specific model under **Settings > Advanced** overrides the profile for that feature only, and the Performance page marks it as chosen by hand. The **Custom** profile keeps every model and the **Voice cloning quality** (full quality or fast mode) as you set them. Its Automatic choices follow the profile recommended for this PC, and it is kept when the hardware changes. **Use Automatic for every model** hands every choice back to the profile. The choices come from the quality benchmark in [`scripts/eval`](../scripts/eval/README.md), which scores each model on professional reference translations (FLORES-200) and on native speakers (FLEURS) in every supported language.
 
 ## Whisper Model Sizes
 
@@ -49,7 +74,7 @@ Choosing a specific model on any tab or in Preferences overrides the profile for
 
 ## Translation Models
 
-Choose the model under **Preferences > Translation** (or per session on the Translate tab). Every model is free and runs offline on CTranslate2 - 8-bit on the CPU, or on an NVIDIA GPU when one works.
+Choose the model under **Settings > Advanced**. Every model is free and runs offline on CTranslate2 - 8-bit on the CPU, or on an NVIDIA GPU when one works.
 
 | Model | Quality | Speed (CPU) | Download | Licence |
 |---|---|---|---|---|
@@ -61,10 +86,12 @@ Choose the model under **Preferences > Translation** (or per session on the Tran
 | **Argos Translate (light)** | Rougher; can mistranslate terms | Fast | About 100 MB per direction | MIT / CC-BY |
 
 - **Through English** - OPUS-MT and Argos have one model per direction to or from English; other pairs (for example Urdu to French) are translated through English. OPUS-MT has no Japanese, Korean, or Chinese target and no usable Korean model, and translates Japanese less accurately, so Automatic uses Hy-MT2 there. From Chinese, OPUS-MT kept the meaning better.
-- **For dubbing** - when a workflow dubs a translation, the meaning check also prefers, among nearly equally faithful candidates, the one that takes about as long to say as the original line, so the dub needs less speeding up.
+- **For dubbing** - when a translation will be spoken, the meaning check also prefers, among nearly equally faithful candidates, the one that takes about as long to say as the original line, so the dub needs less speeding up.
 - **Meaning check** - always on. The last step produces several candidate translations, and a small multilingual model (120 MB) keeps the one whose meaning stays closest to the original sentence, preferring candidates that keep names and technical terms. Lines that may still drift are listed in a note on the file so you can review them. It catches invented or dropped content; a single mistranslated word inside an otherwise faithful sentence is up to the model itself.
 
 ## Transliteration Engines
+
+The script a text is in is told from its language and its letters, so Urdu written in Roman letters is recognized as Roman. **More options > Written in** names it when that guess is wrong.
 
 Urdu's Arabic-derived script doesn't romanize the way a purely academic transliteration scheme assumes - "کیا حال ہے پیارے؟" should read as **"kya haal hai piyare?"**, not a string of diacritics. CC-Gen-Ultimate ships two engines so you can pick the right trade-off:
 
@@ -78,23 +105,28 @@ Urdu's Arabic-derived script doesn't romanize the way a purely academic translit
 
 ## Dubbing Voices
 
-The Dub tab (and Dub workflow steps) offers these voices:
+**Dub** and **Change voice** (and Dub workflow steps) can use these voices:
 
 | Voices | Sounds like | Speed | Download | Languages |
 |---|---|---|---|---|
 | **Automatic** *(default)* | Each original speaker, through OmniVoice | Follows the profile | As below | All |
 | **Voice cloning (OmniVoice)** | Each original speaker, with native pronunciation | Best with an NVIDIA GPU; on a CPU, several minutes per minute of speech in fast mode | 3.7 GB once | All, including Urdu |
+| **Voice cloning for any use (ZONOS3-Mini)** | Each original speaker, for commercial work too | Runs on the processor, 2 to 3 minutes per minute of speech on a 4-core laptop | 2 GB once | All; six need a voice recorded in the same language (see **Voices from another language**) |
 | **Voice cloning (XTTS-v2)** | Each original speaker | Slow without a GPU | 1.9 GB once | All except Urdu |
 | **Natural voices (Kokoro)** | Natural stock voices | Fast on any computer | 350 MB once | English, Spanish, French, Hindi, Portuguese |
 | **Light voices (Piper)** | Clear but more synthetic stock voices | Fast | About 60 MB per voice | All except Japanese and Chinese, including Urdu |
+| **Your saved voices** | The person you recorded | As voice cloning | None | As voice cloning |
 
 Japanese and Chinese are dubbed with voice cloning only: their stock voices need pronunciation dictionaries the app doesn't include, and without them they can't read kanji or hanzi.
 
-- **Speakers** - voice cloning listens to the original audio, tells the speakers apart, and gives each one their own cloned voice. Choose **One voice for everyone** to skip that.
-- **Timing** - speech is spoken a sentence at a time, so a sentence split over several subtitles is said once, with natural intonation, in the time of all of them. Each sentence starts exactly when its first subtitle does. A sentence that doesn't fit before the next one is spoken faster, up to the **Fastest speech** limit (1.35x by default); if it is still too long, it may run up to a second into the next sentence's time, which then starts a little later. Only beyond that, or past the end of the video, is it cut short, with a note on the file. OmniVoice knows how long a line will take before speaking it, so it speaks the line at the right speed in one pass; XTTS-v2 reuses the work already done for a line, so speeding it up costs a fraction of speaking it again.
-- **Devices** - with **Run on: Automatic**, Kokoro and Piper voices time a short sample on each GPU and the CPU and use the fastest (small voices often run faster on the CPU than on integrated graphics). The choice is kept until the app closes, so later jobs start sooner. A strong NVIDIA GPU (GTX 16 series or newer with 8 GB or more) runs OmniVoice straight away; any other GPU is timed against the CPU on a short line, and the faster one is kept. On a GPU with too little memory for the whole model, only the part that does most of the work moves to the GPU. XTTS-v2 uses the first GPU that loads it. Speech recognition and translation time an older NVIDIA GPU that can only run them at full precision against the CPU in the same way. A GPU that fails on a line hands the rest of the job to the CPU.
+- **Speakers** - the app tells the speakers of the original apart and gives each one a voice: their own, cloned, or a different stock voice each, matched to how high they speak. In a project each speaker can be renamed and given any other voice. **One voice for everyone** (under **More options**) skips telling them apart.
+- **Saved voices** - **Voices > My voices** keeps voices you record, take from a file, or save from a speaker in a project. A sample is 3 seconds or longer (10 to 15 is best), is kept with its words, and needs your confirmation that you may use the voice.
+- **Music and effects** - Bandit v2 (81 MB) separates the original voices from everything else in the soundtrack. The new speech is mixed over what remains, at the loudness the original voices had. **Keep** leaves the background as it was, **Quieter** makes it about half as loud, and **Remove** leaves only the new voices.
+- **Timing** - speech is spoken a sentence at a time, so a sentence split over several subtitles is said once, with natural intonation, in the time of all of them. Each sentence starts exactly when its first subtitle does. A sentence that doesn't fit before the next one is spoken faster, up to the **Fastest speech** limit (1.35x by default); if it is still too long, it may run up to a second into the next sentence's time, which then starts a little later. Only beyond that, or past the end of the video, is it cut short, with a note on the file. OmniVoice knows how long a line will take before speaking it, so it speaks the line at the right speed in one pass; XTTS-v2 reuses the work already done for a line, so speeding it up costs a fraction of speaking it again; ZONOS3-Mini plays the finished line faster at the same pitch.
+- **Devices** - with **Run on: Automatic**, Kokoro and Piper voices time a short sample on each GPU and the CPU and use the fastest (small voices often run faster on the CPU than on integrated graphics). The choice is kept until the app closes, so later jobs start sooner. A strong NVIDIA GPU (GTX 16 series or newer with 8 GB or more) runs OmniVoice straight away; any other GPU is timed against the CPU on a short line, and the faster one is kept. On a GPU with too little memory for the whole model, only the part that does most of the work moves to the GPU. XTTS-v2 uses the first GPU that loads it, and ZONOS3-Mini always runs on the processor, as a program of its own that ends with the app. Speech recognition and translation time an older NVIDIA GPU that can only run them at full precision against the CPU in the same way. A GPU that fails on a line hands the rest of the job to the CPU.
 - **Fast mode** - OmniVoice refines each line in 32 steps on the Maximum quality profile and in 8 on the others, unless the Custom profile sets the voice cloning quality. The benchmark measured the same intelligibility and speaker similarity in Urdu at a quarter of the time.
 - **Line check** - cloned voices are sampled, so now and then a line comes out garbled or keeps talking past its text. Every cloned line is transcribed back with Whisper; one that doesn't match its text is spoken again (up to twice) and the best take is kept. Lines still unclear afterwards are listed in a note on the file.
+- **Voices from another language** - OmniVoice copies an English speaker into any of the 13 languages. ZONOS3-Mini does so clearly in English, French, German, Portuguese, Russian, Spanish, and Turkish. In Arabic, Chinese, Hindi, Japanese, Korean, and Urdu it is clear with a voice recorded in that language, but lines were garbled or broke off with English voices. A dub from another language into Hindi or Urdu therefore uses a stock voice marked **Any use** in its place, with a note on the file. The other four have no such stock voice, so ZONOS3-Mini speaks them, with a note to listen to the result.
 - **Fallback** - if the chosen voices can't speak a language (XTTS-v2 has no Urdu, for example), the first stock voice that can is used and the file shows a note saying so.
-- **Result** - the dub is added as a new audio track in a copy of the video (`movie_dub_es.mkv`), tagged with its language and kept beside the original track; turn on **Play the dub by default** to make players start with it. A subtitle file on its own becomes a WAV file.
-- **Licence** - OmniVoice's model is released under a Creative Commons Attribution-NonCommercial licence and XTTS-v2 under the [Coqui Public Model License](https://coqui.ai/cpml); both allow non-commercial use of the model and the audio it creates. The app asks you to accept each one once before its first use. Kokoro and Piper voices don't have this limit. Only clone voices you have permission to use.
+- **Result** - the new audio replaces the original in a copy of the video, in the same format where it can hold it (MP4 stays MP4, otherwise MKV); pictures, subtitles, and chapters are copied unchanged. **Add as a second audio track** keeps the original audio beside the dub, tagged with its language, and **Play the dub by default** (in **Settings > Dubbing**) makes players start with the dub. **Audio only** writes a WAV file, as a subtitle file on its own does.
+- **Licence** - OmniVoice's model is released under a Creative Commons Attribution-NonCommercial licence and XTTS-v2 under the [Coqui Public Model License](https://coqui.ai/cpml); both allow non-commercial use of the model and the audio it creates. The app asks you to accept each one once before its first use, and offers ZONOS3-Mini in their place: its Apache-2.0 licence allows any use. Kokoro voices are free for any use too. Each Piper voice has the licence of the recordings it was trained on, so the Voices page labels it **Any use**, **Personal use only**, or **Check its licence**. For commercial work choose ZONOS3-Mini or a voice marked **Any use**. Only clone voices you have permission to use.

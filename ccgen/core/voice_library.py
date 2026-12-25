@@ -1,0 +1,202 @@
+# voice_library.py - the voices the user saved, ready to use in any project
+#
+# A saved voice is a short, clean recording with what is said in it. Cloning engines build their
+# own prompt from the two, so one saved voice works with every cloning engine and keeps working
+# when an engine is replaced. Each voice also records that its owner agreed to it being used:
+# a voice without that confirmation can't be saved.
+#
+# Every voice has a folder of its own: voice.json and sample.wav (48 kHz mono).
+
+import logging
+import os
+import re
+import shutil
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+import numpy as np
+import soundfile as sf
+
+from ccgen.config.defaults import DubbingDefaults
+from ccgen.core.audio import load_audio
+from ccgen.engines.speech.base import ReferenceClip
+from ccgen.utils.app_dirs import saved_voices_dir
+from ccgen.utils.files import digest, file_stamp, read_json, replacing, write_json
+
+_log = logging.getLogger(__name__)
+
+# How a saved voice is named in settings and jobs: "library:<id>".
+LIBRARY_PREFIX = DubbingDefaults.VOICE_LIBRARY_PREFIX
+SAMPLE_RATE = DubbingDefaults.TRACK_RATE
+MAX_NAME_LENGTH = 60
+MIN_SAMPLE_S = 3.0
+# Cloning engines use at most about this much of a recording.
+MAX_SAMPLE_S = 15.0
+SOURCES = ("microphone", "file", "project")
+_VOICE_FILE = "voice.json"
+_SAMPLE_FILE = "sample.wav"
+_ID = re.compile(r"^[0-9a-f]{12}$")
+_PEAK = 0.95
+# Below this peak a recording is taken for silence.
+_SILENT_PEAK = 0.01
+
+
+@dataclass
+class SavedVoice:
+    """One voice in the library."""
+
+    id: str
+    name: str
+    language: str
+    # What is said in the sample, word for word.
+    text: str
+    seconds: float
+    source: str
+    # When the user confirmed that the voice's owner agreed to it being used.
+    permission: str
+    created: str
+    words: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def key(self) -> str:
+        """How settings and jobs name this voice."""
+        return f"{LIBRARY_PREFIX}{self.id}"
+
+
+class VoiceLibrary:
+    """The user's saved voices in one folder."""
+
+    def __init__(self, folder: Optional[str] = None) -> None:
+        self.folder = folder or saved_voices_dir()
+
+    def voices(self) -> list[SavedVoice]:
+        """Every saved voice by name. Folders that can't be read are left out and logged."""
+        if not os.path.isdir(self.folder):
+            return []
+        found = []
+        for name in os.listdir(self.folder):
+            if _ID.match(name):
+                try:
+                    found.append(self._read(name))
+                except (OSError, ValueError, TypeError) as error:
+                    _log.warning("The saved voice in %s can't be read: %r", name, error)
+        return sorted(found, key=lambda v: v.name.casefold())
+
+    def get(self, key: str) -> SavedVoice:
+        """The voice named by an id, its "library:" key, or its name in any case. Raises ValueError."""
+        wanted = key.removeprefix(LIBRARY_PREFIX)
+        for voice in self.voices():
+            if voice.id == wanted or voice.name.casefold() == wanted.casefold():
+                return voice
+        raise ValueError("That saved voice isn't on this PC any more. Choose another voice.")
+
+    def sample_path(self, voice: SavedVoice) -> str:
+        """The voice's recording."""
+        return os.path.join(self.folder, voice.id, _SAMPLE_FILE)
+
+    def fingerprint(self, voice: SavedVoice) -> str:
+        """Changes when the voice's recording or its text changes."""
+        return digest(voice.id, voice.text, file_stamp(self.sample_path(voice))[1:])
+
+    def reference(self, voice: SavedVoice, rate: int) -> ReferenceClip:
+        """The recording and its words, as cloning engines take them."""
+        return ReferenceClip(load_audio(self.sample_path(voice), rate), voice.words or None)
+
+    def save(
+        self, name: str, audio: np.ndarray, rate: int, words: list[dict[str, Any]], language: str,
+        source: str, permission: bool,
+    ) -> SavedVoice:
+        """Add a voice from a mono recording and the words in it. Raises ValueError with what to
+        change when the recording, the name, or the permission isn't good enough."""
+        name = self.checked_name(name)
+        if not permission:
+            raise ValueError("Confirm that you have permission to use this voice.")
+        if source not in SOURCES:
+            raise ValueError(f"Unknown source for a voice: {source}.")
+        audio = np.asarray(audio, dtype=np.float32).ravel()
+        peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+        if peak < _SILENT_PEAK:
+            raise ValueError("The recording is silent. Check the microphone, or choose another recording.")
+        if not words:
+            raise ValueError("No clear speech was heard in the recording. Use one where only this person speaks.")
+        if audio.size < MIN_SAMPLE_S * rate:
+            raise ValueError(f"The recording is too short. Use at least {MIN_SAMPLE_S:g} seconds of clear speech.")
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        voice = SavedVoice(
+            id=uuid.uuid4().hex[:12], name=name, language=language,
+            text="".join(str(w["word"]) for w in words).strip(), seconds=round(audio.size / rate, 2),
+            source=source, permission=now, created=now, words=list(words),
+        )
+        folder = os.path.join(self.folder, voice.id)
+        try:
+            os.makedirs(folder)
+            with replacing(os.path.join(folder, _SAMPLE_FILE)) as pending:
+                sf.write(pending, _resample(audio * (_PEAK / peak), rate), SAMPLE_RATE, subtype="PCM_16")
+            write_json(os.path.join(folder, _VOICE_FILE), asdict(voice))
+        except OSError:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return voice
+
+    def rename(self, key: str, name: str) -> SavedVoice:
+        """Give a saved voice another name."""
+        voice = self.get(key)
+        voice.name = self.checked_name(name, voice.id)
+        write_json(os.path.join(self.folder, voice.id, _VOICE_FILE), asdict(voice))
+        return voice
+
+    def remove(self, key: str) -> None:
+        """Delete a saved voice and its recording."""
+        shutil.rmtree(os.path.join(self.folder, self.get(key).id))
+
+    def checked_name(self, name: str, own_id: str = "") -> str:
+        """The name without stray spaces; ValueError when it is empty, too long, or taken."""
+        name = " ".join(name.split())
+        if not name:
+            raise ValueError("Give the voice a name.")
+        if len(name) > MAX_NAME_LENGTH:
+            raise ValueError(f"Use a name of at most {MAX_NAME_LENGTH} characters.")
+        if any(v.name.casefold() == name.casefold() and v.id != own_id for v in self.voices()):
+            raise ValueError(f"You already have a voice called {name}. Choose another name.")
+        return name
+
+    def _read(self, voice_id: str) -> SavedVoice:
+        voice = SavedVoice(**read_json(os.path.join(self.folder, voice_id, _VOICE_FILE)))
+        if voice.id != voice_id or not os.path.isfile(self.sample_path(voice)):
+            raise ValueError("its files don't belong together")
+        return voice
+
+
+def best_part(audio: np.ndarray, rate: int, segments: list[Any]) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """The stretch of a recording that says the most within MAX_SAMPLE_S, and its words, timed from
+    the stretch's start. `segments` is the recording's transcript with word times; without any words
+    the whole recording comes back."""
+    words = [w for segment in segments for w in segment.get("words") or []]
+    best: list[Any] = []
+    first = 0
+    for last, word in enumerate(words):
+        while word["end"] - words[first]["start"] > MAX_SAMPLE_S:
+            first += 1
+        if _spoken_seconds(words[first: last + 1]) > _spoken_seconds(best):
+            best = words[first: last + 1]
+    if not best:
+        return audio, []
+    start = max(0.0, best[0]["start"] - 0.1)
+    end = min(audio.size / rate, best[-1]["end"] + 0.2)
+    part = audio[int(start * rate): int(end * rate)]
+    return part, [{"word": w["word"], "start": w["start"] - start, "end": w["end"] - start} for w in best]
+
+
+def _spoken_seconds(words: list[Any]) -> float:
+    """How much of a run of words is speech rather than pauses."""
+    return sum(w["end"] - w["start"] for w in words)
+
+
+def _resample(audio: np.ndarray, rate: int) -> np.ndarray:
+    """The recording at the library's rate."""
+    if rate == SAMPLE_RATE:
+        return audio
+    length = max(1, round(audio.size * SAMPLE_RATE / rate))
+    return np.interp(np.linspace(0, audio.size - 1, length), np.arange(audio.size), audio).astype(np.float32)

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from ccgen.engines.translation import argos_engine
 from ccgen.engines.translation.argos_engine import ArgosEngine
 
 
@@ -47,6 +48,25 @@ class TestArgosEngine:
                 ) as mock_update:
                     t.ensure_model()
                     mock_update.assert_not_called()
+
+    def test_a_package_is_fetched_installed_and_its_archive_deleted(self, tmp_path):
+        pkg = MagicMock(from_code="en", to_code="es", package_version="1.9", links=["https://example.com/en_es"])
+        archive = tmp_path / "translate-en_es-1.9.argosmodel"
+
+        def fetch(links, path):
+            assert (links, path) == (pkg.links, str(archive))
+            archive.write_bytes(b"package")
+
+        with (
+            patch.object(argos_engine.argostranslate.package, "update_package_index"),
+            patch.object(argos_engine.argostranslate.package, "get_available_packages", return_value=[pkg]),
+            patch.object(argos_engine.argostranslate.package, "install_from_path") as install,
+            patch.object(argos_engine.argostranslate.settings, "downloads_dir", tmp_path),
+            patch.object(argos_engine, "download_archive", side_effect=fetch),
+        ):
+            argos_engine.install_route("en", "es")
+        install.assert_called_once_with(archive)
+        assert not archive.exists()
 
     def test_translate_without_ensure_raises(self, sample_segments):
         t = ArgosEngine()

@@ -1,24 +1,28 @@
-# download_progress.py - routes third-party model-download byte progress (Hugging Face Hub,
-# faster-whisper, argostranslate) to a single per-thread callback so the UI can show a real
-# download percentage instead of a generic "downloading..." spinner.
+# download_progress.py - model downloads that report their bytes and continue where they stopped
+#
+# Byte progress of the libraries' own downloads (Hugging Face Hub, faster-whisper) goes to a single
+# per-thread callback, so the UI can show a percentage instead of a generic "downloading..."
+# spinner. The Hub continues an interrupted file by itself; the files the app fetches from elsewhere
+# (Kokoro, the Argos translation packages) are kept as .part files and do the same here.
 
 import hashlib
+import http.client
 import importlib
 import logging
 import os
-import tempfile
+import sys
 import threading
 import time
+import urllib.error
 import urllib.request
+import zipfile
 from contextlib import contextmanager
-from typing import Callable, Iterator, Optional, TypeVar
+from typing import Any, Callable, Iterator, Optional, Sequence, TypeVar
 
-import argostranslate.networking as argos_networking
-import faster_whisper.utils as fw_utils
-from huggingface_hub import constants as hf_constants
 from tqdm.auto import tqdm as base_tqdm
 
 from ccgen.utils.callbacks import JobCancelled
+from ccgen.utils.files import replace_file
 
 _log = logging.getLogger(__name__)
 
@@ -33,8 +37,12 @@ _HF_DOWNLOAD_CHUNK_SIZE = 1 * 1024 * 1024
 # unlike before, when huggingface_hub/faster-whisper reported through tqdm.update() only a
 # handful of times per download and any throttle here silently dropped nearly all of them.
 _REPORT_INTERVAL_S = 0.2
-_CHUNK_SIZE = 65536
 _FILE_CHUNK_SIZE = 1024 * 1024
+_TIMEOUT_S = 60
+# A connection that breaks is opened again this often, after a pause that grows each time.
+_FETCH_TRIES = 4
+_FETCH_PAUSE_S = 2.0
+_RANGE_NOT_SATISFIABLE = 416
 _HF_RETRY_COUNT = 3
 _HF_RETRY_BACKOFF_S = 1.0
 
@@ -45,21 +53,6 @@ _state = threading.local()
 
 class DownloadCancelled(JobCancelled):
     """Raised from a progress callback to unwind a download the user cancelled mid-transfer."""
-
-
-# huggingface_hub._snapshot_download does `from .utils.tqdm import tqdm as hf_tqdm` at import
-# time, then explicitly passes a caller's tqdm_class straight through for the aggregate
-# byte-progress bar (snapshot_download() is what faster-whisper uses to fetch a Whisper
-# model, and multi-file transformers repos also route through it) - so patching only the
-# `huggingface_hub.utils.tqdm` submodule's own `tqdm` attribute below misses this module's
-# already-bound `hf_tqdm` name entirely, silently leaving Whisper downloads with no progress
-# and the UI stuck showing "queued" for the whole transfer.
-_hf_snapshot_module = importlib.import_module("huggingface_hub._snapshot_download")
-
-# huggingface_hub/utils/__init__.py re-exports the `tqdm` class under the same name as this
-# submodule, shadowing it on the package object. `importlib` fetches the real module from
-# sys.modules so patching its `tqdm` attribute reaches every hf_hub_download() call site.
-_hf_tqdm_module = importlib.import_module("huggingface_hub.utils.tqdm")
 
 
 class _ReportingTqdm(base_tqdm):
@@ -132,60 +125,95 @@ def _maybe_cancel(cancel_check: Optional[Callable[[], bool]]) -> None:
 
 
 def download_file(url: str, destination: str, size: int, sha256: str) -> None:
-    """Stream `url` into `destination`, verifying its size and SHA-256 before publishing it.
+    """Fetch `url` into `destination`, which appears only once its size and SHA-256 are right.
 
-    Reports bytes to the callback of the enclosing download_progress() block and stops at the
-    next chunk once the enclosing cancellable() flag is set. The file appears at `destination`
-    only after it verified, so an interrupted download never looks complete.
+    Reports bytes to the callback of the enclosing download_progress() block and stops at the next
+    chunk once the enclosing cancellable() flag is set. What arrived is kept, so the next call goes
+    on from there.
     """
-    directory = os.path.dirname(destination)
-    os.makedirs(directory, exist_ok=True)
-    fd, pending = tempfile.mkstemp(prefix=".download-", dir=directory)
+    def is_whole(path: str) -> bool:
+        with open(path, "rb") as fh:
+            return os.path.getsize(path) == size and hashlib.file_digest(fh, "sha256").hexdigest() == sha256
+
+    _download([url], destination, is_whole)
+
+
+def download_archive(urls: Sequence[str], destination: str) -> None:
+    """Fetch a zip archive from the first of `urls` that has it, like download_file(). The archive's
+    own checksums show whether it is whole."""
+    def is_whole(path: str) -> bool:
+        try:
+            with zipfile.ZipFile(path) as archive:
+                return archive.testzip() is None
+        except zipfile.BadZipFile:
+            return False
+
+    _download([url for url in urls if url.startswith("https://")], destination, is_whole)
+
+
+def _download(urls: Sequence[str], destination: str, is_whole: Callable[[str], bool]) -> None:
+    """Fetch a file from the first address that has it and publish it once `is_whole` agrees."""
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    part = f"{destination}.part"
+    error: Exception = RuntimeError(f"{os.path.basename(destination)} has no download address.")
+    for url in urls:
+        try:
+            continued = _fetch(url, part)
+            if not is_whole(part) and continued:
+                # The first part came from an older or damaged copy: begin again without it.
+                os.unlink(part)
+                _fetch(url, part)
+            if is_whole(part):
+                replace_file(part, destination)
+                return
+            os.unlink(part)
+            error = RuntimeError(f"Downloaded {os.path.basename(destination)} is damaged; please try again.")
+        except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as e:
+            error = e
+    raise error
+
+
+def _fetch(url: str, part: str) -> bool:
+    """Download `url` into `part` after the bytes that are there already, connecting again when the
+    connection breaks. True when it continued bytes from an earlier call."""
+    begun = os.path.getsize(part) if os.path.exists(part) else 0
+    for attempt in range(1, _FETCH_TRIES + 1):
+        try:
+            _fetch_rest(url, part)
+            return begun > 0
+        except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError) as e:
+            refused = isinstance(e, urllib.error.HTTPError) and e.code < 500
+            if refused or attempt == _FETCH_TRIES:
+                raise
+            _log.warning("The download of %s broke off (attempt %d): %r", url, attempt, e)
+            time.sleep(_FETCH_PAUSE_S * attempt)
+    return begun > 0
+
+
+def _fetch_rest(url: str, part: str) -> None:
+    """One connection's worth of _fetch()."""
+    done = os.path.getsize(part) if os.path.exists(part) else 0
+    headers = {"User-Agent": "CC-Gen-Ultimate"}
+    if done:
+        headers["Range"] = f"bytes={done}-"
     try:
-        digest = hashlib.sha256()
-        done = 0
-        request = urllib.request.Request(url, headers={"User-Agent": "CC-Gen-Ultimate"})
-        with os.fdopen(fd, "wb") as output, urllib.request.urlopen(request, timeout=60) as response:
-            total = int(response.headers.get("Content-Length") or size)
+        response = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=_TIMEOUT_S)
+    except urllib.error.HTTPError as e:
+        if e.code == _RANGE_NOT_SATISFIABLE and done:
+            return  # nothing is left after the bytes that are here
+        raise
+    with response:
+        if response.status != http.client.PARTIAL_CONTENT:
+            done = 0  # the server sends the whole file
+        total = done + int(response.headers.get("Content-Length") or 0)
+        with open(part, "ab" if done else "wb") as output:
             while chunk := response.read(_FILE_CHUNK_SIZE):
                 output.write(chunk)
-                digest.update(chunk)
                 done += len(chunk)
                 _report_bytes(done, total)
                 _maybe_cancel(getattr(_state, "cancel_check", None))
-        if done != size or digest.hexdigest() != sha256:
-            raise RuntimeError(f"Downloaded {os.path.basename(destination)} is damaged; please try again.")
-        os.replace(pending, destination)
-    finally:
-        if os.path.exists(pending):
-            os.unlink(pending)
-
-
-def _streaming_get(url: str, retry_count: int = 3) -> Optional[bytes]:
-    """Drop-in replacement for argostranslate's `networking.get` that reports chunk progress."""
-    attempts = 0
-    while attempts <= retry_count:
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "ArgosTranslate"})
-            with urllib.request.urlopen(request) as response:
-                total = int(response.headers.get("Content-Length") or 0)
-                downloaded = 0
-                chunks: list[bytes] = []
-                while True:
-                    chunk = response.read(_CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-                    downloaded += len(chunk)
-                    _report_bytes(downloaded, total)
-                    _maybe_cancel(getattr(_state, "cancel_check", None))
-                return b"".join(chunks)
-        except DownloadCancelled:
-            raise
-        except Exception as e:
-            attempts += 1
-            _log.warning("Translation package download attempt failed: %r", e)
-    return None
+    if done < total:
+        raise ConnectionError(f"{url} stopped after {done} of {total} bytes.")
 
 
 def retry_hf_load(load_fn: Callable[[], _T], attempts: int = _HF_RETRY_COUNT) -> _T:
@@ -205,40 +233,49 @@ def retry_hf_load(load_fn: Callable[[], _T], attempts: int = _HF_RETRY_COUNT) ->
     raise last_error
 
 
+# (module, attribute, what stands in for it while a download reports its progress)
+#
+# huggingface_hub._snapshot_download binds tqdm to its own name at import time and passes it on
+# explicitly (snapshot_download() is what faster-whisper fetches a Whisper model with), so replacing
+# only huggingface_hub.utils.tqdm.tqdm would leave those downloads without progress and the UI
+# showing "queued" for the whole transfer.
+_REPLACED: tuple[tuple[str, str, Any], ...] = (
+    ("faster_whisper.utils", "disabled_tqdm", _ReportingTqdm),
+    ("huggingface_hub.utils.tqdm", "tqdm", _ReportingTqdm),
+    ("huggingface_hub._snapshot_download", "hf_tqdm", _ReportingTqdm),
+    ("huggingface_hub.constants", "DOWNLOAD_CHUNK_SIZE", _HF_DOWNLOAD_CHUNK_SIZE),
+)
+
+
 @contextmanager
 def download_progress(callback: Optional[Callable[[int, int], None]]) -> Iterator[None]:
     """Route byte-level model-download progress to `callback` for the current thread.
 
-    Patches faster-whisper's silent tqdm, Hugging Face Hub's default tqdm and download chunk
-    size, and argostranslate's downloader so any nested model download reports real, smooth
-    progress instead of staying silent or jumping in a few large steps.
+    Replaces faster-whisper's silent tqdm and Hugging Face Hub's default tqdm and download chunk
+    size, so any nested model download reports smooth progress instead of staying silent or
+    jumping in a few large steps. A library that isn't loaded can't be downloading, so it is left
+    alone and not loaded for this.
     """
     if callback is None:
         yield
         return
+    # snapshot_download() loads its module on first use, which may come after this.
+    importlib.import_module("huggingface_hub._snapshot_download")
     previous_callback = getattr(_state, "callback", None)
-    original_fw_tqdm = fw_utils.disabled_tqdm
-    original_hf_tqdm = _hf_tqdm_module.tqdm  # type: ignore[attr-defined]
-    original_hf_snapshot_tqdm = getattr(_hf_snapshot_module, "hf_tqdm", None)
-    original_argos_get = argos_networking.get
-    original_hf_chunk_size = hf_constants.DOWNLOAD_CHUNK_SIZE
     _state.callback = callback
-    fw_utils.disabled_tqdm = _ReportingTqdm
-    _hf_tqdm_module.tqdm = _ReportingTqdm  # type: ignore[attr-defined]
-    if original_hf_snapshot_tqdm is not None:
-        _hf_snapshot_module.hf_tqdm = _ReportingTqdm  # type: ignore[attr-defined]
-    argos_networking.get = _streaming_get
-    hf_constants.DOWNLOAD_CHUNK_SIZE = _HF_DOWNLOAD_CHUNK_SIZE
+    originals: list[tuple[Any, str, Any]] = []
+    for name, attribute, stand_in in _REPLACED:
+        # From sys.modules: huggingface_hub.utils exports a class named like its tqdm submodule.
+        module = sys.modules.get(name)
+        if module is not None and hasattr(module, attribute):
+            originals.append((module, attribute, getattr(module, attribute)))
+            setattr(module, attribute, stand_in)
     try:
         yield
     finally:
         _state.callback = previous_callback
-        fw_utils.disabled_tqdm = original_fw_tqdm
-        _hf_tqdm_module.tqdm = original_hf_tqdm  # type: ignore[attr-defined]
-        if original_hf_snapshot_tqdm is not None:
-            _hf_snapshot_module.hf_tqdm = original_hf_snapshot_tqdm  # type: ignore[attr-defined]
-        argos_networking.get = original_argos_get
-        hf_constants.DOWNLOAD_CHUNK_SIZE = original_hf_chunk_size
+        for module, attribute, original in originals:
+            setattr(module, attribute, original)
 
 
 @contextmanager

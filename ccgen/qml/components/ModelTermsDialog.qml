@@ -17,8 +17,6 @@ AppDialog {
     // The terms box grows with its text up to this height, then scrolls.
     readonly property real _termsMaxHeight: Math.max(96, (dialog.parent ? dialog.parent.height : 560) - 260)
 
-    signal accepted()
-
     title: dialog.terms.title
     width: Math.min(520, parent ? parent.width - 48 : 520)
     standardButtons: Dialog.Cancel
@@ -120,8 +118,7 @@ AppDialog {
                     var values = {}
                     values[dialog.terms.setting] = true
                     prefsController.saveSettings(values)
-                    dialog.close()
-                    dialog.accepted()
+                    dialog.accept()
                 }
             }
         }

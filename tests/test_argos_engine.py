@@ -1,10 +1,12 @@
 # test_argos_engine.py - unit tests for ccgen.engines.translation.argos_engine
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from ccgen.core import Segment
+from ccgen.engines.translation import argos_engine
 from ccgen.engines.translation.argos_engine import ArgosEngine
 
 
@@ -13,10 +15,25 @@ def _segment(text: str, seg_id: int = 0) -> Segment:
 
 
 class _FakePackage:
-    def __init__(self, from_code: str, to_code: str, archive_path: str = "archive.argosmodel") -> None:
+    def __init__(self, from_code: str, to_code: str) -> None:
         self.from_code = from_code
         self.to_code = to_code
-        self.download = MagicMock(return_value=archive_path)
+        self.package_version = "1.0"
+        self.links = [f"https://example.test/{from_code}_{to_code}.argosmodel"]
+
+
+@pytest.fixture
+def downloads(monkeypatch, tmp_path):
+    """Answers archive downloads with a small file, and lists the links asked for."""
+    asked: list[str] = []
+
+    def download_archive(urls, destination):
+        asked.extend(urls)
+        Path(destination).write_bytes(b"archive")
+
+    monkeypatch.setattr(argos_engine, "download_archive", download_archive)
+    monkeypatch.setattr(argos_engine.argostranslate.settings, "downloads_dir", tmp_path)
+    return asked
 
 
 class TestEnsureModelAlreadyInstalled:
@@ -45,9 +62,9 @@ class TestEnsureModelDownload:
     @patch("ccgen.engines.translation.argos_engine.download_progress")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.translate")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.package")
-    def test_downloads_and_installs(self, mock_package, mock_translate, mock_download_progress):
+    def test_downloads_and_installs(self, mock_package, mock_translate, mock_download_progress, downloads, tmp_path):
         mock_package.get_installed_packages.return_value = []
-        fake_pkg = _FakePackage("en", "es", archive_path="path/to/en_es.argosmodel")
+        fake_pkg = _FakePackage("en", "es")
         mock_package.get_available_packages.return_value = [fake_pkg]
         mock_translate.get_translation_from_codes.return_value = MagicMock()
 
@@ -55,13 +72,14 @@ class TestEnsureModelDownload:
         engine.ensure_model()
 
         mock_package.update_package_index.assert_called_once()
-        fake_pkg.download.assert_called_once()
-        mock_package.install_from_path.assert_called_once_with("path/to/en_es.argosmodel")
+        assert downloads == fake_pkg.links
+        mock_package.install_from_path.assert_called_once_with(tmp_path / "translate-en_es-1.0.argosmodel")
+        assert list(tmp_path.iterdir()) == []  # the archive is deleted once it is installed
 
     @patch("ccgen.engines.translation.argos_engine.download_progress")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.translate")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.package")
-    def test_wraps_download_in_progress_context(self, mock_package, mock_translate, mock_download_progress):
+    def test_wraps_download_in_progress_context(self, mock_package, mock_translate, mock_download_progress, downloads):
         mock_package.get_installed_packages.return_value = []
         fake_pkg = _FakePackage("en", "es")
         mock_package.get_available_packages.return_value = [fake_pkg]
@@ -76,7 +94,7 @@ class TestEnsureModelDownload:
     @patch("ccgen.engines.translation.argos_engine.download_progress")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.translate")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.package")
-    def test_progress_cb_messages(self, mock_package, mock_translate, mock_download_progress):
+    def test_progress_cb_messages(self, mock_package, mock_translate, mock_download_progress, downloads):
         mock_package.get_installed_packages.return_value = []
         fake_pkg = _FakePackage("en", "es")
         mock_package.get_available_packages.return_value = [fake_pkg]
@@ -188,16 +206,16 @@ class TestPivotThroughEnglish:
     @patch("ccgen.engines.translation.argos_engine.download_progress")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.translate")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.package")
-    def test_installs_both_legs_when_no_direct_pair(self, mock_package, mock_translate, mock_download_progress):
+    def test_installs_both_legs_when_no_direct_pair(self, mock_package, mock_translate, mock_download_progress, downloads):
         mock_package.get_installed_packages.return_value = []
-        ur_en, en_fr = _FakePackage("ur", "en", "ur_en"), _FakePackage("en", "fr", "en_fr")
+        ur_en, en_fr = _FakePackage("ur", "en"), _FakePackage("en", "fr")
         mock_package.get_available_packages.return_value = [ur_en, en_fr]
         mock_translate.get_translation_from_codes.return_value = MagicMock()
 
         ArgosEngine("ur", "fr").ensure_model()
 
-        installed = [c.args[0] for c in mock_package.install_from_path.call_args_list]
-        assert installed == ["ur_en", "en_fr"]
+        installed = [c.args[0].name for c in mock_package.install_from_path.call_args_list]
+        assert installed == ["translate-ur_en-1.0.argosmodel", "translate-en_fr-1.0.argosmodel"]
 
     @patch("ccgen.engines.translation.argos_engine.argostranslate.translate")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.package")
@@ -211,7 +229,7 @@ class TestPivotThroughEnglish:
 
     @patch("ccgen.engines.translation.argos_engine.argostranslate.translate")
     @patch("ccgen.engines.translation.argos_engine.argostranslate.package")
-    def test_missing_leg_reports_requested_pair(self, mock_package, mock_translate):
+    def test_missing_leg_reports_requested_pair(self, mock_package, mock_translate, downloads):
         mock_package.get_installed_packages.return_value = []
         mock_package.get_available_packages.return_value = [_FakePackage("ur", "en")]
 

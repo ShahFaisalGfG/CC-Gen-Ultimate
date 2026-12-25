@@ -17,7 +17,7 @@ def _subtitle(tmp_path, name="movie_ur.srt"):
 
 class TestConfig:
     def test_rejects_identical_scripts(self, tmp_path):
-        with pytest.raises(ValueError, match="two different"):
+        with pytest.raises(ValueError, match="already written in"):
             TransliterateConfig(input_path=str(tmp_path / "a.srt"), source_scheme="ur", target_scheme="ur")
 
     def test_rejects_pair_the_neural_engine_lacks(self, tmp_path):

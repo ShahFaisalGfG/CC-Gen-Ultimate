@@ -20,6 +20,7 @@ from ccgen.engines.speech.base import (
     REFERENCE_RATE,
     CloningEngine,
     ProgressCb,
+    ReferenceClip,
     StatusCb,
     finish_sentence,
     split_for_speech,
@@ -75,21 +76,25 @@ class XttsEngine(CloningEngine):
         """Sample rate of synthesized speech."""
         return int(self._model.config.audio.output_sample_rate)
 
-    @torch.inference_mode()
     def embed(self, audio: np.ndarray) -> np.ndarray:
         """Speaker embedding of one clip, used to tell speakers apart."""
+        return self._on_working_device(lambda: self._embed(audio))
+
+    @torch.inference_mode()
+    def _embed(self, audio: np.ndarray) -> np.ndarray:
+        """One embedding on the current device."""
         tensor = torch.from_numpy(audio.astype(np.float32)).unsqueeze(0).to(self._model.device)
         return self._model.get_speaker_embedding(tensor, REFERENCE_RATE).flatten().cpu().numpy()
 
     @torch.inference_mode()
-    def set_speakers(self, references: dict[int, list[np.ndarray]]) -> None:
+    def _register(self, references: dict[int, list[ReferenceClip]]) -> None:
         """Compute each speaker's conditioning from their reference clips."""
         config = self._model.config
         max_samples = REFERENCE_RATE * config.max_ref_len
         self._speakers = {}
         for speaker, clips in references.items():
             tensors = [
-                torch.from_numpy(clip[:max_samples].astype(np.float32)).unsqueeze(0).to(self._model.device)
+                torch.from_numpy(clip.audio[:max_samples].astype(np.float32)).unsqueeze(0).to(self._model.device)
                 for clip in clips
             ]
             gpt_latent = self._model.get_gpt_cond_latents(
@@ -99,11 +104,15 @@ class XttsEngine(CloningEngine):
             embedding = torch.stack([self._model.get_speaker_embedding(t, REFERENCE_RATE) for t in tensors]).mean(dim=0)
             self._speakers[speaker] = (gpt_latent, embedding)
 
-    @torch.inference_mode()
     def synthesize(self, text: str, speed: float = 1.0, speaker: int = 0) -> tuple[np.ndarray, int]:
         """Speak `text` in the registered speaker's cloned voice."""
         if speaker not in self._speakers:
             raise RuntimeError(f"No reference voice was registered for speaker {speaker}.")
+        return self._on_working_device(lambda: self._speak(text, speed, speaker))
+
+    @torch.inference_mode()
+    def _speak(self, text: str, speed: float, speaker: int) -> tuple[np.ndarray, int]:
+        """One line on the current device."""
         gpt_latent, embedding = self._speakers[speaker]
         spoken = finish_sentence(text, self.voice.language)
         spoken = spell_numbers(spoken, self._language) if spells_numbers(self._language) else spoken
@@ -139,15 +148,19 @@ class XttsEngine(CloningEngine):
         self.last_line_capped = True
         return wav.astype(np.float32), latents
 
-    @torch.inference_mode()
     def retime(self, text: str, speed: float, speaker: int = 0) -> tuple[np.ndarray, int]:
         """Re-speak the last line faster by stretching its GPT output and decoding it again.
 
         This is what XTTS does for `speed` anyway, but without rerunning the autoregressive GPT,
         the slow part of synthesis, so fitting a line into its time costs a fraction of a line.
         """
+        return self._on_working_device(lambda: self._retime(text, speed, speaker))
+
+    @torch.inference_mode()
+    def _retime(self, text: str, speed: float, speaker: int) -> tuple[np.ndarray, int]:
+        """One line decoded again on the current device; spoken anew when it isn't the last one."""
         if self._last_line is None or self._last_line[:2] != (text, speaker):
-            return self.synthesize(text, speed, speaker)
+            return self._speak(text, speed, speaker)
         _, embedding = self._speakers[speaker]
         pieces = []
         for latents in self._last_line[2]:

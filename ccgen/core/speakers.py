@@ -7,11 +7,12 @@
 # reference recording the model imitates.
 
 import logging
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
-from ccgen.core import Segment
+from ccgen.core import Segment, WordToken
+from ccgen.engines.speech.base import ReferenceClip
 
 _log = logging.getLogger(__name__)
 
@@ -30,6 +31,14 @@ REFERENCE_SECONDS = 12.0
 REFERENCE_PAD_S = 0.25
 # Embedding every cue of a long film adds little; the longest ones decide the speakers.
 MAX_EMBEDDED_CUES = 300
+
+# Pitch is measured on short voiced stretches of a speaker's longest cues, within the range of
+# speaking voices; a stretch counts as voiced when it repeats itself this closely.
+_PITCH_FRAME_S = 0.05
+_PITCH_RANGE_HZ = (70.0, 350.0)
+_PITCH_CUES = 6
+_PITCH_FRAMES = 10
+_VOICED_SHARE = 0.5
 
 Embed = Callable[[np.ndarray], np.ndarray]
 
@@ -70,21 +79,58 @@ def reference_clips(
     audio: np.ndarray,
     rate: int,
     speakers: list[int],
-) -> dict[int, list[np.ndarray]]:
-    """Collect up to REFERENCE_SECONDS of each speaker's longest, loudest cues."""
-    references: dict[int, list[np.ndarray]] = {}
+    words: Optional[Sequence[WordToken]] = None,
+) -> dict[int, list[ReferenceClip]]:
+    """Collect up to REFERENCE_SECONDS of each speaker's longest, loudest cues.
+
+    `words` is the recording's transcript, when there is one: each clip then carries its own words,
+    so a cloning engine doesn't have to transcribe it again.
+    """
+    references: dict[int, list[ReferenceClip]] = {}
     for speaker in sorted(set(speakers)):
         members = [cue for cue, s in zip(cues, speakers) if s == speaker]
-        clips = sorted((_cut(audio, rate, cue, REFERENCE_PAD_S) for cue in members), key=_clip_score, reverse=True)
-        chosen: list[np.ndarray] = []
+        cut = [(_cut(audio, rate, cue, REFERENCE_PAD_S), max(0.0, cue["start"] - REFERENCE_PAD_S)) for cue in members]
+        chosen: list[ReferenceClip] = []
         total = 0.0
-        for clip in clips:
+        for clip, start in sorted(cut, key=lambda c: _clip_score(c[0]), reverse=True):
             if total >= REFERENCE_SECONDS or not clip.size:
                 break
-            chosen.append(clip)
+            chosen.append(ReferenceClip(clip, _words_in(words, start, start + clip.size / rate)))
             total += clip.size / rate
-        references[speaker] = chosen or [audio[: int(REFERENCE_SECONDS * rate)]]
+        references[speaker] = chosen or [ReferenceClip(audio[: int(REFERENCE_SECONDS * rate)])]
     return references
+
+
+def voice_pitch(
+    cues: list[Segment], speakers: list[int], speaker: int, audio: np.ndarray, rate: int,
+) -> Optional[float]:
+    """About how high a speaker's voice is, in Hz, or None when it can't be told."""
+    members = sorted((c for c, s in zip(cues, speakers) if s == speaker), key=lambda c: c["start"] - c["end"])
+    size = int(_PITCH_FRAME_S * rate)
+    shortest, longest = int(rate / _PITCH_RANGE_HZ[1]), int(rate / _PITCH_RANGE_HZ[0])
+    found: list[float] = []
+    for cue in members[:_PITCH_CUES]:
+        clip = _cut(audio, rate, cue)
+        for start in range(0, clip.size - size, size):
+            frame = clip[start: start + size] - np.mean(clip[start: start + size])
+            spectrum = np.fft.rfft(frame, 2 * size)
+            similar = np.fft.irfft(np.abs(spectrum) ** 2)[:longest]
+            if similar.size <= shortest or similar[0] <= 1e-4:
+                continue  # silence
+            lag = shortest + int(np.argmax(similar[shortest:]))
+            if similar[lag] > _VOICED_SHARE * similar[0]:
+                found.append(rate / lag)
+    return float(np.median(found)) if len(found) >= _PITCH_FRAMES else None
+
+
+def _words_in(words: Optional[Sequence[WordToken]], start: float, end: float) -> Optional[list[WordToken]]:
+    """The words heard between two times, timed from the first of them (None without a transcript)."""
+    if words is None:
+        return None
+    return [
+        WordToken(word=w["word"], start=w["start"] - start, end=w["end"] - start)
+        for w in words if w["end"] > start and w["start"] < end
+    ]
 
 
 def _cut(audio: np.ndarray, rate: int, cue: Segment, pad: float = 0.0) -> np.ndarray:

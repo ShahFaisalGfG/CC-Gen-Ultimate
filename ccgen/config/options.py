@@ -38,8 +38,10 @@ def option_lists() -> dict[str, list]:
         "dub_qualities": [{"label": label, "code": code, "hint": hint}
                           for label, code, hint in DubbingDefaults.QUALITIES],
         "dub_speakers": _as_items(DubbingDefaults.SPEAKERS),
+        "dub_outputs": _as_items(DubbingDefaults.OUTPUTS),
+        "dub_backgrounds": _as_items(DubbingDefaults.BACKGROUNDS),
         "voices": [
-            {"key": v.key, "engine": v.engine, "language": v.language, "label": v.label} for v in VOICES
+            {"key": v.key, "engine": v.engine, "language": v.language, "label": v.label, "use": v.use} for v in VOICES
         ],
         "devices": _as_items(ComputeDefaults.DEVICES),
         "compute_types": ComputeDefaults.SUPPORTED_COMPUTE_TYPES,
@@ -69,6 +71,7 @@ def setting_choices() -> dict[str, tuple[Any, ...]]:
         "dubbing.mode": tuple(code for _, code, _ in DubbingDefaults.MODES),
         "dubbing.speakers": tuple(code for _, code in DubbingDefaults.SPEAKERS),
         "dubbing.output": tuple(code for _, code in DubbingDefaults.OUTPUTS),
+        "dubbing.background": tuple(code for _, code in DubbingDefaults.BACKGROUNDS),
         "dubbing.device": tuple(code for _, code in DubbingDefaults.DEVICES),
         "dubbing.quality": tuple(code for _, code, _ in DubbingDefaults.QUALITIES),
         "performance.profile": ("", *(p.key for p in PROFILE_CHOICES)),

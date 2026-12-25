@@ -1,6 +1,6 @@
 # prefs_ctrl.py - preferences controller (HTTP client of the embedded API)
 
-from typing import Any
+from typing import Any, Optional
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
@@ -37,10 +37,11 @@ class PrefsController(QObject):
     settingsChanged = Signal()
     saveFinished = Signal(bool, str)  # (success, error message)
 
-    def __init__(self, base_url: str, parent=None):
+    def __init__(self, base_url: str, parent=None, settings: Optional[dict[str, Any]] = None):
+        """`settings` are the saved ones, shown until the engines answer."""
         super().__init__(parent)
         self._api = ApiClient(base_url, self)
-        self._settings: dict[str, Any] = get_default_settings()
+        self._settings: dict[str, Any] = settings or get_default_settings()
         self.loadSettings()
 
     # ── Saved settings ───────────────────────────────────────────────────────
@@ -224,7 +225,7 @@ class PrefsController(QObject):
     def translitSourceOptions(self) -> list:
         """Scripts the Transliterate tab, workflow steps, and its default in Preferences convert from;
         "auto" uses the script of each subtitle's language."""
-        automatic = ("Automatic (from the subtitle's language)", TransliterationDefaults.SOURCE_AUTO)
+        automatic = ("Automatic (from the text's language)", TransliterationDefaults.SOURCE_AUTO)
         return _items([automatic] + TransliterationDefaults.SCHEMES)
 
     @Property(list, constant=True)
@@ -256,6 +257,11 @@ class PrefsController(QObject):
     def dubOutputOptions(self) -> list:
         """Where the dub goes: a new track in a copy of the media, or a separate WAV file."""
         return _items(DubbingDefaults.OUTPUTS)
+
+    @Property(list, constant=True)
+    def backgroundOptions(self) -> list:
+        """What happens to the music and effects behind the original voices."""
+        return _items(DubbingDefaults.BACKGROUNDS)
 
     @Property(list, constant=True)
     def dubDeviceOptions(self) -> list:

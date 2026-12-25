@@ -18,10 +18,6 @@ FocusScope {
     // What the empty queue explains, one step per line, for this tab.
     // What this tab takes, e.g. "video or audio file", for the empty queue's prompt.
     property string fileNoun: "video, audio, or subtitle file"
-    // Tabs a finished file's outputs can be handed to: [{ key, label }].
-    property var sendTargets: []
-    // True on the Dub tab, where a media row can be paired with the subtitle it speaks.
-    property bool allowCompanion: false
     // True while the tab runs its queue (a row can't be run again until it ends).
     property bool busy: false
     // Languages a subtitle row's picker offers ([{ label, code }]), and whether the tab needs one.
@@ -34,8 +30,6 @@ FocusScope {
     signal revealRequested(string path)
     signal stopScanRequested()
     signal clearRequested()
-    signal sendRequested(string target, string path, var outputs)
-    signal companionRequested(int row)
     signal retryRequested(string path)
     signal copyRequested(string text)
     signal openLogRequested()
@@ -293,32 +287,10 @@ FocusScope {
             enabled: contextMenu.outputs.length > 0
             onTriggered: root.revealRequested(contextMenu.outputs[0])
         }
-        AppMenu {
-            title: "Send the result to"
-            enabled: contextMenu.outputs.length > 0 && root.sendTargets.length > 0
-            Repeater {
-                model: root.sendTargets
-                delegate: AppMenuItem {
-                    required property var modelData
-                    text: modelData.label
-                    onTriggered: root.sendRequested(modelData.key, contextMenu.info.path, contextMenu.outputs)
-                }
-            }
-        }
-        AppMenuItem {
-            text: "Choose subtitle to speak..."
-            visible: root.allowCompanion && contextMenu.info.kind !== "subtitle"
-            onTriggered: root.companionRequested(contextMenu.row)
-        }
-        AppMenuItem {
-            text: "Transcribe instead"
-            visible: root.allowCompanion && (contextMenu.info.companion || "").length > 0
-            onTriggered: root.fileModel.setCompanion(contextMenu.row, "")
-        }
         // The same choice as the row's picker, reachable from the keyboard (Menu or Shift+F10).
         AppMenu {
             title: "Language"
-            enabled: contextMenu.info.kind === "subtitle" || (contextMenu.info.companion || "").length > 0
+            enabled: contextMenu.info.kind === "subtitle"
             AppMenuItem {
                 text: "Auto (from the file name)"
                 enabled: (contextMenu.info.language || "").length > 0

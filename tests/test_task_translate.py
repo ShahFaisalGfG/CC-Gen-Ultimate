@@ -150,7 +150,7 @@ class TestRun:
         assert result.success, result.error
         assert result.warnings == [
             "2 line(s) may not say the same as the original (subtitle 1, 2). "
-            "Review them, or try another translation model in Preferences."
+            "Review them, or try another translation model in Settings > Advanced."
         ]
 
     def test_faithful_lines_raise_no_note(self, tmp_path, engine):

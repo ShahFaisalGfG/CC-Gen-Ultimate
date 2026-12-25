@@ -1,4 +1,4 @@
-# test_single_instance.py - a later launch hands its files to the open window, and where they go
+# test_single_instance.py - a later launch hands its files to the open window
 
 import json
 import msvcrt
@@ -12,22 +12,10 @@ from PySide6.QtCore import QByteArray, QCoreApplication
 from PySide6.QtNetwork import QLocalSocket
 
 from ccgen.utils import single_instance
-from ccgen.utils.launch import LaunchPlan, LaunchRequest, parse_arguments, plan_launch
+from ccgen.utils.launch import LaunchRequest, parse_arguments
 from ccgen.utils.single_instance import SingleInstance
 
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-# What the tab controllers take (task_tabs.py, workflow_ctrl.py): Generate needs video or audio,
-# the other tabs take subtitle files too.
-_MEDIA = {".mp4", ".mkv", ".mp3", ".wav"}
-_SUBTITLES = {".srt", ".vtt", ".ass"}
-_ACCEPTED = {
-    "generate": _MEDIA,
-    "translate": _MEDIA | _SUBTITLES,
-    "transliterate": _MEDIA | _SUBTITLES,
-    "dub": _MEDIA | _SUBTITLES,
-    "workflow": _MEDIA | _SUBTITLES,
-}
 
 # The open window and each later launch run in processes of their own, as they do in use: PySide6
 # holds the GIL inside QLocalSocket's waitFor* calls, so a sender on a thread of the window's
@@ -143,43 +131,6 @@ class TestParseArguments:
 
     def test_folders_are_kept(self, tmp_path):
         assert parse_arguments([str(tmp_path)]).paths == (str(tmp_path),)
-
-
-class TestPlanLaunch:
-    def test_media_goes_to_generate_and_subtitles_to_translate(self):
-        plan = plan_launch(LaunchRequest("", ("a.mp4", "a_en.srt", "b.MP3", "b.vtt")), _ACCEPTED)
-        assert plan == LaunchPlan("generate", {"generate": ("a.mp4", "b.MP3"), "translate": ("a_en.srt", "b.vtt")})
-
-    def test_subtitle_files_alone_open_translate_not_generate(self):
-        plan = plan_launch(LaunchRequest("", ("a_en.srt",)), _ACCEPTED)
-        assert plan == LaunchPlan("translate", {"translate": ("a_en.srt",)})
-
-    def test_the_first_file_decides_the_tab_shown(self):
-        assert plan_launch(LaunchRequest("", ("a_en.srt", "a.mp4")), _ACCEPTED).tab == "translate"
-
-    @pytest.mark.parametrize("tab", ["translate", "transliterate", "dub", "workflow"])
-    def test_a_named_tab_takes_every_file_it_can(self, tab):
-        plan = plan_launch(LaunchRequest(tab, ("a_en.srt", "a.mp4")), _ACCEPTED)
-        assert plan == LaunchPlan(tab, {tab: ("a_en.srt", "a.mp4")})
-
-    def test_files_a_named_tab_cannot_take_go_to_their_default_tab(self):
-        plan = plan_launch(LaunchRequest("generate", ("a.mp4", "a_en.srt")), _ACCEPTED)
-        assert plan == LaunchPlan("generate", {"generate": ("a.mp4",), "translate": ("a_en.srt",)})
-
-    def test_a_named_tab_that_got_nothing_is_not_shown(self):
-        plan = plan_launch(LaunchRequest("generate", ("a_en.srt",)), _ACCEPTED)
-        assert plan == LaunchPlan("translate", {"translate": ("a_en.srt",)})
-
-    def test_folders_and_unknown_types_go_to_the_named_tab_or_generate(self):
-        assert plan_launch(LaunchRequest("", ("C:\\Season 1", "notes.txt")), _ACCEPTED).files == {
-            "generate": ("C:\\Season 1", "notes.txt")}
-        assert plan_launch(LaunchRequest("dub", ("C:\\Season 1",)), _ACCEPTED).files == {"dub": ("C:\\Season 1",)}
-
-    def test_a_tab_without_files_is_still_shown(self):
-        assert plan_launch(LaunchRequest("transliterate"), _ACCEPTED) == LaunchPlan("transliterate", {})
-
-    def test_a_bare_launch_changes_nothing(self):
-        assert plan_launch(LaunchRequest(), _ACCEPTED) == LaunchPlan("", {})
 
 
 # ── The pipe between launches ────────────────────────────────────────────────

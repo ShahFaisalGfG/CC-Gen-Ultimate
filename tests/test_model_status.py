@@ -85,7 +85,7 @@ class TestTranslationPairCached:
     def test_explicit_source_requires_exact_match(self):
         installed = [_FakePackage("en", "es")]
         with patch(
-            "ccgen.utils.model_status.argostranslate.package.get_installed_packages",
+            "argostranslate.package.get_installed_packages",
             return_value=installed,
         ):
             assert translation_pair_cached("en", "es") is True
@@ -94,7 +94,7 @@ class TestTranslationPairCached:
     def test_empty_source_matches_any_installed_target(self):
         installed = [_FakePackage("fr", "es")]
         with patch(
-            "ccgen.utils.model_status.argostranslate.package.get_installed_packages",
+            "argostranslate.package.get_installed_packages",
             return_value=installed,
         ):
             assert translation_pair_cached("", "es") is True
@@ -102,7 +102,7 @@ class TestTranslationPairCached:
 
     def test_get_installed_packages_exception_returns_false(self):
         with patch(
-            "ccgen.utils.model_status.argostranslate.package.get_installed_packages",
+            "argostranslate.package.get_installed_packages",
             side_effect=RuntimeError("packages index unreadable"),
         ):
             assert translation_pair_cached("en", "es") is False

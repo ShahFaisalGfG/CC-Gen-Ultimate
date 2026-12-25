@@ -2,8 +2,10 @@
 
 import json
 
+import pytest
+
 import ccgen.utils.settings as settings_module
-from ccgen.config.defaults import get_default_settings
+from ccgen.config.defaults import SETTINGS_VERSION, DubbingDefaults, get_default_settings
 from ccgen.utils.settings import (
     get_settings_file,
     load_settings,
@@ -72,13 +74,22 @@ class TestLoadSettings:
             "auto", "auto", "auto")
         assert result["translation"]["engine"] == "nllb"
         assert result["dubbing"]["xtts_terms_accepted"] is True
-        assert result["version"] == 2
+        assert result["version"] == SETTINGS_VERSION
 
     def test_current_files_are_not_migrated_again(self, monkeypatch, tmp_path):
         fake_path = _redirect_settings_file(monkeypatch, tmp_path)
         with open(fake_path, "w", encoding="utf-8") as fh:
-            json.dump({"version": 2, "model": {"name": "base"}}, fh)
-        assert load_settings()["model"]["name"] == "base"
+            json.dump({"version": SETTINGS_VERSION, "model": {"name": "base"}, "dubbing": {"output": "track"}}, fh)
+        result = load_settings()
+        assert result["model"]["name"] == "base" and result["dubbing"]["output"] == "track"
+
+    @pytest.mark.parametrize("saved, now", [("track", DubbingDefaults.DEFAULT_OUTPUT), ("wav", "wav")])
+    def test_version_2_files_follow_the_new_default_for_the_dubs_audio(self, monkeypatch, tmp_path, saved, now):
+        fake_path = _redirect_settings_file(monkeypatch, tmp_path)
+        with open(fake_path, "w", encoding="utf-8") as fh:
+            json.dump({"version": 2, "model": {"name": "base"}, "dubbing": {"output": saved}}, fh)
+        result = load_settings()
+        assert result["dubbing"]["output"] == now and result["model"]["name"] == "base"
 
     def test_drops_options_removed_since_the_file_was_written(self, monkeypatch, tmp_path):
         fake_path = _redirect_settings_file(monkeypatch, tmp_path)

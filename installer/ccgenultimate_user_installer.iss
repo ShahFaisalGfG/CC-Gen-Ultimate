@@ -283,10 +283,11 @@ Filename: "{sys}\regsvr32.exe"; Parameters: "/s /u ""{app}\ccgen_shell.dll"""; F
 
 [UninstallDelete]
 ; Installed files are removed by the uninstaller itself. This user's settings, workflows, update
-; state, and logs (Roaming) and the downloaded updates, translation models, and voices (Local) go
-; too. The Hugging Face, Argos, and Coqui caches other programs can share stay, and so do the
-; subtitles and dubbed files the app made. Folders go only when empty, so a folder that held other
-; files keeps them.
+; state, and logs (Roaming) and the downloaded updates, translation models, and stock voices (Local)
+; go too. Projects and saved voices are the user's own work: they go only when the user says so
+; (InitializeUninstall). The Hugging Face, Argos, and Coqui caches other programs can share stay, and
+; so do the subtitles and dubbed files the app made. Folders go only when empty, so a folder that
+; held other files keeps them.
 Type: files; Name: "{userappdata}\{#MyAppName}\settings.json"
 Type: files; Name: "{userappdata}\{#MyAppName}\settings.json.tmp"
 Type: files; Name: "{userappdata}\{#MyAppName}\workflows.json"
@@ -295,7 +296,12 @@ Type: files; Name: "{userappdata}\{#MyAppName}\updates.json"
 Type: files; Name: "{userappdata}\{#MyAppName}\updates.json.tmp"
 Type: filesandordirs; Name: "{userappdata}\{#MyAppName}\logs"
 Type: dirifempty; Name: "{userappdata}\{#MyAppName}"
-Type: filesandordirs; Name: "{localappdata}\{#MyAppName}"
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\updates"
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\translation"
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\voices"
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\voice-samples"
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\in-use"
+Type: dirifempty; Name: "{localappdata}\{#MyAppName}"
 Type: dirifempty; Name: "{app}"
 
 #include "shared.iss"
@@ -305,6 +311,38 @@ function SystemInstallExists(): Boolean;
 var S: String;
 begin
   Result := RegQueryStringValue(HKLM, 'SOFTWARE\gfgRoyal\CC-Gen-Ultimate', 'InstallPath', S);
+end;
+
+var
+  DeleteOwnWork: Boolean;
+
+// One of the two folders that hold the user's own work: projects and my-voices.
+function OwnWorkDir(const Name: String): String;
+begin
+  Result := ExpandConstant('{localappdata}\{#MyAppName}\') + Name;
+end;
+
+// Asks what to do with the user's projects and saved voices. A silent uninstall, such as the one the
+// system installer runs, keeps them.
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if UninstallSilent() or not (DirExists(OwnWorkDir('projects')) or DirExists(OwnWorkDir('my-voices'))) then
+    Exit;
+  DeleteOwnWork := MsgBox(
+    'Also delete your CC-Gen-Ultimate projects and saved voices?' + #13#10#13#10 +
+    'Your finished videos and subtitles stay either way.',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+<event('CurUninstallStepChanged')>
+procedure RemoveOwnWork(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usUninstall) and DeleteOwnWork then
+  begin
+    DelTree(OwnWorkDir('projects'), True, True, True);
+    DelTree(OwnWorkDir('my-voices'), True, True, True);
+  end;
 end;
 
 function InitializeSetup(): Boolean;
@@ -324,7 +362,7 @@ procedure InitializeWizard();
 begin
   WizardForm.WelcomeLabel2.Caption :=
     'This wizard will guide you through the installation of {#MyAppName}.'#13#13 +
-    'CC-Gen-Ultimate transcribes, translates, and transliterates video and audio files into subtitles on this PC; your media never leaves it.'#13#13 +
+    'CC-Gen-Ultimate captions, translates, transliterates, and dubs your videos and audio on this PC; your media never leaves it.'#13#13 +
     'It is recommended that you close all other applications before continuing.';
 end;
 

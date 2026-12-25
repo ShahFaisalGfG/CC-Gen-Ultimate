@@ -6,6 +6,9 @@ $SelfTestTimeoutSec = 300
 # GitHub refuses release files of 2 GiB or more, so a larger installer is split into parts and a
 # larger portable archive into volumes, each at most this size.
 $ReleaseFileLimit = 2000000000
+# What Inno Setup's LZMA2 leaves of the bundle (6.06 GB became 2.30 GB), to tell before compressing
+# for an hour whether an installer will pass the limit.
+$CompressedShare = 0.38
 
 # One installer can carry only one PyTorch build, and each GPU family needs its own, so every
 # build targets one:
@@ -242,10 +245,11 @@ function Invoke-InstallerBuild {
     .SYNOPSIS
         Compiles an installer script and returns its files: the exe, then any -N.bin parts in order.
     .DESCRIPTION
-        An installer at or above $ReleaseFileLimit is compiled again with Inno Setup's disk
-        spanning (SplitInstaller), which leaves a small exe and data parts under the limit; the
-        parts must sit next to the exe when it runs. The app metadata comes from pyproject.toml.
-        The offline readme (New-OfflineReadme) is rendered first.
+        An installer that would pass $ReleaseFileLimit is compiled with Inno Setup's disk spanning
+        (SplitInstaller), which leaves a small exe and data parts under the limit; the parts must sit
+        next to the exe when it runs. The size of the bundle tells which way to compile, and an
+        installer that came out over the limit all the same is compiled again in parts. The app
+        metadata comes from pyproject.toml. The offline readme (New-OfflineReadme) is rendered first.
     #>
     param(
         [Parameter(Mandatory)] [string]$Iscc,
@@ -267,14 +271,19 @@ function Invoke-InstallerBuild {
     $base = Join-Path $OutputDir "$($Meta.AppName)_$($Meta.Version)${Suffix}_$script"
     Get-ChildItem "$base-*.bin" -ErrorAction SilentlyContinue | Remove-Item -Force
     New-OfflineReadme
-    Write-Host "   Compiling : $IssFile" -ForegroundColor DarkGray
-    & $Iscc @defines $IssFile | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for '$IssFile' (exit $LASTEXITCODE)" }
-    if ((Get-Item "$base.exe").Length -ge $ReleaseFileLimit) {
-        Write-Host "   Over the release file limit; compiling again in parts" -ForegroundColor DarkGray
-        & $Iscc @defines "/DSplitInstaller=1" $IssFile | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for '$IssFile' in parts (exit $LASTEXITCODE)" }
-    }
+    $bundle = (Get-ChildItem "dist\$($Meta.AppName)" -Recurse -File | Measure-Object Length -Sum).Sum
+    $inParts = $script -ne "patch_installer" -and $bundle * $CompressedShare -ge $ReleaseFileLimit
+    do {
+        Write-Host "   Compiling : $IssFile$(if ($inParts) { ' (in parts)' })" -ForegroundColor DarkGray
+        $split = @(if ($inParts) { "/DSplitInstaller=1" })
+        & $Iscc @defines @split $IssFile | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for '$IssFile' (exit $LASTEXITCODE)" }
+        $again = -not $inParts -and (Get-Item "$base.exe").Length -ge $ReleaseFileLimit
+        if ($again) {
+            Write-Host "   Over the release file limit; compiling again in parts" -ForegroundColor DarkGray
+            $inParts = $true
+        }
+    } while ($again)
     $parts = Get-ChildItem "$base-*.bin" -ErrorAction SilentlyContinue |
         Sort-Object { [int]($_.BaseName -replace '^.*-(\d+)$', '$1') } | ForEach-Object { $_.FullName }
     return @((Resolve-Path "$base.exe").Path) + @($parts)

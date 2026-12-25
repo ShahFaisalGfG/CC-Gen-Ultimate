@@ -3,20 +3,17 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 
-// Translation options for the Translate tab and translate workflow steps.
+// Translation options for a translate workflow step.
 ColumnLayout {
     id: root
 
     property var options: ({})
-    // The Translate tab: subtitles carry their own language in the queue, and media is
-    // transcribed first in the spoken language. A workflow step picks its source here instead.
-    property bool forTab: false
     // In a workflow, "Detect" means the language the input step produced.
     property string detectHint: "Detect reads names such as movie_en.srt."
     signal optionChanged(string key, var value)
 
     readonly property string engine: root.options.engine || "auto"
-    readonly property string source: root.forTab ? (root.options.spoken_language || "auto") : root.options.source_lang
+    readonly property string source: root.options.source_lang
     readonly property var engineInfo: prefsController.translationEngineOptions.find(e => e.code === root.engine) || ({ hint: "" })
     // What Automatic runs on this PC's profile ("" for a model chosen by hand).
     readonly property string automatic: prefsController.automaticChoice("translate", root.options, prefsController.settings)
@@ -67,15 +64,8 @@ ColumnLayout {
             model: prefsController.pendingLicence("translate", root.options, prefsController.settings)
         }
 
-        SpokenLanguageRow {
-            visible: root.forTab
-            value: root.options.spoken_language || ""
-            onChanged: value => root.optionChanged("spoken_language", value)
-        }
-
         FormRow {
             label: "Translate from"
-            visible: !root.forTab
             hint: root.options.source_lang === "auto" ? root.detectHint : ""
             StyledComboBox {
                 Layout.fillWidth: true

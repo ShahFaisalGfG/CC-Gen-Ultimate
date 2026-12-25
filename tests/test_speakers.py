@@ -78,9 +78,14 @@ class TestReferenceClips:
         cues = [_cue(0, 2), _cue(2, 10), _cue(10, 20)]
         audio = np.full(20 * _RATE, 0.5, dtype=np.float32)
         refs = reference_clips(cues, audio, _RATE, [0, 0, 0])
-        assert [clip.size / _RATE for clip in refs[0]] == [10.25, 8.5]  # each widened by REFERENCE_PAD_S
+        assert [clip.audio.size / _RATE for clip in refs[0]] == [10.25, 8.5]  # each widened by REFERENCE_PAD_S
 
     def test_one_entry_per_speaker(self):
         cues = [_cue(0, 2), _cue(2, 4)]
         refs = reference_clips(cues, np.ones(4 * _RATE, dtype=np.float32), _RATE, [0, 1])
         assert sorted(refs) == [0, 1]
+
+    def test_the_words_inside_a_clip_come_with_it(self):
+        words = [{"word": " in", "start": 1.0, "end": 1.5}, {"word": " out", "start": 5.0, "end": 5.5}]
+        refs = reference_clips([_cue(0, 2)], np.ones(6 * _RATE, dtype=np.float32), _RATE, [0], words)
+        assert [w["word"].strip() for w in refs[0][0].words] == ["in"]

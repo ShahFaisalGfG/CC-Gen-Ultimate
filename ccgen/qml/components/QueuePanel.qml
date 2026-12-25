@@ -3,16 +3,12 @@ import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-// One tab's file queue: header with counts, add buttons, queue menu, and the file list.
-// `controller` is that tab's TaskController.
+// The workflow's file queue: header with counts, add buttons, queue menu, and the file list.
+// `controller` is its TaskController.
 Rectangle {
     id: panel
 
     required property var controller
-    property var sendTargets: []
-    property bool allowCompanion: false
-
-    signal sendRequested(string target, string path, var outputs)
 
     readonly property var queue: panel.controller.fileModel
 
@@ -38,15 +34,6 @@ Rectangle {
         id: folderPicker
         title: "Add every usable file in a folder (including subfolders)"
         onAccepted: panel.controller.addFolder(selectedFolder.toString())
-    }
-
-    FileDialog {
-        id: companionPicker
-        property int row: -1
-        title: "Choose the subtitle file to speak"
-        fileMode: FileDialog.OpenFile
-        nameFilters: ["Subtitle files (*.srt *.vtt *.lrc *.ass *.ssa *.sbv)"]
-        onAccepted: panel.queue.setCompanion(companionPicker.row, appController.localPath(selectedFile.toString()))
     }
 
     ColumnLayout {
@@ -115,18 +102,6 @@ Rectangle {
                             enabled: !panel.controller.busy
                             onTriggered: panel.controller.retryFailed()
                         }
-                        AppMenu {
-                            title: "Send all results to"
-                            enabled: panel.controller.lastOutputs.length > 0 && panel.sendTargets.length > 0
-                            Repeater {
-                                model: panel.sendTargets
-                                delegate: AppMenuItem {
-                                    required property var modelData
-                                    text: modelData.label
-                                    onTriggered: panel.sendRequested(modelData.key, "", panel.controller.lastOutputs)
-                                }
-                            }
-                        }
                         AppMenuSeparator {}
                         AppMenuItem {
                             text: "Select all"
@@ -164,8 +139,6 @@ Rectangle {
             busy: panel.controller.busy
             scanning: panel.controller.scanning
             scanFound: panel.controller.scanFound
-            sendTargets: panel.sendTargets
-            allowCompanion: panel.allowCompanion
             languageOptions: prefsController.targetOptions
             languageRequired: panel.controller.needsSubtitleLanguage
             onAddFilesRequested: filePicker.open()
@@ -174,16 +147,9 @@ Rectangle {
             onRevealRequested: path => appController.revealFile(path)
             onStopScanRequested: panel.controller.cancelScan()
             onClearRequested: panel.controller.clearQueue()
-            onSendRequested: (target, path, outputs) => panel.sendRequested(target, path, outputs)
             onRetryRequested: path => panel.controller.retryFile(path)
             onCopyRequested: text => appController.copyText(text)
             onOpenLogRequested: appController.openLog()
-            onCompanionRequested: row => {
-                companionPicker.row = row
-                // Start next to the video, where its subtitles usually are.
-                companionPicker.currentFolder = appController.folderUrl(panel.queue.rowAt(row).path || "")
-                companionPicker.open()
-            }
         }
     }
 }

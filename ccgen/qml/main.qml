@@ -20,31 +20,25 @@ AppWindow {
 
     property var _prefsWindow: null
     property var _modelsWindow: null
-    // The tab shown: its index in `tasks`, and so in the navigation pane.
+    // The page shown, by its place in `pages`: Home with its open project, Voices, and Workflow, which
+    // joins the navigation pane once it is opened from Settings.
+    readonly property int homePage: 0
+    readonly property int voicesPage: 1
+    readonly property int workflowPage: 2
     property int page: 0
-
-    // Every tab, in the navigation pane's order. Shortcuts (Ctrl+1...), "Send to" menus, and the
-    // About text all derive from this list, so adding a tab never means updating hard-coded indexes.
-    readonly property var tasks: [
-        { key: "generate", label: "Generate", icon: "mic", controller: generateController },
-        { key: "translate", label: "Translate", icon: "globe", controller: translateController },
-        { key: "transliterate", label: "Transliterate", icon: "characters", controller: transliterateController },
-        { key: "dub", label: "Dub", icon: "speaker", controller: dubController },
-        { key: "workflow", label: "Workflow", icon: "workflow", controller: workflowController }
-    ]
-    readonly property var currentPage: pages.children[mainWin.page]
-    readonly property var currentController: mainWin.tasks[mainWin.page].controller
-    // The tabs running a queue now, and the first of them (its progress goes on the taskbar).
-    readonly property var busyTasks: mainWin.tasks.filter(t => t.controller.busy)
-    readonly property var busyController: mainWin.busyTasks.length > 0 ? mainWin.busyTasks[0].controller : null
-    readonly property real taskbarProgress: mainWin.busyController ? mainWin.busyController.overallProgress : -1
+    property bool workflowOpened: false
+    readonly property bool projectShown: mainWin.page === mainWin.homePage && projectController.projectId.length > 0
+    readonly property bool runBusy: studioController.busy || workflowController.busy
+    readonly property real taskbarProgress: studioController.busy ? studioController.overallProgress
+        : workflowController.busy ? workflowController.overallProgress : -1
     property bool _closeConfirmed: false
 
     // quitOnLastWindowClosed is disabled app-wide (see app.py) since it can misfire while a
     // QML window is still open, so closing the main window quits explicitly. While files are
     // processing it asks first, since closing stops them.
     onClosing: function(close) {
-        if (mainWin.busyTasks.length > 0 && !mainWin._closeConfirmed) {
+        mainWin._commit()
+        if (mainWin.runBusy && !mainWin._closeConfirmed) {
             close.accepted = false
             stopDialog.closing = true
             stopDialog.open()
@@ -54,19 +48,41 @@ AppWindow {
     }
 
     // The PC stays awake while files are processed or a model downloads.
-    readonly property bool working: mainWin.busyTasks.length > 0 || modelsController.busy
+    readonly property bool working: mainWin.runBusy || voicesController.busy || modelsController.busy
     onWorkingChanged: appController.setKeepAwake(mainWin.working)
+    // The command line may have worked on the projects while another window was in front.
+    onActiveChanged: if (mainWin.active) studioController.refresh()
 
     onTaskbarProgressChanged: {
         if (mainWin.taskbarProgress < 0) appController.setTaskbarProgress(0, "none")
         else appController.setTaskbarProgress(mainWin.taskbarProgress, "normal")
     }
 
-    // What stops: every running tab when closing, else the current one.
-    function _stopSummary(all) {
-        var running = all ? mainWin.busyTasks : mainWin.tasks.filter(t => t.controller === mainWin.currentController)
-        return running.map(t => t.label + " (file " + t.controller.runPosition + " of " + t.controller.runTotal + ")")
-            .join(", ")
+    function _reloadDefaults() {
+        studioController.reloadDefaults()
+        workflowController.reloadDefaults()
+    }
+    // An edit that is still being typed in the open project is kept.
+    function _commit() {
+        if (projectTab.item) (projectTab.item as ProjectPage).commit()
+    }
+    function showHome() {
+        mainWin._commit()
+        projectController.close()
+        mainWin.page = mainWin.homePage
+    }
+    function openProject(id) {
+        mainWin._commit()
+        if (projectController.open(id)) mainWin.page = mainWin.homePage
+    }
+    function openWorkflow() {
+        mainWin.workflowOpened = true
+        mainWin.page = mainWin.workflowPage
+    }
+    // Esc and closing: the page's own run, or every run.
+    function _stopRuns(all) {
+        if (all || mainWin.page !== mainWin.workflowPage) studioController.stopAll()
+        if (all || mainWin.page === mainWin.workflowPage) workflowController.cancelQueue()
     }
 
     titleActions: [
@@ -95,6 +111,7 @@ AppWindow {
             var comp = Qt.createComponent("PreferencesWindow.qml")
             if (comp.status !== Component.Ready) { console.error(comp.errorString()); return }
             mainWin._prefsWindow = comp.createObject(mainWin)
+            mainWin._prefsWindow.workflowRequested.connect(mainWin.openWorkflow)
             // Dropped once hidden: Preferences can cancel its close to ask about unsaved edits.
             mainWin._prefsWindow.visibleChanged.connect(function() {
                 if (mainWin._prefsWindow && !mainWin._prefsWindow.visible) mainWin._prefsWindow = null
@@ -119,55 +136,76 @@ AppWindow {
         mainWin._modelsWindow.requestActivate()
     }
 
-    // Hand a finished file's results to another tab, each with the language it is in.
-    function sendFiles(fromKey, toKey, sourcePath, outputs) {
-        var from = mainWin.tasks.findIndex(t => t.key === fromKey)
-        var to = mainWin.tasks.findIndex(t => t.key === toKey)
-        if (from < 0 || to < 0 || outputs.length === 0) return
-        var languages = outputs.map(path => mainWin.tasks[from].controller.outputLanguage(path))
-        mainWin.tasks[to].controller.receiveFiles(outputs, sourcePath, languages)
-        mainWin.page = to
-    }
-
-    function sendTargetsFor(keys) {
-        return mainWin.tasks.filter(t => keys.indexOf(t.key) >= 0).map(t => ({ key: t.key, label: t.label + " tab" }))
-    }
-
     // ── Keyboard shortcuts ─────────────────────────────────────────────────
 
-    Shortcut { sequences: [StandardKey.Open]; onActivated: mainWin.currentPage.openFiles() }
-    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: mainWin.currentPage.openFolder() }
-    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "F5"]; onActivated: mainWin.currentController.startQueue() }
+    Shortcut {
+        sequences: [StandardKey.Open]
+        onActivated: {
+            if (mainWin.page === mainWin.workflowPage) workflowTab.openFiles()
+            else { mainWin.showHome(); homeTab.openFiles() }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+O"
+        onActivated: {
+            if (mainWin.page === mainWin.workflowPage) workflowTab.openFolder()
+            else { mainWin.showHome(); homeTab.openFolder() }
+        }
+    }
+    Shortcut {
+        sequences: ["Ctrl+Return", "Ctrl+Enter", "F5"]
+        onActivated: {
+            if (mainWin.page === mainWin.workflowPage) workflowController.startQueue()
+            else if (mainWin.projectShown) (projectTab.item as ProjectPage).update()
+            else if (mainWin.page === mainWin.homePage) homeTab.start()
+        }
+    }
     Shortcut {
         sequence: "Escape"
-        enabled: mainWin.currentController.busy
+        enabled: mainWin.page === mainWin.workflowPage ? workflowController.busy : studioController.busy
         onActivated: { stopDialog.closing = false; stopDialog.open() }
     }
+    Shortcut { sequence: "Alt+Left"; enabled: mainWin.projectShown; onActivated: mainWin.showHome() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: mainWin.showHome() }
+    Shortcut { sequence: "Ctrl+2"; onActivated: mainWin.page = mainWin.voicesPage }
     Shortcut { sequence: "Ctrl+,"; onActivated: mainWin.openPreferences() }
     Shortcut { sequence: "Ctrl+M"; onActivated: mainWin.openModels() }
     Shortcut { sequence: "F1"; onActivated: aboutDialog.open() }
-    Instantiator {
-        model: mainWin.tasks.length
-        delegate: Shortcut {
-            required property int index
-            sequence: "Ctrl+" + (index + 1)
-            onActivated: mainWin.page = index
-        }
-    }
-
     // Notices from the shell actions (a file that moved), and the tab Explorer's menu opened files in.
     Connections {
         target: appController
         function onNotice(message) { toast.show(message) }
         function onOpenTab(key) {
-            var index = mainWin.tasks.findIndex(t => t.key === key)
-            if (index >= 0) mainWin.page = index
+            if (key === "workflow") mainWin.openWorkflow()
+            else mainWin.showHome()
         }
+    }
+    Connections {
+        target: studioController
+        function onNotice(message) { toast.show(message) }
+        function onOpenRequested(id) { mainWin.openProject(id) }
+        function onLicenceNeeded(model, project) {
+            licenceDialog.model = model
+            licenceDialog.project = project
+            licenceDialog.open()
+        }
+    }
+    Connections {
+        target: projectController
+        function onNotice(message) { toast.show(message) }
+    }
+    Connections {
+        target: voicesController
+        function onNotice(message) { toast.show(message) }
+        function onSaved(key) { toast.show(voicesController.nameOf(key) + " is saved in Voices.") }
     }
 
     // A long run that ends while the window is in the background says so in a notification.
     Instantiator {
-        model: mainWin.tasks
+        model: [
+            { label: "CC-Gen-Ultimate", controller: studioController },
+            { label: "Workflow", controller: workflowController }
+        ]
         delegate: Connections {
             required property var modelData
             target: modelData.controller
@@ -182,8 +220,12 @@ AppWindow {
     Connections {
         target: prefsController
         function onSaveFinished(success, error) {
-            if (!success) return
-            for (var i = 0; i < mainWin.tasks.length; i++) mainWin.tasks[i].controller.reloadDefaults()
+            if (success) {
+                mainWin._reloadDefaults()
+                return
+            }
+            licenceDialog._retry = false
+            if (!mainWin._prefsWindow) toast.show("That couldn't be saved. " + error)
         }
     }
 
@@ -193,7 +235,7 @@ AppWindow {
         function onNotice(message) { toast.show(message) }
         function onSettingsSaved() {
             prefsController.loadSettings()
-            for (var i = 0; i < mainWin.tasks.length; i++) mainWin.tasks[i].controller.reloadDefaults()
+            mainWin._reloadDefaults()
         }
     }
 
@@ -211,23 +253,27 @@ AppWindow {
         anchors.fill: parent
         spacing: 0
 
-        // The tabs down the left, as Windows 11's navigation pane: a running tab turns a sync arrow in
-        // place of its icon, and Settings at its foot opens Preferences.
+        // The pages down the left, as Windows 11's navigation pane: a page whose work runs turns a sync
+        // arrow in place of its icon, and Settings at its foot opens Preferences.
         NavPane {
             id: navPane
             Layout.fillHeight: true
             Layout.preferredWidth: implicitWidth
             current: mainWin.page
-            items: mainWin.tasks.map(t => ({ text: t.label, icon: t.icon }))
-            busyItems: mainWin.tasks.map(t => t.controller.busy)
-            onSelected: index => mainWin.page = index
+            items: [{ text: "Home", icon: "home" }, { text: "Voices", icon: "mic" }]
+                .concat(mainWin.workflowOpened ? [{ text: "Workflow", icon: "workflow" }] : [])
+            busyItems: [studioController.busy, voicesController.busy, workflowController.busy]
+            onSelected: index => {
+                if (index === mainWin.homePage) mainWin.showHome()
+                else mainWin.page = index
+            }
 
             NavPaneItem {
                 Layout.fillWidth: true
                 compact: navPane.compact
                 text: "Settings"
                 iconName: "settings"
-                toolTipText: "Preferences (Ctrl+,)"
+                toolTipText: "Ctrl+,"
                 onClicked: mainWin.openPreferences()
             }
         }
@@ -260,103 +306,35 @@ AppWindow {
                     Layout.fillHeight: true
                     currentIndex: mainWin.page
 
-                    TaskPage {
-                        controller: generateController
-                        sendTargets: mainWin.sendTargetsFor(["translate", "transliterate", "dub"])
-                        emptyResultsText: "Subtitles appear here as each file is transcribed."
-                        onSendRequested: (target, path, outputs) => mainWin.sendFiles("generate", target, path, outputs)
-                        onNotice: message => toast.show(message)
-                        onPreferencesRequested: mainWin.openPreferences()
-
-                        GenerateSettings {
-                            Layout.fillWidth: true
-                            options: generateController.options
-                            onOptionChanged: (key, value) => generateController.setOption(key, value)
+                    Item {
+                        HomePage {
+                            id: homeTab
+                            anchors.fill: parent
+                            visible: !mainWin.projectShown
+                            onProjectOpened: id => mainWin.openProject(id)
                         }
-                        OutputSettings {
-                            Layout.fillWidth: true
-                            options: generateController.options
-                            namingExample: "movie.srt"
-                            onOptionChanged: (key, value) => generateController.setOption(key, value)
-                            onFormatToggled: (code, enabled) => generateController.setFormat(code, enabled)
-                        }
-                    }
-
-                    TaskPage {
-                        controller: translateController
-                        sendTargets: mainWin.sendTargetsFor(["transliterate", "dub"])
-                        emptyResultsText: "Each line and its translation appear here."
-                        onSendRequested: (target, path, outputs) => mainWin.sendFiles("translate", target, path, outputs)
-                        onNotice: message => toast.show(message)
-                        onPreferencesRequested: mainWin.openPreferences()
-
-                        TranslateSettings {
-                            Layout.fillWidth: true
-                            forTab: true
-                            options: translateController.options
-                            onOptionChanged: (key, value) => translateController.setOption(key, value)
-                        }
-                        OutputSettings {
-                            Layout.fillWidth: true
-                            options: translateController.options
-                            namingExample: "movie_ur.srt"
-                            onOptionChanged: (key, value) => translateController.setOption(key, value)
-                            onFormatToggled: (code, enabled) => translateController.setFormat(code, enabled)
+                        // Made when a project opens, so its player holds no file otherwise.
+                        Loader {
+                            id: projectTab
+                            anchors.fill: parent
+                            active: projectController.projectId.length > 0
+                            sourceComponent: ProjectPage {
+                                onBackRequested: mainWin.showHome()
+                                onVoiceSaveRequested: (speaker, name) => {
+                                    var info = projectController.info
+                                    voicesTab.saveSpeaker(info.id, info.source, speaker, name)
+                                }
+                            }
                         }
                     }
 
-                    TaskPage {
-                        controller: transliterateController
-                        sendTargets: mainWin.sendTargetsFor(["translate", "dub"])
-                        emptyResultsText: "Each line and its new script appear here."
-                        onSendRequested: (target, path, outputs) => mainWin.sendFiles("transliterate", target, path, outputs)
-                        onNotice: message => toast.show(message)
-                        onPreferencesRequested: mainWin.openPreferences()
-
-                        TransliterateSettings {
-                            Layout.fillWidth: true
-                            forTab: true
-                            options: transliterateController.options
-                            onOptionChanged: (key, value) => transliterateController.setOption(key, value)
-                        }
-                        OutputSettings {
-                            Layout.fillWidth: true
-                            options: transliterateController.options
-                            namingExample: "movie_tr_ur_roman.srt"
-                            onOptionChanged: (key, value) => transliterateController.setOption(key, value)
-                            onFormatToggled: (code, enabled) => transliterateController.setFormat(code, enabled)
-                        }
-                    }
+                    VoicesPage { id: voicesTab }
 
                     TaskPage {
-                        controller: dubController
-                        allowCompanion: true
-                        emptyResultsText: "The lines being spoken appear here."
-                        onNotice: message => toast.show(message)
-                        onPreferencesRequested: mainWin.openPreferences()
-
-                        DubSettings {
-                            Layout.fillWidth: true
-                            forTab: true
-                            options: dubController.options
-                            onOptionChanged: (key, value) => dubController.setOption(key, value)
-                        }
-                        OutputSettings {
-                            Layout.fillWidth: true
-                            options: dubController.options
-                            showFormats: false
-                            namingExample: "movie_dub_es.mkv"
-                            onOptionChanged: (key, value) => dubController.setOption(key, value)
-                        }
-                    }
-
-                    TaskPage {
+                        id: workflowTab
                         controller: workflowController
-                        sendTargets: mainWin.sendTargetsFor(["translate", "transliterate", "dub"])
                         emptyResultsText: "Lines from every step appear here as they are made."
-                        onSendRequested: (target, path, outputs) => mainWin.sendFiles("workflow", target, path, outputs)
                         onNotice: message => toast.show(message)
-                        onPreferencesRequested: mainWin.openPreferences()
 
                         WorkflowEditor {
                             Layout.fillWidth: true
@@ -370,7 +348,37 @@ AppWindow {
                         }
                     }
                 }
+
+                UpdateNotice {
+                    id: updateNotice
+                    Layout.fillWidth: true
+                    Layout.margins: Theme.spaceMd
+                    controller: updateController
+                    visible: updateController.bannerVisible && !mainWin.runBusy
+                }
             }
+        }
+    }
+
+    // Files can be dropped anywhere; the Workflow page has its own queue to drop on.
+    DropArea {
+        id: dropArea
+        anchors.fill: parent
+        z: 40
+        enabled: mainWin.page !== mainWin.workflowPage
+        onEntered: drag => drag.accepted = drag.hasUrls
+        onDropped: drop => {
+            if (!drop.hasUrls) return
+            mainWin.showHome()
+            studioController.addFiles(drop.urls)
+            drop.accept(Qt.CopyAction)
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: dropArea.containsDrag
+            color: Theme.dropFill
+            border.width: 2
+            border.color: Theme.accentFill
         }
     }
 
@@ -381,41 +389,18 @@ AppWindow {
         title: stopDialog.closing ? "Stop processing and close?" : "Stop processing?"
         width: Math.min(460, mainWin.width - 48)
         standardButtons: Dialog.Cancel
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.spaceMd
-            Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: "Still processing: " + mainWin._stopSummary(stopDialog.closing) + ". "
-                    + (stopDialog.closing ? "The queue isn't kept." : "Unfinished files stay in the queue.")
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontBody
-                color: Theme.text
-                wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                spacing: Theme.spaceSm
-                AppButton {
-                    kind: "danger"
-                    text: stopDialog.closing ? "Stop and close" : "Stop"
-                    onClicked: {
-                        stopDialog.close()
-                        if (stopDialog.closing) {
-                            mainWin._closeConfirmed = true
-                            mainWin.close()
-                        } else {
-                            mainWin.currentController.cancelQueue()
-                        }
-                    }
-                }
-                AppButton {
-                    kind: "primary"
-                    text: "Keep going"
-                    onClicked: stopDialog.close()
-                }
-            }
+        actionText: stopDialog.closing ? "Stop and close" : "Stop"
+        actionKind: "danger"
+        onActionTriggered: {
+            if (stopDialog.closing) {
+                mainWin._closeConfirmed = true
+                mainWin.close()
+            } else mainWin._stopRuns(false)
+        }
+        DialogText {
+            text: workflowController.busy && (stopDialog.closing || mainWin.page === mainWin.workflowPage)
+                ? "A workflow is still running. Its unfinished files start over next time."
+                : "What is finished so far is kept, and you can continue later."
         }
     }
 
@@ -423,8 +408,11 @@ AppWindow {
         id: toast
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        // Just above the current tab's run bar, which grows when its message wraps.
-        anchors.bottomMargin: (mainWin.currentPage ? mainWin.currentPage.runBarHeight : 0) + Theme.spaceLg
+        // Just above the page's run bar, which grows when its message wraps.
+        anchors.bottomMargin: (mainWin.page === mainWin.workflowPage ? workflowTab.runBarHeight
+            : mainWin.projectShown && projectTab.item ? (projectTab.item as ProjectPage).footHeight
+            : mainWin.page === mainWin.homePage ? homeTab.footHeight : 0)
+            + (updateNotice.visible ? updateNotice.height + 2 * Theme.spaceMd : 0) + Theme.spaceLg
         z: 50
     }
 
@@ -446,6 +434,23 @@ AppWindow {
     Connections {
         target: appController
         function onNotification(heading, message) { desktopNotice.show(heading, message, "", "") }
+    }
+
+    // A project that was opened again needs a licence its options didn't need before.
+    ModelTermsDialog {
+        id: licenceDialog
+        property string project: ""
+        parent: Overlay.overlay
+        onAccepted: licenceDialog._retry = true
+        property bool _retry: false
+    }
+    Connections {
+        target: studioController
+        enabled: licenceDialog._retry
+        function onSettingsChanged() {
+            licenceDialog._retry = false
+            studioController.run(licenceDialog.project)
+        }
     }
 
     // ── About ──────────────────────────────────────────────────────────────
@@ -530,15 +535,16 @@ AppWindow {
                             ["Ctrl+Shift+O", "key"], ["Add a folder", "action"],
                             ["Ctrl+Enter or F5", "key"], ["Start", "action"],
                             ["Esc", "key"], ["Stop", "action"],
-                            ["Ctrl+1 to Ctrl+5", "key"], ["Tabs", "action"],
+                            ["Ctrl+1, Ctrl+2", "key"], ["Home, Voices", "action"],
+                            ["Alt+Left", "key"], ["Back to Home", "action"],
                             ["Ctrl+M", "key"], ["Models", "action"],
-                            ["Ctrl+,", "key"], ["Preferences", "action"],
+                            ["Ctrl+,", "key"], ["Settings", "action"],
                             ["F1", "key"], ["About", "action"],
-                            ["In the queue", "heading"],
-                            ["Space", "key"], ["Select or clear a file", "action"],
-                            ["Ctrl+A", "key"], ["Select all", "action"],
-                            ["Delete", "key"], ["Remove from the queue", "action"],
-                            ["Shift+F10 or Menu", "key"], ["More actions", "action"]
+                            ["In a project's lines", "heading"],
+                            ["Space", "key"], ["Play from this line", "action"],
+                            ["Enter", "key"], ["Edit", "action"],
+                            ["Ctrl+Enter", "key"], ["Save the edit", "action"],
+                            ["R", "key"], ["Say the line again", "action"]
                         ]
                         delegate: Text {
                             required property var modelData

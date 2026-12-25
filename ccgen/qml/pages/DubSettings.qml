@@ -3,23 +3,20 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 
-// Dubbing options for the Dub tab and dub workflow steps.
+// Dubbing options for a dub workflow step, which speaks its input's text.
 ColumnLayout {
     id: root
 
     property var options: ({})
-    // The Dub tab dubs into a chosen language, translating first when the speech or subtitle is
-    // in another; a workflow step speaks its input's text, in its language unless one is chosen.
-    property bool forTab: false
     signal optionChanged(string key, var value)
 
     readonly property string mode: root.options.mode || "auto"
     // The engine the mode runs with on this PC's profile (Automatic resolves to one).
     readonly property string resolvedMode: prefsController.resolvedDubMode(root.mode, prefsController.settings)
-    readonly property bool cloning: root.resolvedMode === "omnivoice" || root.resolvedMode === "xtts"
+    readonly property bool cloning: ["omnivoice", "zonos", "xtts"].indexOf(root.resolvedMode) >= 0
     readonly property var modeInfo: prefsController.dubModeOptions.find(m => m.code === root.mode) || ({ hint: "" })
     readonly property string automatic: prefsController.automaticChoice("dub", root.options, prefsController.settings)
-    readonly property var voiceList: dubController.voiceOptions(root.mode, root.options.language || "auto")
+    readonly property var voiceList: workflowController.voiceOptions(root.mode, root.options.language || "auto")
 
     spacing: Theme.spaceLg
 
@@ -34,7 +31,7 @@ ColumnLayout {
 
     function modeReadiness(readiness) {
         var result = {}
-        var modes = ["auto", "omnivoice", "xtts", "kokoro"]
+        var modes = ["auto", "omnivoice", "zonos", "xtts", "kokoro"]
         for (var i = 0; i < modes.length; i++) {
             var ready = readiness[modelsController.voiceAssetId(modes[i], "", prefsController.profile)]
             if (ready !== undefined) result[modes[i]] = ready
@@ -73,26 +70,16 @@ ColumnLayout {
 
         LicenceBanner {
             model: prefsController.pendingLicence("dub", root.options, prefsController.settings)
-        }
-
-        SpokenLanguageRow {
-            visible: root.forTab
-            value: root.options.spoken_language || ""
-            onChanged: value => root.optionChanged("spoken_language", value)
+            onOpenVoiceChosen: root.optionChanged("mode", "zonos")
         }
 
         FormRow {
-            label: root.forTab ? "Dub into" : "Speech language"
-            hint: root.forTab
-                ? (root.options.language === "auto"
-                    ? "" : "Other languages are translated first.")
-                : (root.options.language === "auto" ? "The language of the step's text." : "")
+            label: "Speech language"
+            hint: root.options.language === "auto" ? "The language of the step's text." : ""
             StyledComboBox {
                 Layout.fillWidth: true
-                accessibleName: root.forTab ? "Dub into" : "Speech language"
-                model: root.forTab
-                    ? prefsController.targetOptions.concat([{ label: "Keep the spoken language", code: "auto" }])
-                    : prefsController.dubLanguageOptions
+                accessibleName: "Speech language"
+                model: prefsController.dubLanguageOptions
                 value: root.options.language
                 onActivated: root.optionChanged("language", currentValue)
             }
@@ -158,6 +145,17 @@ ColumnLayout {
                 value: root.options.output
                 onActivated: root.optionChanged("output", currentValue)
             }
+        }
+
+        FormRow {
+            label: "Music and effects"
+            SegmentedChoice {
+                accessibleName: "Music and effects"
+                options: prefsController.backgroundOptions
+                value: root.options.background || "keep"
+                onActivated: code => root.optionChanged("background", code)
+            }
+            Item { Layout.fillWidth: true }
         }
 
         FormRow {

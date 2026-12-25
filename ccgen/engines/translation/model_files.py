@@ -20,6 +20,7 @@ from ccgen.config.defaults import AppInfo
 from ccgen.config.translation_models import MEANING_MODEL, Ct2Model, GgufModel
 from ccgen.utils.callbacks import emit_status
 from ccgen.utils.download_progress import download_progress, retry_hf_load
+from ccgen.utils.files import write_json
 
 _log = logging.getLogger(__name__)
 
@@ -150,5 +151,4 @@ def _download_and_convert(model: Ct2Model, status_cb: StatusCb, progress_cb: Pro
 
 def _mark_ready(key: str, revision: str) -> None:
     """Record that the model's folder holds a finished download of `revision`."""
-    with open(os.path.join(model_folder(key), _MARKER), "w", encoding="utf-8") as fh:
-        json.dump({"revision": revision}, fh)
+    write_json(os.path.join(model_folder(key), _MARKER), {"revision": revision})

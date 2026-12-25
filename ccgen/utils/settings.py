@@ -6,7 +6,8 @@ import os
 import sys
 from typing import Any
 
-from ccgen.config.defaults import AUTO, SETTINGS_VERSION, get_default_settings
+from ccgen.config.defaults import AUTO, SETTINGS_VERSION, DubbingDefaults, get_default_settings
+from ccgen.utils.files import read_json, replace_file
 
 _log = logging.getLogger(__name__)
 
@@ -53,8 +54,7 @@ def load_settings() -> dict[str, Any]:
     path = get_settings_file()
     if os.path.exists(path):
         try:
-            with open(path, "r", encoding="utf-8") as fh:
-                user = migrate_settings(json.load(fh))
+            user = migrate_settings(read_json(path))
             defaults = get_default_settings()
             return merge_settings(defaults, drop_unknown_keys(user, defaults))
         except Exception:
@@ -73,7 +73,7 @@ def save_settings(settings: dict[str, Any]) -> bool:
     try:
         with open(tmp_path, "w", encoding="utf-8") as fh:
             json.dump(settings, fh, indent=2)
-        os.replace(tmp_path, path)
+        replace_file(tmp_path, path)
         return True
     except Exception:
         _log.error("Failed to save settings to %s", path, exc_info=True)
@@ -92,6 +92,12 @@ def migrate_settings(settings: dict[str, Any]) -> dict[str, Any]:
             values = settings.get(section)
             if isinstance(values, dict) and values.get(key) == old_default:
                 values[key] = AUTO
+    if not isinstance(version, int) or version < 3:
+        # Adding a second track was the only choice besides a sound file, and the default. The
+        # default is now to replace the original audio, so a saved "track" was never picked over it.
+        dubbing = settings.get("dubbing")
+        if isinstance(dubbing, dict) and dubbing.get("output") == DubbingDefaults.OUTPUT_TRACK:
+            dubbing["output"] = DubbingDefaults.DEFAULT_OUTPUT
     settings["version"] = SETTINGS_VERSION
     return settings
 

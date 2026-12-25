@@ -11,6 +11,10 @@ from ccgen.core import Segment
 class CaptionEngine(ABC):
     """Common interface every caption engine (whisper, future engines) must implement."""
 
+    def __init__(self) -> None:
+        # What the user should know about the result, such as a smaller model having been used.
+        self.notes: list[str] = []
+
     @abstractmethod
     def load(
         self,

@@ -5,7 +5,7 @@ import os
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from ccgen.models.file_model import MediaFileModel, effective_language, has_text
+from ccgen.models.file_model import MediaFileModel, effective_language
 
 
 @pytest.fixture(scope="session")
@@ -28,6 +28,11 @@ def two_files(tmp_path):
 @pytest.fixture
 def model(qt_app):
     return MediaFileModel()
+
+
+def _paths(model):
+    """Every file in the queue, in order."""
+    return [model.data(model.index(row), MediaFileModel.PathRole) for row in range(model.rowCount())]
 
 
 class TestAddFiles:
@@ -75,7 +80,7 @@ class TestRemoveAt:
         model.addFiles(two_files)
         model.removeAt(0)
         assert model.count == 1
-        assert model.getPaths() == [two_files[1]]
+        assert _paths(model) == [two_files[1]]
 
     def test_out_of_range_row_is_noop(self, model, two_files):
         model.addFiles(two_files)
@@ -97,7 +102,7 @@ class TestRemoveSelected:
         model.toggleSelection(0)
         model.removeSelected()
         assert model.count == 1
-        assert model.getPaths() == [two_files[1]]
+        assert _paths(model) == [two_files[1]]
         assert model.selectedCount == 0
 
     def test_no_selection_removes_nothing(self, model, two_files):
@@ -137,10 +142,10 @@ class TestToggleSelection:
 class TestGetPaths:
     def test_returns_paths_in_insertion_order(self, model, two_files):
         model.addFiles(two_files)
-        assert model.getPaths() == two_files
+        assert _paths(model) == two_files
 
     def test_empty_model_returns_empty_list(self, model):
-        assert model.getPaths() == []
+        assert _paths(model) == []
 
 
 class TestClearAll:
@@ -186,13 +191,13 @@ class TestBulkOperations:
         model.addFiles(two_files)
         model.set_run_state(two_files[0], status="processing")
         model.clearAll()
-        assert model.getPaths() == [two_files[0]]
+        assert _paths(model) == [two_files[0]]
 
     def test_remove_finished_keeps_other_rows(self, model, two_files):
         model.addFiles(two_files)
         model.set_run_state(two_files[0], status="done")
         model.removeFinished()
-        assert model.getPaths() == [two_files[1]]
+        assert _paths(model) == [two_files[1]]
 
     def test_runnable_paths_prefers_unfinished(self, model, two_files):
         model.addFiles(two_files)
@@ -239,15 +244,6 @@ class TestTextLanguage:
         model.setChosenLanguage(0, "ur")
         assert [model.item(p)["chosen_language"] for p in subtitles] == ["ur", "", ""]
 
-    def test_pairing_resets_the_choice(self, model, subtitles):
-        model.addFiles(subtitles)
-        model.setCompanion(2, subtitles[1])
-        assert has_text(model.item(subtitles[2]))
-        model.setChosenLanguage(2, "de")
-        model.setCompanion(2, subtitles[0])
-        item = model.item(subtitles[2])
-        assert item["chosen_language"] == "" and item["language"] == ""
-
 
 class TestQueueOrder:
     """What is happening comes first: processing, failed, still to come, then finished, each group in
@@ -262,7 +258,7 @@ class TestQueueOrder:
 
     @staticmethod
     def names(model):
-        return "".join(os.path.basename(path)[0] for path in model.getPaths())
+        return "".join(os.path.basename(path)[0] for path in _paths(model))
 
     def test_groups_run_processing_failed_to_come_then_finished(self, model, queue):
         for name, status in (("a", "done"), ("b", "skipped"), ("c", "cancelled"), ("d", "error"),
@@ -337,6 +333,6 @@ class TestQueueOrder:
         held = QPersistentModelIndex(model.index(model.rowOf(paths[10])))
         model.reset_for_run(paths[:-1])
         assert layouts == [True] and not resets
-        assert model.getPaths() == paths
+        assert _paths(model) == paths
         assert held.row() == 10
         assert [model.rowOf(path) for path in paths] == list(range(200))

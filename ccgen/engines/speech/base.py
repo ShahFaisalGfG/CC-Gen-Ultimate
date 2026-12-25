@@ -1,16 +1,22 @@
 # base.py - abstract contract for speech engines used by dubbing
 
+import hashlib
 import logging
 import re
 from abc import ABC, abstractmethod
-from typing import Callable, Optional
+from dataclasses import dataclass
+from typing import Any, Callable, Optional, Sequence, TypeVar
 
 import numpy as np
 
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.voices import VoiceOption
+from ccgen.engines.devices import leave_gpu, left_gpu, release_gpu_memory
+from ccgen.utils.callbacks import JobCancelled
 
 _log = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 StatusCb = Optional[Callable[[str], None]]
 ProgressCb = Optional[Callable[[int, int], None]]
@@ -24,12 +30,25 @@ _CLOSING_PUNCTUATION = ".!?…。！？؟।۔,;:،，、\"')]»”’"
 _FULL_STOPS = {"hi": "।", "ur": "۔", "ja": "。", "zh": "。"}
 
 
+@dataclass(frozen=True, eq=False)
+class ReferenceClip:
+    """A piece of a speaker's recording to clone: mono samples at REFERENCE_RATE and, when known,
+    the words in it, timed from the clip's start (None has the engine listen for itself)."""
+
+    audio: np.ndarray
+    words: Optional[Sequence[Any]] = None
+
+    def fingerprint(self) -> str:
+        """Identifies the recording; the same samples always give the same one."""
+        return hashlib.sha256(np.ascontiguousarray(self.audio).tobytes()).hexdigest()[:24]
+
+
 class SpeechEngine(ABC):
     """Turns one line of text into speech with a fixed voice."""
 
     def __init__(self, voice: VoiceOption, device: str) -> None:
         self.voice = voice
-        self._device_preference = device
+        self._device_preference = DubbingDefaults.DEVICE_CPU if left_gpu(type(self).__name__) else device
         self.device_label = ""
         # True when the last synthesize() call had to cut speech that ran on past its text
         # (XTTS-v2's runaway sampling); the dub reports those lines.
@@ -47,17 +66,32 @@ class SpeechEngine(ABC):
         set_speakers(); fixed-voice engines ignore it.
         """
 
-    def _fall_back_to_cpu(self, error: Exception) -> None:
-        """Reload on the CPU after the GPU failed mid-run; re-raise when already on the CPU.
+    def _on_working_device(self, work: Callable[[], _T]) -> _T:
+        """Do a piece of work, once more on the CPU when the GPU fails it.
 
-        Some GPU drivers only fail on particular inputs, which a short probe at load time can't
-        catch, so one failing line moves the rest of the job to the CPU instead of failing it.
+        Some GPU drivers only fail on particular inputs, and a long line can need more memory than
+        the card has left; a short probe at load time catches neither. So a failing line moves the
+        rest of the job to the CPU instead of failing it. When the CPU does manage the same work,
+        the GPU was at fault and later jobs stay away from it.
         """
+        try:
+            return work()
+        except JobCancelled:
+            raise
+        except Exception as error:
+            self._fall_back_to_cpu(error)
+        result = work()
+        leave_gpu(type(self).__name__)
+        return result
+
+    def _fall_back_to_cpu(self, error: Exception) -> None:
+        """Load the model on the CPU after the GPU failed; re-raise when it was on the CPU already."""
         if self._device_preference == DubbingDefaults.DEVICE_CPU or self.device_label in ("", "CPU"):
             raise error
         _log.warning("%s failed on %s, continuing on the CPU: %r", self.voice.key, self.device_label, error)
         self._device_preference = DubbingDefaults.DEVICE_CPU
         self.load()
+        release_gpu_memory()
 
     def natural_seconds(self, text: str, speaker: int = 0) -> Optional[float]:
         """How long `text` will take at normal speed, when the engine can tell before speaking.
@@ -75,17 +109,45 @@ class SpeechEngine(ABC):
         """
         return self.synthesize(text, speed, speaker)
 
+    def needs_check(self, speaker: int = 0) -> bool:
+        """True when a speaker's lines can come out garbled, so each one has to be heard back."""
+        return False
+
+    def fingerprint(self, speaker: int = 0) -> str:
+        """Identifies a speaker's voice in saved lines; another voice gives another one."""
+        return self.voice.key
+
 
 class CloningEngine(SpeechEngine):
     """A speech engine that imitates speakers from short reference recordings."""
+
+    def __init__(self, voice: VoiceOption, device: str) -> None:
+        super().__init__(voice, device)
+        # Kept to register the voices again when the model has to move to another device.
+        self._references: dict[int, list[ReferenceClip]] = {}
+
+    def needs_check(self, speaker: int = 0) -> bool:
+        """Cloning samples its speech, so now and then a line comes out as the wrong sounds."""
+        return True
 
     @abstractmethod
     def embed(self, audio: np.ndarray) -> np.ndarray:
         """Return a speaker embedding (1-D) for `audio` at REFERENCE_RATE, for telling voices apart."""
 
+    def set_speakers(self, references: dict[int, list[ReferenceClip]]) -> None:
+        """Register each speaker's reference clips under its speaker id."""
+        self._on_working_device(lambda: self._register(references))
+        self._references = references
+
     @abstractmethod
-    def set_speakers(self, references: dict[int, list[np.ndarray]]) -> None:
-        """Register each speaker's reference clips (at REFERENCE_RATE) under its speaker id."""
+    def _register(self, references: dict[int, list[ReferenceClip]]) -> None:
+        """Turn each speaker's reference clips into the voice the model speaks with."""
+
+    def _fall_back_to_cpu(self, error: Exception) -> None:
+        """Move to the CPU and register the voices there: loading forgets them."""
+        super()._fall_back_to_cpu(error)
+        if self._references:
+            self._register(self._references)
 
 
 def finish_sentence(text: str, language: str) -> str:

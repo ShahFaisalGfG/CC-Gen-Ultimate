@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 
-// Transcription options for the Generate tab and generate workflow steps.
+// Transcription options for a generate workflow step.
 ColumnLayout {
     id: root
 

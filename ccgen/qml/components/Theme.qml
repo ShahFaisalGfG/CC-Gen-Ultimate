@@ -38,7 +38,7 @@ QtObject {
         arrowUp: "lift", folder: "lift", folderOpen: "lift",
         sync: "spin", refresh: "spin",
         settings: "turn", close: "quarter", cancel: "quarter", clear: "quarter",
-        play: "pulse", stop: "pulse", mic: "pulse", speaker: "pulse"
+        play: "pulse", pause: "pulse", stop: "pulse", mic: "pulse", speaker: "pulse"
     })
 
     // ── Surfaces ─────────────────────────────────────────────────────────────
@@ -96,6 +96,12 @@ QtObject {
     readonly property color scrim:       dark ? "#8c000000" : "#4d000000"
     // Highlights the window while files are dragged over it.
     readonly property color dropFill:    dark ? "#332a6fd6" : "#1a0b62c4"
+    // The player's captions sit on the picture, so they are light in both themes; the stage behind the
+    // picture outlines them, and is black in both. AppSlider's `light` draws a slider over video.
+    readonly property color overlayText:   "#ffffff"
+    readonly property color overlayAccent: "#8cc4ff"
+    readonly property color videoBackdrop: "#000000"
+    readonly property color trackOnDark:   "#4dffffff"
     // Tooltips (CcgenStyle/ToolTip.qml): a raised card in the window's own theme, as Windows 11 draws them.
     readonly property color toolTip:       dark ? "#2b303b" : "#ffffff"
     readonly property color toolTipBorder: dark ? "#4a5263" : "#c3c9d2"
@@ -212,6 +218,14 @@ QtObject {
         send: "",
         speed: "",
         menu: "",
+        home: "\uE80F",
+        pause: "\uE769",
+        volume: "\uE767",
+        mute: "\uE74F",
+        edit: "\uE70F",
+        save: "\uE74E",
+        person: "\uE77B",
+        back: "\uE72B",
         auto: ""
     })
 
@@ -228,6 +242,8 @@ QtObject {
     readonly property string fluentFilled: _fluentFilled.name
     // Their designs keep a margin inside the em that Segoe's fill, so they're drawn this much larger.
     readonly property real fluentScale: 1.25
+    // The filled form of a selectable icon that the two fonts lack and Segoe has.
+    readonly property var solidIcons: ({ home: "\uEA8A" })
     // An icon name and its glyphs, outlined and filled.
     readonly property var fluentIcons: ({
         mic: ["\uE7F9", "\uE807"],

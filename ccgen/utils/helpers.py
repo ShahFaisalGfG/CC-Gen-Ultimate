@@ -47,6 +47,12 @@ def file_url_path(url: str) -> str:
     return path
 
 
+def plain_value(value: Any) -> Any:
+    """A value QML passed as "QVariant", as plain Python: lists and maps arrive wrapped."""
+    unwrap = getattr(value, "toVariant", None)
+    return unwrap() if callable(unwrap) else value
+
+
 def duration_text(seconds: float) -> str:
     """A duration as people say it: "45 s", "3 min", "1 h 05 min"."""
     seconds = max(0, int(round(seconds)))

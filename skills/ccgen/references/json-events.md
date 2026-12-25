@@ -4,15 +4,18 @@ With `--json`, stdout carries only JSON. Words for people, and anything the spee
 
 ## Task commands
 
-`generate`, `translate`, `transliterate`, `dub`, and `workflow` print one event per line. Read them as they come, or wait for the last line, which is always a `done` event. Paths are absolute.
+`generate`, `translate`, `transliterate`, `dub`, `workflow`, `projects new`, `projects run`, `voices sample`, and `voices save` print one event per line. Read them as they come, or wait for the last line, which is always a `done` event. Paths are absolute.
 
 | Event | When | Fields |
 |---|---|---|
 | `start` | The run begins | `command`, `files` (how many will run), `log` (the log file) |
 | `item` | A file starts | `input`, `index` and `count` (its place in the run, from 1) |
 | `status` | A file moves to a new stage | `input`, `message` ("Loading speech recognition model...", "Step 2 of 3: Translating"), `step` and `steps` (its stages, from 1) |
-| `progress` | At most twice a second while a stage can be measured | `input`, `index`, `count`, `step`, `steps`, `stage` (`load`, `transcribe`, `translate`, `transliterate`, `speakers`, `speak`, `write`), `step_fraction` (0 to 1, this stage), `fraction` (0 to 1, this file), `overall` (0 to 1, the run) |
+| `progress` | At most twice a second while a stage can be measured | `input`, `index`, `count`, `step`, `steps`, `stage` (`load`, `transcribe`, `translate`, `transliterate`, `speakers`, `speak`, `separate`, `write`), `step_fraction` (0 to 1, this stage), `fraction` (0 to 1, this file), `overall` (0 to 1, the run) |
 | `segment` | With `--segments`: a subtitle line was made | `input`, `kind` (`transcript`, `translation`, `transliteration`), `stage`, `step`, `id`, `start` and `end` (seconds), `text` |
+| `project` | `projects new` made a project | `id`, `name`, `input` |
+| `review` | A project made with `--review` stopped before speaking | `id`, `name`, `message` (what to do next) |
+| `voice` | `voices save` saved a voice | `key`, `name`, `language` |
 | `file` | A file was written | `input`, `path`, `language` (the language of its text) |
 | `warning` | Something to know that didn't stop the file (no speech found, a sentence whose translation drifted, a result already there that was kept, a licence accepted) | `input` ("" for the run), `message` |
 | `skipped` | A file that didn't run: its results are already there (see `--existing`), or it isn't a file this command takes | `input`, `reason` |
@@ -54,6 +57,10 @@ The other commands print one JSON object:
 - `models delete`: `{"ok", "deleted": [ids], "failed": [{"id", "error"}]}`
 - `options`: every option list by name (`languages`, `translation_targets`, `translation_engines`, `translit_schemes`, `dub_modes`, `voices`, `profiles`, `licences`, ...), each item with `label` and `code`
 - `hardware`: `{"gpu", "vram_gb", "ram_gb", "physical_cores", "gpu_note", "summary", "recommended", "profile", "effective_profile"}`
+- `projects list`: `{"projects": [{"id", "name", "goal", "status", "error", "changed", "source", "updated", "outputs"}]}`; `changed` is true while edits wait for the next run
+- `projects show`: the same fields with `language`, `result_language`, `script`, `warnings`, `options`, `speakers` (`id` from 1, `name`, `voice`), and `lines` (`line` from 1, `start`, `end`, `speaker`, `text`, `result`, `edited`)
+- `projects edit`: `{"ok", "id", "edited", "changed"}`; `projects export`: `{"ok", "files", "warnings"}`; `projects delete`: `{"ok", "deleted": [ids]}`
+- `voices list`: `{"saved": [{"key", "name", "language", "seconds", "text"}], "stock": [{"key", "name", "language", "detail", "engine", "use"}]}`; `voices sample` of a saved voice: `{"ok", "key", "path"}`; `voices rename`: `{"ok", "key", "name"}`; `voices delete`: `{"ok", "deleted": [keys]}`
 - `settings list`: the whole settings object; `settings get`: `{"key", "value"}`; `settings set`: `{"ok", "key", "value"}`; `settings reset`: `{"ok", "reset"}`
 - `workflow --list`: `{"presets": [{"name", "steps"}]}`
 - A short command that can't run prints `{"ok": false, "exit_code": 2, "error": "..."}`.

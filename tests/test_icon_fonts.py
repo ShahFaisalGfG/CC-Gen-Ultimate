@@ -85,5 +85,6 @@ def test_mapped_icons_keep_a_segoe_fallback():
 
 def test_every_chosen_icon_has_a_filled_form():
     """An unmapped tab or section icon would stay outlined while chosen."""
-    missing = _chosen_icons() - set(_fluent_icons())
+    solid = set(re.findall(r"(\w+): \"", re.search(r"var solidIcons: \(\{(.*?)\}\)", THEME).group(1)))
+    missing = _chosen_icons() - set(_fluent_icons()) - solid
     assert not missing, f"add to Theme.fluentIcons (Media Downloader's scripts/make_icon_fonts.py): {sorted(missing)}"

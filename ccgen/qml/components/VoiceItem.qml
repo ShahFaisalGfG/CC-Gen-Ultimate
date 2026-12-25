@@ -1,0 +1,101 @@
+import QtQuick
+import QtQuick.Layouts
+
+// One voice in the Voices page: a Play button, its name, and what it may be used for. A saved voice
+// can also be renamed and removed.
+Item {
+    id: item
+
+    property string name: ""
+    property string detail: ""
+    property bool playing: false
+    property bool preparing: false
+    // "Any use" and the like, with the page that says so; "" for a saved voice.
+    property string useText: ""
+    property bool anyUse: true
+    property bool own: false
+
+    signal playRequested()
+    signal licenceRequested()
+    signal renameRequested()
+    signal removeRequested()
+
+    implicitHeight: 52
+    Accessible.role: Accessible.ListItem
+    Accessible.name: item.name + (item.useText ? ", " + item.useText : "")
+
+    RowBackground { anchors.fill: parent; card: true; hovered: hover.hovered; selected: item.playing }
+    HoverHandler { id: hover }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Theme.spaceSm
+        anchors.rightMargin: Theme.spaceSm
+        spacing: Theme.spaceMd
+
+        AppButton {
+            visible: !item.preparing
+            kind: "ghost"
+            round: true
+            iconName: item.playing ? "stop" : "play"
+            toolTipText: (item.playing ? "Stop " : "Play ") + item.name
+            onClicked: item.playRequested()
+        }
+        Spinner {
+            Layout.leftMargin: 7
+            Layout.rightMargin: 7
+            visible: item.preparing
+            running: item.preparing
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: item.name
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontBody
+                color: Theme.text
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                text: item.detail
+                font.family: Theme.fontFamilySmall
+                font.pixelSize: Theme.fontCaption
+                color: Theme.textMuted
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+        }
+        AppButton {
+            visible: item.useText.length > 0
+            kind: "ghost"
+            compact: true
+            text: item.useText
+            iconName: item.anyUse ? "check" : "info"
+            toolTipText: "Read this voice's licence in your browser"
+            onClicked: item.licenceRequested()
+        }
+        AppButton {
+            visible: item.own
+            kind: "ghost"
+            compact: true
+            iconName: "edit"
+            toolTipText: "Rename " + item.name
+            onClicked: item.renameRequested()
+        }
+        AppButton {
+            visible: item.own
+            kind: "ghost"
+            compact: true
+            iconName: "delete"
+            toolTipText: "Remove " + item.name
+            onClicked: item.removeRequested()
+        }
+    }
+}

@@ -287,6 +287,8 @@ class OmniVoice(PreTrainedModel):
     _supports_flash_attn_2 = True
     _supports_sdpa = True
     config_class = OmniVoiceConfig
+    # CC-Gen: see _step_logits; the engine sets it for the device it chose.
+    rows_apart = True
 
     def __init__(self, config: OmniVoiceConfig, llm: Optional[PreTrainedModel] = None):
         super().__init__(config)
@@ -1392,11 +1394,10 @@ class OmniVoice(PreTrainedModel):
         ).view(1, -1, 1)
 
         for step in range(gen_config.num_step):
-            batch_logits = self(
-                input_ids=batch_input_ids,
-                audio_mask=batch_audio_mask,
-                attention_mask=batch_attention_mask,
-            ).logits.to(torch.float32)
+            # CC-Gen: see _step_logits.
+            batch_logits = self._step_logits(
+                batch_input_ids, batch_audio_mask, batch_attention_mask, c_lens + list(task.target_lens)
+            )
 
             for i in range(B):
                 k = schedules[i][step]
@@ -1435,6 +1436,31 @@ class OmniVoice(PreTrainedModel):
                 batch_input_ids[B + i : B + i + 1, :, :t_len] = sample_tokens
 
         return [tokens[i, :, : task.target_lens[i]] for i in range(B)]
+
+    def _step_logits(
+        self, input_ids: torch.Tensor, audio_mask: torch.Tensor, attention_mask: torch.Tensor, lengths: List[int]
+    ) -> torch.Tensor:
+        """CC-Gen: the logits of one step for the whole batch, each row padded to the longest.
+
+        The unconditional row holds only the target, so beside a voice prompt most of it is padding.
+        A strong GPU takes the batch as it is; a processor or a small GPU does the padding's work in
+        full, so there each row runs at its own length (rows_apart). The values of the real positions
+        are the same either way.
+        """
+        if not self.rows_apart:
+            return self(input_ids=input_ids, audio_mask=audio_mask, attention_mask=attention_mask).logits.to(
+                torch.float32
+            )
+        rows = []
+        for i, length in enumerate(lengths):
+            row = slice(i, i + 1)
+            # The mask is passed although every position is visible: without one the backbone turns causal.
+            logits = self(
+                input_ids=input_ids[row, :, :length], audio_mask=audio_mask[row, :length],
+                attention_mask=attention_mask[row, :, :length, :length],
+            ).logits.to(torch.float32)
+            rows.append(F.pad(logits, (0, 0, 0, input_ids.size(2) - length)))
+        return torch.cat(rows)
 
     def _predict_tokens_with_scoring(self, c_logits, u_logits, gen_config):
         if gen_config.guidance_scale != 0:

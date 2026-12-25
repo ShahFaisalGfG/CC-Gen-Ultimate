@@ -26,6 +26,9 @@ class ModelTerms:
     blocker: str
 
 
+_FREE_VOICES = ("Only clone voices you have permission to use. ZONOS3-Mini also clones voices, and Kokoro has ready-made "
+                "ones; both allow any use. Each Piper voice has its own licence.")
+
 TERMS: dict[str, ModelTerms] = {
     ENGINE_NLLB: ModelTerms(
         key=ENGINE_NLLB, setting=f"translation.{NLLB_TERMS_SETTING}", title="NLLB-200 licence",
@@ -34,7 +37,7 @@ TERMS: dict[str, ModelTerms] = {
              "model. Commercial use isn't allowed.",
         note="OPUS-MT, MADLAD-400, and Argos Translate have no such limits.",
         url="https://creativecommons.org/licenses/by-nc/4.0/", site="creativecommons.org",
-        blocker="Accept the NLLB-200 licence to translate this language pair (see the notice under Translation).",
+        blocker="Accept the NLLB-200 licence to translate this language pair.",
     ),
     DubbingDefaults.MODE_OMNIVOICE: ModelTerms(
         key=DubbingDefaults.MODE_OMNIVOICE, setting="dubbing.omnivoice_terms_accepted", title="OmniVoice licence",
@@ -43,18 +46,18 @@ TERMS: dict[str, ModelTerms] = {
              "and of the audio it creates. Commercial use isn't allowed. Its audio codec is built with Higgs "
              "Materials licensed from Boson AI USA, Inc. under the Boson Higgs Audio 2 Community License, based "
              "on Meta Llama 3 (Copyright Meta Platforms, Inc.), and follows the Llama 3 Acceptable Use Policy.",
-        note="Only clone voices you have permission to use. Kokoro and Piper voices have no such limits.",
+        note=_FREE_VOICES,
         url="https://huggingface.co/k2-fsa/OmniVoice", site="huggingface.co/k2-fsa/OmniVoice",
-        blocker="Accept the OmniVoice licence to use voice cloning (see the notice under Voices).",
+        blocker="Accept the OmniVoice licence to use voice cloning.",
     ),
     DubbingDefaults.MODE_XTTS: ModelTerms(
         key=DubbingDefaults.MODE_XTTS, setting="dubbing.xtts_terms_accepted", title="XTTS-v2 licence",
         body="Voice cloning uses the XTTS-v2 model by Coqui, released under the Coqui Public Model License. "
              "It allows personal, research, and other non-commercial use of the model and of the audio it "
              "creates. Commercial use needs a separate licence.",
-        note="Only clone voices you have permission to use. Kokoro and Piper voices have no such limits.",
+        note=_FREE_VOICES,
         url="https://coqui.ai/cpml", site="coqui.ai/cpml",
-        blocker="Accept the XTTS-v2 licence to use voice cloning (see the notice under Voices).",
+        blocker="Accept the XTTS-v2 licence to use voice cloning.",
     ),
 }
 

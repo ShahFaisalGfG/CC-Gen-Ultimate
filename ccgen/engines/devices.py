@@ -19,6 +19,7 @@
 
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, TypeVar
@@ -26,6 +27,7 @@ from typing import Any, Callable, Optional, TypeVar
 import psutil
 
 from ccgen.config.defaults import DubbingDefaults, ProfileDefaults
+from ccgen.engines.model_cache import with_room
 from ccgen.utils.settings import load_settings
 
 _log = logging.getLogger(__name__)
@@ -49,6 +51,12 @@ _STRONG_CAPABILITY = (7, 0)
 _STRONG_VRAM_GB = 8.0
 # CTranslate2 compute types on a GPU, fastest first; float32 is the slow last resort of old GPUs.
 _CT2_GPU_TYPES = ("float16", "int8_float16", "int8", "float32")
+# What CTranslate2 raises on a GPU its build has no code for (a GeForce 940MX, for example) or whose
+# CUDA libraries are missing. Every other model would fail there too, after being loaded for nothing.
+_CT2_UNUSABLE_GPU = re.compile(
+    r"cudaError(?:NoKernelImageForDevice|InvalidDevice)|no kernel image|is not found or cannot be loaded", re.IGNORECASE,
+)
+_CT2 = "ctranslate2"
 # The device each timed CTranslate2 model ran fastest on, by model and setting.
 _fastest_ct2: dict[tuple[str, str], str] = {}
 _GB = 1024 ** 3
@@ -56,11 +64,24 @@ _GB = 1024 ** 3
 # change while the app runs, so later jobs open the model there directly: opening a session can
 # take seconds, and probing opens one per device.
 _fastest_onnx: dict[tuple[str, str], str] = {}
+# Models whose GPU failed in the middle of a job although it had passed its test run. They stay on
+# the CPU until the app restarts, so the next file doesn't run into the same failure.
+_left_gpu: set[str] = set()
 # CTranslate2 (faster-whisper and the translation models) runs 4 threads on the processor unless
 # told otherwise.
 CT2_THREADS = 4
 # PyTorch's own thread count, read before the app first changes it (torch's count is process-wide).
 _torch_threads: Optional[int] = None
+
+
+def leave_gpu(model: str) -> None:
+    """Keep `model` on the CPU from now on: its GPU failed in the middle of a job."""
+    _left_gpu.add(model)
+
+
+def left_gpu(model: str) -> bool:
+    """True when `model` has to stay on the CPU."""
+    return model in _left_gpu
 
 
 def physical_cores() -> int:
@@ -318,12 +339,16 @@ def fastest_working(
     """Load on every accelerator, time `probe` on each, and keep the fastest that works.
 
     The probe runs twice per device and only the second run is timed, so one-time warm-up
-    (graph compilation, GPU memory allocation) doesn't count against a device.
+    (graph compilation, GPU memory allocation) doesn't count against a device. A device that is
+    the last one left is used without timing it.
     """
     timed: list[tuple[float, _T, Accelerator]] = []
     for accelerator in accelerators:
         try:
             value = load(accelerator)
+            if not timed and accelerator is accelerators[-1]:
+                _log.info("Running on %s", accelerator.label)
+                return value, accelerator
             probe(value)
             start = time.perf_counter()
             probe(value)
@@ -368,20 +393,29 @@ def ct2_open(
     session, since an old GPU in float32 can lose to it. Returns the model, its device, and its
     compute type.
     """
-    gpu_type = ct2_gpu_compute_type()
+    gpu_type = None if left_gpu(key) or left_gpu(_CT2) else ct2_gpu_compute_type()
     cpu = Accelerator(("cpu", "int8"), "CPU")
     if gpu_type is None:
         return open_model("cpu", "int8"), "cpu", "int8"
     if compute_type != "auto":
         gpu_type = compute_type
     gpu = Accelerator(("cuda", gpu_type), "GPU")
+
+    def open_on(accelerator: Accelerator) -> _T:
+        try:
+            return open_model(*accelerator.handle)
+        except Exception as error:
+            if accelerator.is_gpu and _CT2_UNUSABLE_GPU.search(str(error)):
+                leave_gpu(_CT2)
+            raise
+
     known = _fastest_ct2.get((key, gpu_type))
     if gpu_type != "float32" or compute_type != "auto" or known == "GPU":
-        model, chosen = first_working([gpu, cpu], lambda a: open_model(*a.handle))
+        model, chosen = first_working([gpu, cpu], open_on)
     elif known == "CPU":
         model, chosen = open_model("cpu", "int8"), cpu
     else:
-        model, chosen = fastest_working([gpu, cpu], lambda a: open_model(*a.handle), probe)
+        model, chosen = fastest_working([gpu, cpu], open_on, probe)
         _fastest_ct2[(key, gpu_type)] = chosen.label
     device, compute_type = chosen.handle
     return model, device, compute_type
@@ -394,12 +428,13 @@ def first_working(
     """Load on each accelerator in turn and return the first that works.
 
     A GPU whose driver or memory can't take the model falls back to the next device, and
-    finally the CPU, so a broken accelerator slows a job down instead of failing it.
+    finally the CPU, so a broken accelerator slows a job down instead of failing it. A GPU that
+    is only full gets a second chance once the other engines' models have been let go.
     """
     error: Optional[Exception] = None
     for accelerator in accelerators:
         try:
-            value = load(accelerator)
+            value = with_room(lambda a=accelerator: load(a))
             _log.info("Running on %s", accelerator.label)
             return value, accelerator
         except Exception as e:

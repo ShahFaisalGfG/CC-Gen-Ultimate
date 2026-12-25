@@ -29,5 +29,7 @@ coqui-tts[ja,zh,ko]>=0.27.5,<0.28
 six>=1.16
 kokoro-onnx>=0.4.9
 piper-tts>=1.3
+# Saved lines, voices, and separated background sound (FLAC and WAV files).
+soundfile>=0.12
 pytest>=8.0
 pyright>=1.1

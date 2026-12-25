@@ -6,6 +6,7 @@ import pytest
 
 from ccgen.core import errors
 from ccgen.core.errors import describe
+from ccgen.engines.speech.speech_server import SpeechServerError
 
 
 class OutOfMemoryError(RuntimeError):
@@ -76,6 +77,12 @@ class TestPlainMessages:
     def test_text_from_the_api_is_classified_too(self):
         assert describe("[WinError 112] There is not enough space on the disk").kind == errors.KIND_DISK_FULL
         assert describe("Choose the subtitle file to speak.").message == "Choose the subtitle file to speak."
+
+
+    def test_a_speech_server_that_stopped_gets_a_next_step(self):
+        described = describe(SpeechServerError("The speech server ended: exit code 3221225477"))
+        assert described.message.startswith("ZONOS3-Mini stopped working. Try again")
+        assert "memory" in describe(SpeechServerError("ggml: failed to allocate buffer, out of memory")).message
 
 
 class TestSizes:

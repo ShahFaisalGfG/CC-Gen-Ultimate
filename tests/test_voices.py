@@ -53,6 +53,23 @@ class TestResolveVoice:
         voice, warning = resolve_voice("hi", "xtts")
         assert (voice.engine, voice.model_path, warning) == ("xtts", "hi", None)
 
+    @pytest.mark.parametrize("language, engine, note", [
+        ("ur", "piper", "ZONOS3-Mini can't copy a voice from another language into Urdu clearly, so Piper was used instead."),
+        ("hi", "kokoro", "ZONOS3-Mini can't copy a voice from another language into Hindi clearly, so Kokoro was used instead."),
+        # No stock voice of these is free for any use, which is what ZONOS3-Mini is chosen for.
+        ("ko", "zonos", "ZONOS3-Mini can be unclear in Korean with a voice recorded in another language. Listen to the result."),
+        ("ja", "zonos", "ZONOS3-Mini can be unclear in Japanese with a voice recorded in another language. Listen to the result."),
+        ("es", "zonos", None),
+    ])
+    def test_a_foreign_voice_is_only_copied_where_it_stays_clear(self, language, engine, note):
+        voice, warning = resolve_voice(language, "zonos", foreign=True)
+        assert (voice.engine, voice.use, warning) == (engine, "any", note)
+        assert resolve_voice(language, "zonos")[0].engine == "zonos"
+
+    def test_other_cloning_voices_copy_a_foreign_voice_everywhere(self):
+        voice, warning = resolve_voice("ur", "omnivoice", foreign=True)
+        assert (voice.engine, warning) == ("omnivoice", None)
+
     def test_xtts_without_reference_audio_falls_back(self):
         voice, warning = resolve_voice("en", "xtts", can_clone=False)
         assert voice.engine == "kokoro"

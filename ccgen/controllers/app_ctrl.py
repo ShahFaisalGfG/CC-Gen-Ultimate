@@ -84,7 +84,7 @@ class AppController(QObject):
     animationsChanged = Signal()
     # A one-off message for the main window's toast ("movie_ur.srt isn't there any more...").
     notice = Signal(str)
-    # The tab a launch's files went to: "generate", "translate", "transliterate", "dub", or "workflow".
+    # What a launch named: a goal shown on Home ("" for none), or "workflow" for the Workflow page.
     openTab = Signal(str)
     # A desktop notification (heading, text) for the window's NotificationCard: a long run ended
     # while the app was in the background.
@@ -262,11 +262,6 @@ class AppController(QObject):
     def localPath(self, url: str) -> str:
         """Convert a file:// URL from a QML dialog into a local Windows path."""
         return to_local_path(url)
-
-    @Slot(str, result=str)
-    def folderUrl(self, path: str) -> str:
-        """The file:// URL of the folder holding `path`, for starting a QML dialog there."""
-        return QUrl.fromLocalFile(os.path.dirname(path)).toString() if path else ""
 
     @Slot(str)
     def copyText(self, text: str) -> None:

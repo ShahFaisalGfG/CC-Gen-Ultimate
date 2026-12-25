@@ -35,9 +35,24 @@ class TestWriteSrt:
         content = open(out, encoding="utf-8").read()
         assert "Hola mundo" in content
 
-    def test_write_fails_on_bad_path(self, sample_segments):
+    def test_write_fails_on_bad_path(self, tmp_path, sample_segments):
+        (tmp_path / "file").write_text("not a folder", encoding="utf-8")
         with pytest.raises(OSError):
-            write_srt(sample_segments, "/nonexistent/dir/output.srt")
+            write_srt(sample_segments, str(tmp_path / "file" / "output.srt"))
+
+    def test_a_failed_write_keeps_the_old_file(self, tmp_path, sample_segments, monkeypatch):
+        out = tmp_path / "output.srt"
+        write_srt(sample_segments, str(out))
+        before = out.read_bytes()
+
+        def full_disk(source, target):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr("ccgen.utils.files.replace_file", full_disk)
+        with pytest.raises(OSError):
+            write_srt(sample_segments[:1], str(out))
+        assert out.read_bytes() == before
+        assert [p.name for p in tmp_path.iterdir()] == ["output.srt"]
 
 
 class TestWriteVtt:

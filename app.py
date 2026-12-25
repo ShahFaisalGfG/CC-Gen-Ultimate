@@ -5,7 +5,7 @@ import logging
 import os
 import sys
 from multiprocessing import freeze_support
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 from PySide6.QtCore import QSize, QThreadPool
 from PySide6.QtGui import QIcon
@@ -19,14 +19,14 @@ from ccgen.ui.splash_screen import SplashScreen
 from ccgen.ui.window_chrome import WindowChrome, mica_available
 from ccgen.utils.app_mutex import hold_app_mutexes
 from ccgen.utils.helpers import resource_path
-from ccgen.utils.launch import LaunchRequest, parse_arguments, plan_launch
+from ccgen.utils.launch import TAB_GOALS, WORKFLOW_TAB, LaunchRequest, parse_arguments
 from ccgen.utils.logging import configure_from_settings
 from ccgen.utils.settings import load_settings
 from ccgen.utils.single_instance import SingleInstance
 
-# The controllers, API, and self-test pull in torch, CTranslate2, and transformers, which take
-# many seconds to import. They are imported where they are used: the boot thread loads them
-# behind the splash, so by the time _on_ready runs they are already in memory.
+# The controllers take seconds to import, and the self-test and the engines pull in torch, CTranslate2,
+# and transformers, which take many more. They are imported where they are used: the boot thread loads
+# the controllers behind the splash, and the engines load in a process of their own.
 
 _log = logging.getLogger(__name__)
 _SHUTDOWN_WAIT_MS = 2000
@@ -34,6 +34,12 @@ _SELF_TEST_FLAG = "--self-test"
 # Written next to the exe by scripts\bundle.ps1 (Write-BuildInfo): the build's GPU edition and the
 # fingerprint of its bundled runtime, which decide the update package (patch or full installer).
 _BUILD_INFO = "build.ini"
+
+
+class _Page(Protocol):
+    """A page's controller with work to stop when the app closes."""
+
+    def shutdown(self) -> None: ...
 
 
 class _Startup:
@@ -44,11 +50,13 @@ class _Startup:
         self._instance = instance
         self._launch = launch
         self._engine: Optional[QQmlApplicationEngine] = None
-        self._api_server = None
+        self._engines = None
         self._app_ctrl = None
-        # One TaskController per task tab, keyed by the tab's key ("generate"); QML reaches each
-        # as "<key>Controller".
-        self._task_ctrls: dict[str, Any] = {}
+        # The controllers behind the main window's pages that have work to stop, in that order.
+        self._page_ctrls: list[_Page] = []
+        self._project_ctrl: Any = None
+        self._studio_ctrl: Any = None
+        self._workflow_ctrl: Any = None
         self._prefs_ctrl = None
         self._assets_ctrl = None
         self._performance_ctrl = None
@@ -65,25 +73,21 @@ class _Startup:
         self._boot.boot_failed.connect(self._on_failed)
         self._boot.start()
 
-    def _on_ready(self, api_server) -> None:
+    def _on_ready(self, engines) -> None:
         """Build controllers and load the QML UI once the backend is ready."""
         from ccgen.controllers.app_ctrl import AppController
         from ccgen.controllers.assets_ctrl import AssetsController
         from ccgen.controllers.performance_ctrl import PerformanceController
         from ccgen.controllers.prefs_ctrl import PrefsController
-        from ccgen.controllers.task_ctrl import TaskController
-        from ccgen.controllers.task_tabs import (
-            DubController,
-            GenerateController,
-            TranslateController,
-            TransliterateController,
-        )
+        from ccgen.controllers.project_ctrl import ProjectController
+        from ccgen.controllers.studio_ctrl import StudioController
         from ccgen.controllers.update_ctrl import UpdateController
+        from ccgen.controllers.voices_ctrl import VoicesController
         from ccgen.controllers.workflow_ctrl import WorkflowController
+        from ccgen.core.projects import ProjectStore
 
         try:
-            _log.info("Embedded API server ready at %s", api_server.base_url)
-            self._api_server = api_server
+            self._engines = engines
 
             icon = QIcon()
             for size in (16, 32, 48, 256):
@@ -94,18 +98,17 @@ class _Startup:
                 self._app.setWindowIcon(icon)
 
             app_ctrl   = AppController()
-            task_ctrls: dict[str, TaskController] = {
-                "generate": GenerateController(api_server.base_url),
-                "translate": TranslateController(api_server.base_url),
-                "transliterate": TransliterateController(api_server.base_url),
-                "dub": DubController(api_server.base_url),
-                "workflow": WorkflowController(api_server.base_url),
-            }
-            prefs_ctrl = PrefsController(api_server.base_url)
-            assets_ctrl = AssetsController(api_server.base_url)
-            performance_ctrl = PerformanceController(api_server.base_url)
+            projects = ProjectStore()
+            saved = load_settings()  # the engines, which own the settings, may still be loading
+            studio_ctrl = StudioController(engines.base_url, projects, settings=saved)
+            project_ctrl = ProjectController(studio_ctrl, projects)
+            voices_ctrl = VoicesController(engines.base_url)
+            workflow_ctrl = WorkflowController(engines.base_url)
+            prefs_ctrl = PrefsController(engines.base_url, settings=saved)
+            assets_ctrl = AssetsController(engines.base_url)
+            performance_ctrl = PerformanceController(engines.base_url)
             update_ctrl = UpdateController(_update_config())
-            update_ctrl.set_busy_sources([*task_ctrls.values(), assets_ctrl])
+            update_ctrl.set_busy_sources([studio_ctrl, voices_ctrl, workflow_ctrl, assets_ctrl])
             prefs_ctrl.settingsChanged.connect(update_ctrl.preferencesChanged)
 
             # Windows' own frame and Mica for every AppWindow; Mica shows through a window whose
@@ -121,8 +124,10 @@ class _Startup:
             ctx.setContextProperty("performanceController", performance_ctrl)
             ctx.setContextProperty("updateController", update_ctrl)
             ctx.setContextProperty("windowChrome", chrome)
-            for key, controller in task_ctrls.items():
-                ctx.setContextProperty(f"{key}Controller", controller)
+            ctx.setContextProperty("studioController", studio_ctrl)
+            ctx.setContextProperty("projectController", project_ctrl)
+            ctx.setContextProperty("voicesController", voices_ctrl)
+            ctx.setContextProperty("workflowController", workflow_ctrl)
 
             qml_dir = resource_path("ccgen/qml")
             engine.addImportPath(qml_dir)
@@ -137,7 +142,10 @@ class _Startup:
             # would leave bound QML text empty.
             self._engine = engine
             self._app_ctrl = app_ctrl
-            self._task_ctrls = task_ctrls
+            self._page_ctrls = [studio_ctrl, voices_ctrl, workflow_ctrl]
+            self._project_ctrl = project_ctrl
+            self._studio_ctrl = studio_ctrl
+            self._workflow_ctrl = workflow_ctrl
             self._prefs_ctrl = prefs_ctrl
             self._assets_ctrl = assets_ctrl
             self._performance_ctrl = performance_ctrl
@@ -164,16 +172,15 @@ class _Startup:
             self._on_failed(str(e))
 
     def _take_launch(self, launch: LaunchRequest) -> None:
-        """Queue a launch's files in the tabs that take them, then show the tab (appController.openTab)."""
-        if self._app_ctrl is None:
+        """Put a launch's files on Home with the goal it names, or in the workflow's queue, and show it."""
+        if self._app_ctrl is None or not (launch.tab or launch.paths):
             return
-        accepted = {key: controller.accepted_exts for key, controller in self._task_ctrls.items()}
-        plan = plan_launch(launch, accepted)
-        for key, paths in plan.files.items():
-            self._task_ctrls[key].addFiles(list(paths))
-            _log.info("Queued %d file(s) from a launch in the %s tab", len(paths), key)
-        if plan.tab:
-            self._app_ctrl.openTab.emit(plan.tab)
+        if launch.tab == WORKFLOW_TAB:
+            self._workflow_ctrl.addFiles(list(launch.paths))
+        else:
+            self._studio_ctrl.take_launch(list(launch.paths), TAB_GOALS.get(launch.tab, ""))
+        _log.info("Took %d file(s) from a launch (%s)", len(launch.paths), launch.tab or "no goal named")
+        self._app_ctrl.openTab.emit(launch.tab)
 
     def _on_later_launch(self, launch: object) -> None:
         """Another start of the app handed over its files: bring the window forward and queue them."""
@@ -191,37 +198,40 @@ class _Startup:
         self._app.exit(-1)
 
     def shutdown(self) -> None:
-        """Tear down the QML scene and controllers, then stop the API server."""
+        """Tear down the QML scene and controllers, then end the engines and the jobs they run."""
         try:
-            self._instance.close()
-            if self._app_ctrl is not None:
-                self._app_ctrl.shutdown()
-            if self._update_ctrl is not None:
-                self._update_ctrl.shutdown()
-            for controller in self._task_ctrls.values():
-                controller.shutdown()
-            # The controllers' cancel requests need the event loop, which has stopped by now,
-            # so running jobs are cancelled in-process and stop at their next safe point.
-            if self._api_server is not None:
-                from ccgen.api.routers.jobs import cancel_all_jobs
-
-                cancel_all_jobs()
-            if self._task_ctrls:
-                # A cancelled folder scan exits within milliseconds; wait for it so its
-                # thread doesn't outlive the objects it reports to.
-                QThreadPool.globalInstance().waitForDone(_SHUTDOWN_WAIT_MS)
-            if self._assets_ctrl is not None:
-                self._assets_ctrl.close()
-            self._engine = None
-            self._app_ctrl = None
-            self._task_ctrls = {}
-            self._prefs_ctrl = None
-            self._assets_ctrl = None
-            self._performance_ctrl = None
-            if self._api_server is not None:
-                self._api_server.stop()
+            self._close_window()
         except Exception:
             _log.warning("Error during shutdown", exc_info=True)
+        finally:
+            if self._engines is not None:
+                self._engines.stop()
+            self._boot.wait(_SHUTDOWN_WAIT_MS)  # it watches the engines until they answer or end
+
+    def _close_window(self) -> None:
+        """Stop what the pages do and let go of them."""
+        self._instance.close()
+        if self._app_ctrl is not None:
+            self._app_ctrl.shutdown()
+        if self._update_ctrl is not None:
+            self._update_ctrl.shutdown()
+        for controller in self._page_ctrls:
+            controller.shutdown()
+        if self._page_ctrls:
+            # A cancelled folder scan exits within milliseconds; wait for it so its
+            # thread doesn't outlive the objects it reports to.
+            QThreadPool.globalInstance().waitForDone(_SHUTDOWN_WAIT_MS)
+        if self._assets_ctrl is not None:
+            self._assets_ctrl.close()
+        self._engine = None
+        self._app_ctrl = None
+        self._page_ctrls = []
+        self._project_ctrl = None
+        self._studio_ctrl = None
+        self._workflow_ctrl = None
+        self._prefs_ctrl = None
+        self._assets_ctrl = None
+        self._performance_ctrl = None
 
     def install_update(self) -> None:
         """Hand a downloaded update to its installer; the last step before the process exits."""
@@ -303,7 +313,7 @@ def _update_config():
 def main() -> None:
     """Hand a later launch's files to the open window, or show the splash and boot the app.
 
-    `[--tab KEY] [PATH ...]` queues files (Explorer's menu names the tab). `--self-test
+    `[--tab KEY] [PATH ...]` adds files (Explorer's menu names the goal). `--self-test
     [REPORT_PATH]` instead verifies the build can load everything it needs and exits with 0 or 1
     (used by the release workflow on the frozen bundle).
     """

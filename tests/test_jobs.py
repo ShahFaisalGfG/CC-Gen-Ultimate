@@ -1,6 +1,7 @@
 # test_jobs.py - the Qt-free job shaping shared by the tabs and ccgen (ccgen/core/jobs.py)
 
 import os
+import wave
 
 from ccgen.api.schemas.job import parse_task_config
 from ccgen.core import jobs
@@ -74,12 +75,6 @@ class TestJobs:
         assert jobs.pending_licence("dub", options, {"performance": {"profile": "balanced"}}) == "omnivoice"
         assert jobs.pending_licence("dub", {**options, "mode": "piper"}, {"performance": {"profile": "light"}}) == ""
 
-    def test_relies_on_names_the_saved_models(self):
-        settings = {"model": {"name": "base"}}
-        assert jobs.relies_on("translate", jobs.translate_options(settings), settings) \
-            == "Uses Whisper base for speech in videos and audio."
-        assert jobs.relies_on("generate", jobs.generate_options(settings), settings) == ""
-
 
 class TestPlannedOutputs:
     def test_generate_lists_each_format(self, tmp_path):
@@ -93,9 +88,20 @@ class TestPlannedOutputs:
         assert [os.path.basename(p) for p in jobs.planned_outputs(body)] == ["talk_ur.srt"]
 
     def test_a_dub_into_a_known_language(self, tmp_path):
+        # The source's own format when its sound is replaced, Matroska when a track is added.
+        with wave.open(str(tmp_path / "talk.wav"), "wb") as sound:
+            sound.setparams((1, 2, 8000, 0, "NONE", ""))
+            sound.writeframes(bytes(1600))
+        for output, name in (("replace", "talk_dub_es.wav"), ("track", "talk_dub_es.mka")):
+            options = {**jobs.dub_options({}), "language": "es", "output": output}
+            body = jobs.task_job("dub", jobs.make_item(str(tmp_path / "talk.wav")), options, {})
+            assert [os.path.basename(p) for p in jobs.planned_outputs(body)] == [name]
+
+    def test_a_dub_of_a_damaged_file_plans_nothing(self, tmp_path):
+        (tmp_path / "talk.mp4").write_bytes(b"not a video")
         options = {**jobs.dub_options({}), "language": "es"}
-        body = jobs.task_job("dub", jobs.make_item(str(tmp_path / "talk.mp3")), options, {})
-        assert [os.path.basename(p) for p in jobs.planned_outputs(body)] == ["talk_dub_es.mka"]
+        body = jobs.task_job("dub", jobs.make_item(str(tmp_path / "talk.mp4")), options, {})
+        assert jobs.planned_outputs(body) == []
 
     def test_existing_outputs_are_found(self, tmp_path):
         body = jobs.task_job("generate", jobs.make_item(str(tmp_path / "talk.mp4")), jobs.generate_options({}), {})

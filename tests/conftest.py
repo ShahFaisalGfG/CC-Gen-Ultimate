@@ -4,7 +4,19 @@ import os
 
 import pytest
 
-from ccgen.engines import model_cache
+from ccgen.engines import devices, model_cache
+from ccgen.utils import leftovers
+
+
+@pytest.fixture(scope="session")
+def _notes_folder(tmp_path_factory):
+    return str(tmp_path_factory.mktemp("in-use"))
+
+
+@pytest.fixture(autouse=True)
+def _private_work_notes(_notes_folder, monkeypatch):
+    """Keep the notes about open work files out of the app's own folder."""
+    monkeypatch.setattr(leftovers, "work_notes_dir", lambda: _notes_folder)
 
 
 @pytest.fixture(autouse=True)
@@ -13,6 +25,7 @@ def _fresh_model_caches():
     model_cache.release_all()
     yield
     model_cache.release_all()
+    devices._left_gpu.clear()
 
 
 @pytest.fixture

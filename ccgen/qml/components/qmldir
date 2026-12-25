@@ -38,7 +38,16 @@ Toast 1.0 Toast.qml
 ModelTermsDialog 1.0 ModelTermsDialog.qml
 LicenceBanner 1.0 LicenceBanner.qml
 NotificationCard 1.0 NotificationCard.qml
-SpokenLanguageRow 1.0 SpokenLanguageRow.qml
 UpdateButton 1.0 UpdateButton.qml
 UpdateNotice 1.0 UpdateNotice.qml
 WarningNotice 1.0 WarningNotice.qml
+AppSlider 1.0 AppSlider.qml
+DialogText 1.0 DialogText.qml
+Disclosure 1.0 Disclosure.qml
+GoalTile 1.0 GoalTile.qml
+LineItem 1.0 LineItem.qml
+MediaStage 1.0 MediaStage.qml
+ProjectItem 1.0 ProjectItem.qml
+SeekBar 1.0 SeekBar.qml
+SegmentedChoice 1.0 SegmentedChoice.qml
+VoiceItem 1.0 VoiceItem.qml

@@ -1,15 +1,15 @@
-# task_ctrl.py - one tab's file queue, options, and queue runner (client of the embedded API)
+# task_ctrl.py - a file queue, its options, and its runner (client of the embedded API)
 #
-# Every task tab (Generate, Translate, Transliterate, Dub, Workflow) owns one of these. Each file
-# in the queue runs as its own API job, one after another: start job, stream its events, record
-# the result on the file's row, move to the next file. Cancelling stops the running file at its
-# next safe point and leaves it and the remaining files pending, so Start resumes where it stopped.
+# The Workflow page's queue (workflow_ctrl.py). Each file in the queue runs as its own API job, one
+# after another: start job, stream its events, record the result on the file's row, move to the next
+# file. Cancelling stops the running file at its next safe point and leaves it and the remaining
+# files pending, so Start resumes where it stopped.
 #
-# A tab's options and the job body for each file come from ccgen/core/jobs.py, shared with the
-# command line. Whether the options can run is decided by the API's own config validation
+# The options and the job body for each file come from ccgen/core/jobs.py, shared with the command
+# line. Whether the options can run is decided by the API's own config validation
 # (POST /jobs/validate), so the Start button and the backend can never disagree.
 #
-# Before a run, files whose results are already there are found, and the tab asks once what to do
+# Before a run, files whose results are already there are found, and the page asks once what to do
 # with them (replace, keep both, or skip); nothing is replaced without that answer.
 
 import os
@@ -17,9 +17,9 @@ import time
 from typing import Any, Optional
 
 from PySide6.QtCore import Property, QObject, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtWebSockets import QWebSocket
 
 from ccgen.controllers.api_client import ApiClient
+from ccgen.controllers.job_runner import JobRunner
 from ccgen.core import jobs
 from ccgen.core.errors import describe
 from ccgen.core.tasks.configs import EXISTING_CHOICES, EXISTING_KEEP_BOTH, EXISTING_SKIP, SUBTITLE_FORMATS
@@ -45,15 +45,12 @@ _ESTIMATE_AFTER_PROGRESS = 0.03
 class TaskController(QObject):
     """Runs one task over a queue of files. Subclasses name the task; ccgen/core/jobs.py shapes it."""
 
-    # Overridden by each task tab.
+    # Overridden by each kind of queue.
     task_key = ""
     accepted_exts: frozenset[str] = frozenset()
     file_noun = "file"
     # Placeholder input for validating options while the queue is empty.
     sample_input = "example.mp4"
-    # Options that only make sense with another option's current value: changing the key
-    # resets the listed options (e.g. a Piper voice after switching to Kokoro).
-    option_resets: dict[str, dict[str, Any]] = {}
 
     # No value: listeners read `busy` (UpdateController's busy sources share this shape).
     busyChanged       = Signal()
@@ -74,8 +71,10 @@ class TaskController(QObject):
         super().__init__(parent)
         self._api = ApiClient(base_url, self)
         self._file_model = MediaFileModel(self)
-        self._socket: Optional[QWebSocket] = None
-        self._job_id: Optional[str] = None
+        self._runner = JobRunner(lambda: self._api, self)
+        self._runner.changed.connect(self._on_job_changed)
+        self._runner.segment.connect(self._on_segment)
+        self._runner.finished.connect(self._on_file_finished)
         self._busy = False
 
         self._options: dict[str, Any] = self.initial_options()
@@ -84,7 +83,6 @@ class TaskController(QObject):
         self._saved_settings: dict[str, Any] = {}
         self._server_errors: list[str] = []
         self._download_note = ""
-        self._output_language: dict[str, str] = {}
 
         self._run_paths: list[str] = []
         self._run_index = -1
@@ -96,12 +94,6 @@ class TaskController(QObject):
         self._pending_paths: list[str] = []
         self._cancel_requested = False
         self._current_path = ""
-        self._stage = ""
-        self._stage_progress = -1.0
-        self._step = 0
-        self._steps = 1
-        # How far the current step got; kept when a status message makes its progress unknown.
-        self._step_done = 0.0
         self._summary = ""
         self._last_outputs: list[str] = []
         self._failed: list[dict[str, str]] = []
@@ -151,10 +143,6 @@ class TaskController(QObject):
         """The job body with this run's answer for results that are already there."""
         return {**self.job_body(item, validating), "existing": self._existing}
 
-    def add_paths(self, paths: list[str]) -> None:
-        """Add files to the queue (the Dub tab pairs subtitles with their media here)."""
-        self._file_model.addFiles(paths)
-
     def extra_blocker(self) -> str:
         """A licence that must be accepted before Start, checked after the API's validation."""
         return jobs.licence_blocker(self.task_key, self._options, self._saved_settings, (), self.job_steps())
@@ -168,11 +156,6 @@ class TaskController(QObject):
         return jobs.needs_text_language(self.task_key, self._options, self.job_steps())
 
     # ── Queue and status properties ──────────────────────────────────────────
-
-    @Property(str, constant=True)
-    def taskKey(self) -> str:
-        """Which task this controller runs ("generate", "translate", ...)."""
-        return self.task_key
 
     @Property(bool, notify=busyChanged)
     def busy(self) -> bool:
@@ -222,17 +205,12 @@ class TaskController(QObject):
     @Property(str, notify=runStateChanged)
     def stage(self) -> str:
         """What the current file is doing (loading a model, transcribing, speaking...)."""
-        return self._stage
+        return self._runner.stage if self._busy else ""
 
     @Property(float, notify=runStateChanged)
     def stageProgress(self) -> float:
         """Progress of the current step from 0 to 1, or -1 when it can't be measured."""
-        return self._stage_progress
-
-    @Property(float, notify=runStateChanged)
-    def fileProgress(self) -> float:
-        """Progress of the current file across all of its steps, from 0 to 1."""
-        return self._file_fraction()
+        return self._runner.stage_progress if self._busy else -1.0
 
     @Property(float, notify=runStateChanged)
     def overallProgress(self) -> float:
@@ -263,11 +241,6 @@ class TaskController(QObject):
         return os.path.dirname(self._last_outputs[-1]) if self._last_outputs else ""
 
     @Property(list, notify=runStateChanged)
-    def lastOutputs(self) -> list:
-        """Every file the last run wrote, for "Send all results to"."""
-        return list(self._last_outputs)
-
-    @Property(list, notify=runStateChanged)
     def failedFiles(self) -> list:
         """The files the last run couldn't finish: [{path, name, message}]."""
         return list(self._failed)
@@ -289,8 +262,6 @@ class TaskController(QObject):
         self._edited.add(key)
         if self._options[key] != value:
             self._options[key] = value
-            for dependent, reset in self.option_resets.get(key, {}).items():
-                self._options[dependent] = reset
             self.optionsChanged.emit()
             self._schedule_validation()
 
@@ -348,16 +319,6 @@ class TaskController(QObject):
                 return str(item["path"])
         return ""
 
-    @Property(str, notify=blockerChanged)
-    def reliesOn(self) -> str:
-        """The saved choices this tab runs with besides its own options, in a sentence ("" for none)."""
-        return jobs.relies_on(self.task_key, self._options, self._saved_settings)
-
-    @Slot(str, result=str)
-    def outputLanguage(self, path: str) -> str:
-        """Language of the text written for a finished file ("" when unknown)."""
-        return self._output_language.get(_path_key(path), "")
-
     # ── File queue slots ─────────────────────────────────────────────────────
 
     @Slot(list)
@@ -368,33 +329,13 @@ class TaskController(QObject):
         files = [p for p in paths if p and p not in folders and jobs.ext_of(p) in self.accepted_exts]
         skipped = [p for p in paths if p and p not in folders and p not in files]
         before = self._file_model.count
-        self.add_paths(files)
+        self._file_model.addFiles(files)
         if folders:
             self._start_scan(folders)
         if skipped:
-            self.notice.emit(self._skipped_notice(skipped))
+            self.notice.emit(f"Skipped {plural(len(skipped), 'file')} that can't be used.")
         elif files and self._file_model.count == before:
             self.notice.emit("Those files are already in the queue.")
-
-    def _skipped_notice(self, skipped: list[str]) -> str:
-        """Say how many files were left out, and which tab takes them when one does."""
-        text = f"Skipped {plural(len(skipped), 'file')} this tab can't use"
-        if all(jobs.ext_of(p) in jobs.SUBTITLE_EXTS for p in skipped):
-            return text + "; subtitle files go to Translate, Transliterate, or Dub."
-        return text + "."
-
-    @Slot(list, str, list)
-    def receiveFiles(self, paths: list, source: str, languages: list) -> None:
-        """Take finished files handed over from another tab with each file's language."""
-        known = dict(zip(paths, languages))
-        usable = [p for p in paths if jobs.ext_of(p) in self.accepted_exts]
-        if not usable:
-            self.notice.emit(f"None of those files can be used here; this tab needs a {self.file_noun}.")
-            return
-        self.add_paths(usable)
-        for path in usable:
-            self._file_model.set_language(path, str(known.get(path) or ""))
-        self.notice.emit(f"Added {plural(len(usable), 'file')}.")
 
     @Slot(str)
     def addFolder(self, folder_url: str) -> None:
@@ -449,9 +390,7 @@ class TaskController(QObject):
         if not self._busy or self._cancel_requested:
             return
         self._cancel_requested = True
-        self._set_stage("Stopping...", -1.0)
-        if self._job_id is not None:
-            self._api.post(f"/jobs/{self._job_id}/cancel")
+        self._runner.cancel()
 
     def _start(self, paths: list[str], ask: bool, existing: str = EXISTING_KEEP_BOTH) -> None:
         """Start a run over `paths`, first asking what to do with results already there."""
@@ -516,8 +455,6 @@ class TaskController(QObject):
             if item is None:
                 continue
             self._current_path = path
-            self._job_id = None
-            self._step, self._steps, self._step_done = 0, 1, 0.0
             try:
                 body = self._job(item)
             except ValueError as e:
@@ -530,59 +467,21 @@ class TaskController(QObject):
                                                message="Skipped: its results are already there.", detail="")
                 continue
             self._file_model.set_run_state(path, status=STATUS_PROCESSING, progress=0.0)
-            self._set_stage("Starting...", -1.0)
             self.fileStarted.emit(path, os.path.basename(path))
-            self._api.post("/jobs", body, self._on_job_started)
+            self._runner.start(body)
             return
 
-    def _on_job_started(self, data: Any, error: str) -> None:
-        """Open the job's event stream, or record the failure and move on."""
-        if error or not isinstance(data, dict) or "job_id" not in data:
-            self._on_file_finished({"success": False, "error": error or "The job could not be started."})
-            return
-        self._job_id = str(data["job_id"])
-        if self._cancel_requested:
-            self._api.post(f"/jobs/{self._job_id}/cancel")
-        self._socket = self._api.open_stream(f"/jobs/{self._job_id}/stream", self._on_stream_event)
-        self._socket.errorOccurred.connect(self._on_stream_error)
+    def _on_segment(self, event: dict[str, Any]) -> None:
+        """Pass one line of the running file on to the results list."""
+        self.segmentAdded.emit(
+            int(event["id"]), float(event["start"]), float(event["end"]),
+            str(event["text"]), str(event.get("kind", "transcript")), int(event.get("step", 0)),
+        )
 
-    def _on_stream_event(self, event: dict[str, Any]) -> None:
-        """Route one job event to the matching signal and row update."""
-        kind = event.get("event")
-        if kind == "segment":
-            self.segmentAdded.emit(
-                int(event["id"]), float(event["start"]), float(event["end"]),
-                str(event["text"]), str(event.get("kind", "transcript")), int(event.get("step", 0)),
-            )
-        elif kind == "progress":
-            done, total = int(event["done"]), int(event["total"])
-            self._enter_step(event)
-            fraction = min(1.0, done / total) if total > 0 else -1.0
-            self._step_done = max(self._step_done, fraction)
-            self._set_stage(self._stage, fraction)
-            self._file_model.set_run_state(self._current_path, progress=self._file_fraction())
-        elif kind == "status":
-            self._enter_step(event)
-            self._set_stage(str(event.get("message", "")), -1.0)
-            self._file_model.set_run_state(self._current_path, progress=self._file_fraction())
-        elif kind == "finished":
-            self._close_stream()
-            self._on_file_finished(event)
-
-    def _on_stream_error(self, *_args) -> None:
-        """Treat a dropped event stream as a failed file so the run never stalls."""
-        if self._socket is None:
-            return
-        message = self._socket.errorString()
-        self._close_stream()
-        # The job may still be running on the server, holding the run slot the next file needs.
-        if self._job_id is not None:
-            self._api.post(f"/jobs/{self._job_id}/cancel")
-        self._on_file_finished({
-            "success": False,
-            "error": "The app lost track of this file while it was processing. Try again.",
-            "error_detail": f"Event stream: {message}",
-        })
+    def _on_job_changed(self) -> None:
+        """Show the running file's progress on its row and in the run bar."""
+        self._file_model.set_run_state(self._current_path, progress=self._runner.fraction)
+        self.runStateChanged.emit()
 
     def _on_file_finished(self, event: dict[str, Any]) -> None:
         """Record one file's result and continue with the next file."""
@@ -590,7 +489,7 @@ class TaskController(QObject):
         self._start_next()
 
     def _record_result(self, event: dict[str, Any]) -> None:
-        """Store a finished (or failed) file's status, message, outputs, and their languages."""
+        """Store a finished (or failed) file's status, message, and outputs."""
         path = self._current_path
         success = bool(event.get("success"))
         outputs = [str(p) for p in event.get("output_files") or []]
@@ -599,9 +498,6 @@ class TaskController(QObject):
         if success:
             self._run_ok += 1
             self._last_outputs.extend(outputs)
-            languages = event.get("output_languages") or {}
-            for output in outputs:
-                self._output_language[_path_key(output)] = str(languages.get(output) or "")
             status = STATUS_DONE
             message = f"{plural(len(outputs), 'file')} written" if outputs else "Nothing new written"
             if warnings:
@@ -618,7 +514,6 @@ class TaskController(QObject):
         self._file_model.set_run_state(
             path, status=status, progress=1.0 if success else 0.0, message=message, outputs=outputs, detail=detail,
         )
-        self._job_id = None
 
     def _finish_run(self) -> None:
         """Wrap up the run: summary, idle state, deferred preferences, and model release."""
@@ -633,7 +528,6 @@ class TaskController(QObject):
             summary += f", {self._run_skipped} skipped (results already there)"
         self._summary = f"Stopped. {summary}." if cancelled else f"{summary}."
         self._current_path = ""
-        self._set_stage("", -1.0)
         self._set_busy(False)
         if self._deferred_settings is not None:
             settings, self._deferred_settings = self._deferred_settings, None
@@ -643,40 +537,15 @@ class TaskController(QObject):
         self.runFinished.emit(self._summary, self._run_ok, self._run_failed, self._elapsed, cancelled)
         self.notice.emit(self._summary)
 
-    def _close_stream(self) -> None:
-        """Close and release the current job's WebSocket."""
-        socket, self._socket = self._socket, None
-        if socket is not None:
-            socket.errorOccurred.disconnect(self._on_stream_error)
-            socket.close()
-            socket.deleteLater()
-
-    def _enter_step(self, event: dict[str, Any]) -> None:
-        """Follow the step an event belongs to, starting its progress over when it changes."""
-        step = int(event.get("step", self._step))
-        if step != self._step:
-            self._step, self._step_done = step, 0.0
-        self._steps = max(1, int(event.get("steps", self._steps)))
-
-    def _file_fraction(self) -> float:
-        """How far the current file is through all of its steps, from 0 to 1."""
-        return min(1.0, (self._step + self._step_done) / max(1, self._steps))
-
     def _overall(self) -> float:
         """How far the whole run is, from 0 to 1."""
         if not self._run_paths:
             return 0.0
-        return min(1.0, (max(0, self._run_index) + self._file_fraction()) / len(self._run_paths))
+        return min(1.0, (max(0, self._run_index) + self._runner.fraction) / len(self._run_paths))
 
     def _seconds_running(self) -> float:
         """Seconds since the run started."""
         return max(0.0, jobs_clock() - self._started_at) if self._started_at else 0.0
-
-    def _set_stage(self, stage: str, progress: float) -> None:
-        """Update the stage label and progress, notifying QML."""
-        self._stage = stage
-        self._stage_progress = progress
-        self.runStateChanged.emit()
 
     def _set_busy(self, value: bool) -> None:
         """Update busy state and emit busyChanged."""
@@ -704,7 +573,7 @@ class TaskController(QObject):
         if problem:
             self._set_server_errors([problem])
             return
-        item = items[0] if items else {"path": self.sample_input, "language": "", "companion": "", "kind": ""}
+        item = items[0] if items else {"path": self.sample_input, "language": "", "kind": ""}
         try:
             body = self._job(item, validating=True)
         except ValueError as e:
@@ -798,11 +667,6 @@ class TaskController(QObject):
                 self._options[key] = value
         self.optionsChanged.emit()
         self._schedule_validation()
-
-
-def _path_key(path: str) -> str:
-    """Comparable form of a path, for looking files up by name."""
-    return os.path.normcase(os.path.normpath(path))
 
 
 def _all_there(body: dict[str, Any]) -> bool:

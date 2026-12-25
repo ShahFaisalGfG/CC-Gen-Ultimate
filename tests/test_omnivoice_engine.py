@@ -2,10 +2,12 @@
 # helpers, the one-pass speed planning it enables, and the voice catalog entries
 
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
 import pytest
+import torch
 
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.voices import (
@@ -16,7 +18,8 @@ from ccgen.config.voices import (
     resolve_voice,
 )
 from ccgen.engines.speech import create_engine
-from ccgen.engines.speech.base import REFERENCE_RATE
+from ccgen.engines.speech.base import REFERENCE_RATE, ReferenceClip
+from ccgen.engines.speech.omnivoice.model import OmniVoice
 
 _RATE = 24000
 _FRAME_RATE = 25
@@ -81,7 +84,7 @@ def engine_for(monkeypatch):
 class TestOmniVoiceEngine:
     def test_speaks_in_the_registered_voice_with_its_language_id(self, engine_for):
         engine, model = engine_for("ar")
-        engine.set_speakers({0: [np.zeros(REFERENCE_RATE, np.float32)]})
+        engine.set_speakers({0: [ReferenceClip(np.zeros(REFERENCE_RATE, np.float32))]})
         audio, rate = engine.synthesize("مرحبا")
         assert rate == _RATE and audio.size > 0
         call = model.calls[0]
@@ -90,13 +93,13 @@ class TestOmniVoiceEngine:
     def test_fast_mode_runs_fewer_steps(self, engine_for):
         for fast, steps in ((False, 32), (True, 8)):
             engine, model = engine_for(fast=fast)
-            engine.set_speakers({0: [np.zeros(REFERENCE_RATE, np.float32)]})
+            engine.set_speakers({0: [ReferenceClip(np.zeros(REFERENCE_RATE, np.float32))]})
             engine.synthesize("hello")
             assert model.calls[0]["steps"] == steps
 
     def test_lines_are_finished_and_numbers_spelled(self, engine_for):
         engine, model = engine_for("hi")
-        engine.set_speakers({0: [np.zeros(REFERENCE_RATE, np.float32)]})
+        engine.set_speakers({0: [ReferenceClip(np.zeros(REFERENCE_RATE, np.float32))]})
         engine.synthesize("भाग 2")
         assert model.calls[0]["text"] == "भाग दो।"
 
@@ -105,7 +108,7 @@ class TestOmniVoiceEngine:
 
         engine, model = engine_for()
         clips = [np.ones(6 * REFERENCE_RATE, np.float32), np.ones(6 * REFERENCE_RATE, np.float32)]
-        engine.set_speakers({0: clips})
+        engine.set_speakers({0: [ReferenceClip(clip) for clip in clips]})
         size, text = model.prompts[0]
         assert 9 * REFERENCE_RATE < size <= (10 + _TAIL_S) * REFERENCE_RATE
         assert text.startswith("the reference words the")  # whole words of both clips
@@ -113,21 +116,30 @@ class TestOmniVoiceEngine:
     def test_a_clip_with_too_little_room_left_is_skipped(self, engine_for):
         engine, model = engine_for()
         clips = [np.ones(int(9.5 * REFERENCE_RATE), np.float32), np.ones(6 * REFERENCE_RATE, np.float32)]
-        engine.set_speakers({0: clips})
+        engine.set_speakers({0: [ReferenceClip(clip) for clip in clips]})
         assert model.prompts[0][1] == "the reference words"  # only the first clip's words
 
     def test_a_word_cut_off_at_a_clip_edge_is_left_out_of_the_prompt(self, engine_for):
         from ccgen.engines.speech.omnivoice_engine import _TAIL_S
 
         engine, model = engine_for(cut_off="wherever")
-        engine.set_speakers({0: [np.ones(4 * REFERENCE_RATE, np.float32)]})
+        engine.set_speakers({0: [ReferenceClip(np.ones(4 * REFERENCE_RATE, np.float32))]})
         size, text = model.prompts[0]
         assert text == "the reference words"
         assert size < (4 - 0.15 + _TAIL_S) * REFERENCE_RATE  # its sound is cut away with it
 
+    def test_known_words_are_used_without_listening(self, engine_for, monkeypatch):
+        from ccgen.engines.speech import omnivoice_engine
+
+        engine, model = engine_for()
+        monkeypatch.setattr(omnivoice_engine, "load_transcriber", lambda: pytest.fail("Whisper was loaded"))
+        words = [{"word": " known", "start": 0.2, "end": 0.8}, {"word": " words", "start": 1.0, "end": 1.6}]
+        engine.set_speakers({0: [ReferenceClip(np.ones(2 * REFERENCE_RATE, np.float32), words)]})
+        assert model.prompts[0][1] == "known words"
+
     def test_a_speaker_without_speech_gets_the_neutral_voice(self, engine_for):
         engine, model = engine_for(transcript="")
-        engine.set_speakers({0: [np.zeros(REFERENCE_RATE, np.float32)]})
+        engine.set_speakers({0: [ReferenceClip(np.zeros(REFERENCE_RATE, np.float32))]})
         engine.synthesize("hello")
         assert model.prompts == [] and model.calls[0]["prompt"] is None
 
@@ -136,9 +148,27 @@ class TestOmniVoiceEngine:
         with pytest.raises(RuntimeError, match="speaker 3"):
             engine.synthesize("hello", speaker=3)
 
+    def test_a_gpu_that_fails_a_line_hands_the_dub_to_the_processor(self, engine_for, monkeypatch):
+        from ccgen.engines.speech import omnivoice_engine
+
+        class FullGpu(_FakeModel):
+            def generate(self, **kwargs):
+                raise RuntimeError("CUDA out of memory. Tried to allocate 512.00 MiB")
+
+        gpu, cpu = FullGpu(), _FakeModel()
+        engine, _ = engine_for()
+        monkeypatch.setattr(omnivoice_engine._models, "get_or_load",
+                            lambda key, loader: (cpu, "CPU") if key == "cpu" else (gpu, "NVIDIA GPU (CUDA): Test"))
+        engine = create_engine(cloning_voice(ENGINE_OMNIVOICE, "ur"), "auto", fast=True)
+        engine.load()
+        engine.set_speakers({0: [ReferenceClip(np.zeros(REFERENCE_RATE, np.float32))]})
+        audio, _ = engine.synthesize("hello")
+        assert audio.size > 0 and engine.device_label == "CPU"
+        assert cpu.calls[0]["prompt"].ref_text == "the reference words"  # the voice moved along
+
     def test_natural_length_is_known_before_speaking(self, engine_for):
         engine, _ = engine_for("en")
-        engine.set_speakers({0: [np.zeros(REFERENCE_RATE, np.float32)]})
+        engine.set_speakers({0: [ReferenceClip(np.zeros(REFERENCE_RATE, np.float32))]})
         assert engine.natural_seconds("Hello there") == pytest.approx(1.2)  # "Hello there." at 0.1 s/char
 
 
@@ -198,6 +228,14 @@ class TestPlacement:
         with pytest.raises(RuntimeError, match="no kernel image"):
             _place(model, self._gpu())
         assert model.backbone.weight.dtype == torch.float32 and model.audio_tokenizer is not None
+
+    @pytest.mark.parametrize("strong", [True, False])
+    def test_only_a_strong_gpu_speaks_padded_batches(self, strong):
+        from ccgen.engines.speech import omnivoice_engine
+
+        with patch.object(omnivoice_engine, "cuda_gpu", return_value=SimpleNamespace(strong=strong)):
+            model = omnivoice_engine._place(_tiny_omnivoice(), self._gpu())
+        assert model.rows_apart is not strong
 
     def test_a_strong_gpu_is_used_without_timing(self):
         import torch
@@ -311,3 +349,28 @@ class TestAutoTranslation:
             engine.ensure_model()
         assert created == [("hymt2", "ko", "ur"), ("opus_mt", "en", "ur")]
         assert engine.resolved == "opus_mt"
+
+
+@pytest.mark.parametrize("rows_apart, runs", [(True, [(1, 6), (1, 4)]), (False, [(2, 6)])])
+def test_rows_apart_skip_the_padding_of_a_batch(rows_apart, runs):
+    """Row 0 is a prompt with its target, row 1 the target alone; both get the logits of their positions."""
+    shapes = []
+
+    class Model:
+        def __init__(self) -> None:
+            self.rows_apart = rows_apart
+
+        def __call__(self, input_ids, audio_mask, attention_mask):
+            shapes.append((input_ids.shape[0], input_ids.shape[2]))
+            assert attention_mask is not None and audio_mask.shape == (input_ids.shape[0], input_ids.shape[2])
+            return SimpleNamespace(logits=input_ids.unsqueeze(-1) * torch.ones(3, dtype=torch.float16))
+
+    lengths = [6, 4]
+    input_ids = torch.arange(2 * 2 * 6).reshape(2, 2, 6)
+    logits = OmniVoice._step_logits(
+        cast(Any, Model()), input_ids, torch.ones(2, 6, dtype=torch.bool), torch.ones(2, 1, 6, 6, dtype=torch.bool),
+        lengths,
+    )
+    assert shapes == runs and logits.shape == (2, 2, 6, 3) and logits.dtype == torch.float32
+    for row, length in enumerate(lengths):
+        assert torch.equal(logits[row, :, :length, 0], input_ids[row, :, :length].float())

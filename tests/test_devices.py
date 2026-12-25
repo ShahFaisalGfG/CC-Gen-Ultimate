@@ -257,18 +257,21 @@ class TestCpuFallbackMidRun:
                 self.device_label = "CPU" if self._device_preference == "cpu" else "GPU (DirectML)"
 
             def synthesize(self, text, speed=1.0, speaker=0):
-                try:
-                    if self.device_label != "CPU":
-                        raise RuntimeError("driver error")
-                    return "ok", 1
-                except RuntimeError as e:
-                    self._fall_back_to_cpu(e)
-                    return self.synthesize(text, speed, speaker)
+                return self._on_working_device(self._speak)
+
+            def _speak(self):
+                if self.device_label != "CPU":
+                    raise RuntimeError("driver error")
+                return "ok", 1
 
         engine = Flaky(resolve_voice("en", "piper")[0], "auto")
         engine.load()
         assert engine.synthesize("hi") == ("ok", 1)
         assert engine.device_label == "CPU"
+
+        later = Flaky(resolve_voice("en", "piper")[0], "auto")
+        later.load()
+        assert later.device_label == "CPU"  # the next file doesn't try that GPU again
 
     def test_failure_on_the_cpu_is_raised(self):
         from ccgen.config.voices import resolve_voice
@@ -279,9 +282,72 @@ class TestCpuFallbackMidRun:
                 self.device_label = "CPU"
 
             def synthesize(self, text, speed=1.0, speaker=0):
-                return "unused", 1
+                def work():
+                    raise ValueError("bad text")
+
+                return self._on_working_device(work)
 
         engine = Broken(resolve_voice("en", "piper")[0], "cpu")
         engine.load()
         with pytest.raises(ValueError, match="bad text"):
-            engine._fall_back_to_cpu(ValueError("bad text"))
+            engine.synthesize("hi")
+
+    def test_a_line_no_device_can_speak_does_not_blame_the_gpu(self):
+        from ccgen.config.voices import resolve_voice
+        from ccgen.engines.speech.base import SpeechEngine
+
+        class BadLine(SpeechEngine):
+            def load(self, status_cb=None, progress_cb=None):
+                self.device_label = "CPU" if self._device_preference == "cpu" else "GPU (DirectML)"
+
+            def synthesize(self, text, speed=1.0, speaker=0):
+                def work():
+                    raise ValueError("bad text")
+
+                return self._on_working_device(work)
+
+        engine = BadLine(resolve_voice("en", "piper")[0], "auto")
+        engine.load()
+        with pytest.raises(ValueError, match="bad text"):
+            engine.synthesize("hi")
+        assert not devices.left_gpu("BadLine")
+
+    def test_a_ctranslate2_model_that_left_the_gpu_opens_on_the_cpu(self):
+        devices.leave_gpu("whisper:small")
+        with patch.object(devices, "ct2_gpu_compute_type", return_value="float16"):
+            opened = devices.ct2_open("whisper:small", lambda device, kind: (device, kind), lambda model: None)
+        assert opened == (("cpu", "int8"), "cpu", "int8")
+
+    def test_a_gpu_ctranslate2_has_no_code_for_is_tried_only_once(self):
+        opened = []
+
+        def open_model(device, kind):
+            opened.append(device)
+            if device == "cuda":
+                raise RuntimeError("parallel_for failed: cudaErrorNoKernelImageForDevice: no kernel image is available")
+            return "model"
+
+        def probe(model):
+            pytest.fail("the only device left was timed")
+
+        with patch.object(devices, "ct2_gpu_compute_type", return_value="float32"):
+            assert devices.ct2_open("whisper:small", open_model, probe) == ("model", "cpu", "int8")
+            assert devices.ct2_open("opus_mt-en-es", open_model, probe) == ("model", "cpu", "int8")
+        assert opened == ["cuda", "cpu", "cpu"]
+
+    def test_a_full_gpu_gets_a_second_chance_once_other_models_are_gone(self):
+        from ccgen.engines.model_cache import ModelCache
+
+        cache: ModelCache[str] = ModelCache("other engine")
+        cache.get_or_load("model", lambda: "held")
+        tried = []
+
+        def load(accelerator):
+            tried.append(accelerator.label)
+            if len(tried) == 1:
+                raise RuntimeError("CUDA out of memory. Tried to allocate 20.00 MiB")
+            return "loaded"
+
+        gpu, cpu = devices.Accelerator("gpu", "GPU"), devices.Accelerator("cpu", "CPU")
+        assert devices.first_working([gpu, cpu], load) == ("loaded", gpu)
+        assert tried == ["GPU", "GPU"]

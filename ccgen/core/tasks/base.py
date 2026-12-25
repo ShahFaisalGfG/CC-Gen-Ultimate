@@ -21,6 +21,13 @@ _log = logging.getLogger(__name__)
 
 CANCELLED_MESSAGE = "Cancelled by user."
 
+# About how many seconds each stage takes for half a minute of speech on a four-core PC, so overall
+# progress and the time left follow the work instead of the number of stages.
+STAGE_SECONDS = {
+    "load": 10, "transcribe": 25, "translate": 5, "transliterate": 1, "speakers": 6, "speak": 25, "separate": 80,
+    "write": 3,
+}
+
 StatusCb = Optional[Callable[[str], None]]
 ProgressCb = Optional[Callable[[int, int], None]]
 SegmentCb = Optional[Callable[[AnySegment], None]]
@@ -92,6 +99,10 @@ class RunContext:
         self.check_cancelled()
         emit_progress(self._progress_cb, done, total)
 
+    def skip(self) -> None:
+        """Say that this stage has nothing to do, because its result is kept from an earlier run."""
+        self._task.skip_stage()
+
     def segment(self, segment: AnySegment) -> None:
         """Stream one finished cue to the caller."""
         self.check_cancelled()
@@ -115,11 +126,15 @@ class RunContext:
 class Task(ABC, Generic[_C]):
     """One unit of work on one input file, run as prepare() then run()."""
 
+    # False for a task that makes its result from nothing but its options.
+    reads_input = True
+
     def __init__(self, config: _C) -> None:
         self.config = config
         self._cancel_event = threading.Event()
         self._stage = ""
         self._step = -1
+        self._skipped: set[int] = set()
         self._ctx: Optional[RunContext] = None
 
     @property
@@ -141,6 +156,21 @@ class Task(ABC, Generic[_C]):
         """Advance to `stage`; progress events report it so the caller can track overall progress."""
         self._stage = stage
         self._step = min(self._step + 1, len(self.stages) - 1)
+
+    def skip_stage(self) -> None:
+        """Leave the current stage out of overall progress: this run has nothing to do in it."""
+        self._skipped.add(self.step)
+
+    def stage_seconds(self, stage: str) -> float:
+        """About how long a stage takes, compared with the others."""
+        return STAGE_SECONDS[stage]
+
+    @property
+    def span(self) -> tuple[float, float]:
+        """Where the current stage starts in the whole run and its share of it, both from 0 to 1."""
+        seconds = [0.0 if i in self._skipped else self.stage_seconds(s) for i, s in enumerate(self.stages)]
+        total = sum(seconds) or 1.0
+        return sum(seconds[: self.step]) / total, seconds[self.step] / total
 
     def cancel(self) -> None:
         """Ask a running prepare()/run() to stop at the next segment or download chunk."""
@@ -173,7 +203,7 @@ class Task(ABC, Generic[_C]):
         if self._ctx is not None:
             ctx.warnings.extend(self._ctx.warnings)
         try:
-            if not os.path.isfile(input_path):
+            if self.reads_input and not os.path.isfile(input_path):
                 raise FileNotFoundError(2, "File not found", input_path)
             with cancellable(self._cancel_event.is_set):
                 result = self._run(ctx)

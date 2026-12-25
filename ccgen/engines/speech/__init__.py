@@ -3,7 +3,7 @@
 # Engines are imported only when created: each pulls in a heavy runtime (PyTorch for OmniVoice
 # and XTTS, ONNX Runtime and eSpeak for Piper and Kokoro), and most runs need just one of them.
 
-from ccgen.config.voices import ENGINE_KOKORO, ENGINE_OMNIVOICE, ENGINE_PIPER, ENGINE_XTTS, VoiceOption
+from ccgen.config.voices import ENGINE_KOKORO, ENGINE_OMNIVOICE, ENGINE_PIPER, ENGINE_XTTS, ENGINE_ZONOS, VoiceOption
 from ccgen.engines.speech.base import CloningEngine, SpeechEngine
 
 
@@ -17,6 +17,10 @@ def create_engine(voice: VoiceOption, device: str, fast: bool = False) -> Speech
         from ccgen.engines.speech.omnivoice_engine import FAST_STEPS, QUALITY_STEPS, OmniVoiceEngine
 
         return OmniVoiceEngine(voice, device, FAST_STEPS if fast else QUALITY_STEPS)
+    if voice.engine == ENGINE_ZONOS:
+        from ccgen.engines.speech.zonos_engine import ZonosEngine
+
+        return ZonosEngine(voice, device)
     if voice.engine == ENGINE_XTTS:
         from ccgen.engines.speech.xtts_engine import XttsEngine
 

@@ -45,7 +45,7 @@ The app's own OmniVoice engine (`ccgen/engines/speech/omnivoice`) is the same mo
 
 Per clip: character error rate from Whisper large-v3-turbo, extra speech beyond the text (babble), seconds per character, and WavLM speaker similarity to the cloned voice. Per engine and language: mean CER, the share of failed lines (CER above 0.5), the share of babbling lines, and the speaking rate against native speakers. Each FLEURS speaker is cloned to read the next recording's sentence, so every engine reads the same text in the same voices. The whole recording is the reference, so its transcript matches what is heard.
 
-The app's own engines run in the project environment: `xtts`, `kokoro`, `piper`, and `omnivoice_app`, which is the shipped OmniVoice in the fast mode of the Balanced and Light profiles and builds its voice prompt as a dub does.
+The app's own engines run in the project environment: `zonos`, `xtts`, `kokoro`, `piper`, and `omnivoice_app`, which is the shipped OmniVoice in the fast mode of the Balanced and Light profiles and builds its voice prompt as a dub does.
 
 Candidate engines run through `workers/` in their own environments, chosen with an environment variable:
 

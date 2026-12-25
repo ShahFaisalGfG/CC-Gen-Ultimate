@@ -6,6 +6,7 @@
 
 import logging
 import os
+from typing import Optional
 
 from ccgen.config.capabilities import language_from_filename, language_name
 from ccgen.core import Segment, TranslatedSegment
@@ -18,6 +19,7 @@ from ccgen.engines.translation import create_engine as create_translation_engine
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.engines.translation.fidelity import DOUBT_THRESHOLD, MeaningCheck
 from ccgen.utils.callbacks import JobCancelled
+from ccgen.utils.files import digest
 
 _log = logging.getLogger(__name__)
 
@@ -50,8 +52,14 @@ def translate_track(
     target: str,
     ctx: RunContext,
     meaning: MeaningCheck,
+    memory: Optional[dict[str, str]] = None,
+    scope: str = "",
 ) -> Track:
     """Translate whole sentences of `track`, then spread each translation back over its cues.
+
+    `memory` holds sentences translated before, under a fingerprint of the sentence and `scope`
+    (the languages and the model). They are used as they are, and new ones are added as soon as
+    they are made, so a stopped translation continues where it was.
 
     Sentences whose translation drifts from the original are reported by their subtitle numbers
     so they can be reviewed.
@@ -77,16 +85,33 @@ def translate_track(
     def spread(unit: TranslatedSegment) -> list[TranslatedSegment]:
         return spread_translation([cues[i] for i in units[unit["id"]]], unit["translated"], target)
 
+    known = memory if memory is not None else {}
+    names = [digest(scope, segment["text"]) for segment in unit_segments]
+
     def on_unit(unit: TranslatedSegment) -> None:
+        known[names[unit["id"]]] = unit["translated"]
         for part in spread(unit):
             ctx.segment(part)
 
+    remembered = [
+        TranslatedSegment(id=s["id"], start=s["start"], end=s["end"], original=s["text"],
+                          translated=known[names[s["id"]]], language=target)
+        for s in unit_segments if names[s["id"]] in known
+    ]
+    for unit in remembered:
+        on_unit(unit)
+    new_segments = [s for s in unit_segments if names[s["id"]] not in known]
+
     _log.debug("Translating %d sentences (%d cues): %s → %s", len(units), len(cues), source, target)
     try:
-        engine.set_pair(source, target)
-        engine.ensure_model(ctx.status, ctx.progress)
-        translated_units = engine.translate_segments(unit_segments, ctx.status, ctx.progress, on_unit)
-        _report_doubtful(translated_units, units, meaning, target, ctx)
+        translated_units = list(remembered)
+        if new_segments:
+            engine.set_pair(source, target)
+            engine.ensure_model(ctx.status, ctx.progress)
+            made = engine.translate_segments(new_segments, ctx.status, ctx.progress, on_unit)
+            known.update((names[unit["id"]], unit["translated"]) for unit in made)
+            _report_doubtful(made, units, meaning, target, ctx)
+            translated_units = sorted(remembered + made, key=lambda unit: unit["id"])
     except JobCancelled:
         raise
     except Exception as e:
@@ -117,7 +142,7 @@ def _report_doubtful(
         listed = ", ".join(str(n) for n in numbers[:10]) + (" ..." if len(numbers) > 10 else "")
         ctx.warn(
             f"{len(numbers)} line(s) may not say the same as the original (subtitle {listed}). "
-            "Review them, or try another translation model in Preferences."
+            "Review them, or try another translation model in Settings > Advanced."
         )
 
 

@@ -11,7 +11,9 @@
 #   - model.py: imports are package-relative; the audio codec comes from higgs_codec.py; the
 #     backbone's rope_theta is read from transformers 5's rope_parameters; the tokenizer's
 #     special-token list is dropped (its tokens are already in tokenizer.json); the codec is
-#     moved to its device without device_map (which needs accelerate).
+#     moved to its device without device_map (which needs accelerate); on a processor or a small GPU
+#     each row of a batch runs at its own length (rows_apart), which gives the same speech in a
+#     quarter to a third less time.
 #   - audio.py: pydub's silence detection is replaced by numpy versions of the same algorithms.
 #   - higgs_codec.py: an inference-only port of the codec to transformers 4.57's base classes.
 # The port reproduces transformers 5's audio codes and backbone logits exactly.

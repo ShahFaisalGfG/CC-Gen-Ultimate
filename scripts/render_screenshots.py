@@ -2,11 +2,11 @@
 
 Used to check the layout at small and large sizes in both themes, and to refresh the README's
 screenshots. Nothing touches your settings or files, and no model runs: the app starts on temporary
-settings, with empty files standing in for videos and made-up subtitles.
+settings, with a drawn clip and empty files standing in for videos, and made-up projects.
 
     python scripts/render_screenshots.py --readme
     python scripts/render_screenshots.py --out build/renders --size 820x560 --theme light --theme dark
-    python scripts/render_screenshots.py --only generate --only about
+    python scripts/render_screenshots.py --only dub --only about
 
 --readme renders the screenshots readme.md shows into screenshots/, under the names it uses: a name
 ending in _dark is the dark theme, any other the light one.
@@ -15,6 +15,7 @@ ending in _dark is the dark theme, any other the light one.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import re
@@ -31,7 +32,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("SystemRoot"
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QCoreApplication, QObject  # noqa: E402
+from PySide6.QtCore import Q_ARG, QCoreApplication, QMetaObject, QObject  # noqa: E402
 from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression  # noqa: E402
 from PySide6.QtQuick import QQuickWindow  # noqa: E402
@@ -39,26 +40,31 @@ from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 SETTLE_S = 0.5
-# The tabs and Preferences' sections, as file-name parts, in the window's order.
-TABS = ("generate", "translate", "transliterate", "dub", "workflow")
-PREFERENCES = ("general", "performance", "transcription", "translation", "transliteration", "dubbing", "subtitles",
-               "updates", "logs")
+# Preferences' sections, as file-name parts, in the window's order.
+PREFERENCES = ("general", "dubbing", "subtitles", "performance", "advanced", "updates", "logs")
 # Every state rendered, in order; each is saved as <state><suffix>.png.
-STATES = ("empty", *TABS, "results", "about", "models", *(f"preferences_{name}" for name in PREFERENCES))
+STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "workflow", "about", "models",
+          *(f"preferences_{name}" for name in PREFERENCES))
 README = ROOT / "readme.md"
 README_SHOTS = ROOT / "screenshots"
 README_SIZE = (1280, 760)
 MB = 1024 * 1024
-# Stand-ins for a person's videos: (name, size in bytes, status, progress, message).
-FILES = (("Interview with a glassmaker.mp4", 412 * MB, "processing", 0.62, ""),
-         ("Lecture 4 - Rivers.mkv", 890 * MB, "pending", 0.0, ""),
-         ("Family cooking.mov", 1260 * MB, "pending", 0.0, ""),
-         ("Podcast episode 12.mp3", 58 * MB, "done", 1.0, "3 min 12 s"))
+# Stand-ins for a person's videos: (name, size in bytes).
+FILES = (("Interview with a glassmaker.mp4", 412 * MB), ("Lecture 4 - Rivers.mkv", 890 * MB),
+         ("Family cooking.mov", 1260 * MB))
+# Projects in the Home page's list: (file, goal, options, status, error).
+PROJECTS = (("Podcast episode 12.mp3", "captions", {}, "done", ""),
+            ("Lecture 4 - Rivers.mkv", "dub", {"target_language": "ur"}, "review", ""),
+            ("Family cooking.mov", "voice", {}, "stopped", ""))
 # Subtitle lines, with their translations: (start, end, text, translation).
 LINES = ((0.0, 2.8, "My grandfather taught me to blow glass", "Mi abuelo me enseñó a soplar vidrio"),
          (2.9, 5.4, "when I was nine years old.", "cuando tenía nueve años."),
          (5.9, 9.6, "The furnace never goes out, not even at night.", "El horno nunca se apaga, ni siquiera de noche."),
-         (10.1, 13.0, "You learn to listen to the glass.", "Aprendes a escuchar el vidrio."))
+         (10.1, 13.0, "You learn to listen to the glass.", "Aprendes a escuchar el vidrio."),
+         (13.4, 15.8, "And did you ever want to stop?", "¿Y alguna vez quiso dejarlo?"),
+         (16.2, 18.9, "Every summer. Then autumn comes.", "Cada verano. Luego llega el otoño."))
+# Who says each line.
+SPEAKERS = (0, 0, 0, 0, 1, 0)
 
 
 def _settle(seconds: float = SETTLE_S) -> None:
@@ -67,6 +73,22 @@ def _settle(seconds: float = SETTLE_S) -> None:
     while time.monotonic() < deadline:
         QCoreApplication.processEvents()
         time.sleep(0.01)
+
+
+def _draw_clip(path: Path, seconds: int = 20) -> None:
+    """A quiet clip with a drawn picture, for the player."""
+    import av
+    import numpy as np
+
+    height, width = np.mgrid[0:360, 0:640]
+    glow = np.exp(-(((width - 420) / 150) ** 2 + ((height - 210) / 110) ** 2))
+    picture = np.stack([40 + 215 * glow, 28 + 120 * glow, 34 + 30 * glow], axis=-1).astype(np.uint8)
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream("mpeg4", rate=5)
+        stream.width, stream.height, stream.pix_fmt = 640, 360, "yuv420p"
+        for _ in range(seconds * 5):
+            container.mux(stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")))
+        container.mux(stream.encode())
 
 
 class Renderer:
@@ -80,6 +102,7 @@ class Renderer:
         workflow_presets.get_settings_file = lambda: settings_file
         saved = settings.get_default_settings()
         saved["ui"]["theme"] = theme
+        saved["dubbing"]["omnivoice_terms_accepted"] = True
         saved["performance"].update({"profile": "quality", "recommended": "quality",
                                      "hardware": "NVIDIA GeForce RTX 3060 (12 GB), 32 GB memory, 12 cores"})
         Path(settings_file).write_text(json.dumps(saved), encoding="utf-8")
@@ -90,14 +113,13 @@ class Renderer:
         from ccgen.controllers.assets_ctrl import AssetsController
         from ccgen.controllers.performance_ctrl import PerformanceController
         from ccgen.controllers.prefs_ctrl import PrefsController
-        from ccgen.controllers.task_tabs import (
-            DubController,
-            GenerateController,
-            TranslateController,
-            TransliterateController,
-        )
+        from ccgen.controllers.project_ctrl import ProjectController
+        from ccgen.controllers.studio_ctrl import StudioController
         from ccgen.controllers.update_ctrl import UpdateController
+        from ccgen.controllers.voices_ctrl import VoicesController
         from ccgen.controllers.workflow_ctrl import WorkflowController
+        from ccgen.core.projects import ProjectStore
+        from ccgen.core.voice_library import VoiceLibrary
         from ccgen.ui.window_chrome import WindowChrome
 
         self.server = EmbeddedServer()
@@ -105,16 +127,19 @@ class Renderer:
         if not self.server.wait_ready():
             raise RuntimeError("the embedded server didn't start")
         url = self.server.base_url
-        self.tasks: dict[str, Any] = {
-            "generate": GenerateController(url), "translate": TranslateController(url),
-            "transliterate": TransliterateController(url), "dub": DubController(url), "workflow": WorkflowController(url),
-        }
+        self.store = ProjectStore(str(folder / "Projects"))
+        self.studio = StudioController(url, self.store)
+        self.project = ProjectController(self.studio, self.store)
+        self.workflow = WorkflowController(url)
+        self.library = VoiceLibrary(str(folder / "Voices"))
+        self.voices = VoicesController(url, self.library)
         self.prefs = PrefsController(url)
         controllers: dict[str, QObject] = {
             "appController": AppController(), "prefsController": self.prefs, "modelsController": AssetsController(url),
             "performanceController": PerformanceController(url),
             "updateController": UpdateController(app_module._update_config()), "windowChrome": WindowChrome(),
-            **{f"{key}Controller": controller for key, controller in self.tasks.items()},
+            "studioController": self.studio, "projectController": self.project, "workflowController": self.workflow,
+            "voicesController": self.voices,
         }
         self._controllers = controllers  # QML's context properties hold only weak references
         self.engine = QQmlApplicationEngine()
@@ -131,29 +156,66 @@ class Renderer:
         self.folder.mkdir()
         _settle(2.0)  # the saved settings arrive from the server
 
-    def fill_queue(self, key: str) -> None:
-        """Queue the stand-in videos in a tab, the first one under way."""
-        controller = self.tasks[key]
-        paths = []
-        for name, size, *_rest in FILES:
-            path = self.folder / name
-            if not path.exists():
+    def video(self, name: str, size: int = 0) -> str:
+        """The path of a stand-in video, made on first use: a drawn clip, or an empty file of a size."""
+        path = self.folder / name
+        if not path.exists():
+            if size:
                 with path.open("wb") as fh:
                     fh.seek(size - 1)
                     fh.write(b"\0")  # a sparse file: the size shows, the disk isn't filled
-            paths.append(str(path))
-        controller.add_paths(paths)
-        for path, (_name, _size, status, progress, message) in zip(paths, FILES):
-            controller.fileModel.set_run_state(path, status=status, progress=progress, message=message)
+            else:
+                _draw_clip(path)
+        return str(path)
+
+    def add_files(self) -> None:
+        """Put the stand-in videos in Home's drop area."""
+        self.studio.addFiles([self.video(name, size) for name, size in FILES])
         _settle()
 
-    def fill_results(self) -> None:
-        """Show lines and their translations in the Translate tab's Results."""
-        controller = self.tasks["translate"]
-        controller.fileStarted.emit(str(self.folder / FILES[0][0]), FILES[0][0])
-        for number, (start, end, text, translation) in enumerate(LINES):
-            controller.segmentAdded.emit(number, start, end, text, "text", 0)
-            controller.segmentAdded.emit(number, start, end, translation, "translation", 1)
+    def add_projects(self) -> str:
+        """Fill the project list, and return the id of a finished dub with its lines."""
+        from ccgen.core.projects import Line, Speaker
+
+        for name, goal, options, status, error in PROJECTS:
+            project = self.store.create(self.video(name, MB), goal, {**self.studio._options, **options})
+            self.store.save(dataclasses.replace(project, status=status, error=error))
+        clip = self.video("The glassmaker.mp4")
+        project = self.store.create(clip, "dub", {**self.studio._options, "target_language": "es"})
+        project.status, project.language, project.result_language, project.outputs = "done", "en", "es", [clip]
+        project.speakers = [Speaker(0, "Marta"), Speaker(1, "Interviewer")]
+        self.store.save_lines(project, [
+            Line(number, start, end, text, result, speaker=SPEAKERS[number])
+            for number, (start, end, text, result) in enumerate(LINES)
+        ])
+        self.store.save(project)
+        self.studio._refresh()
+        _settle()
+        return project.id
+
+    def add_voices(self) -> None:
+        """Save a stand-in voice of the user's own."""
+        import numpy as np
+
+        tone = 0.2 * np.sin(np.arange(24_000 * 9) * 0.05).astype(np.float32)
+        self.library.save("My voice", tone, 24_000, [{"word": "Hello.", "start": 0.0, "end": 9.0}], "en",
+                          source="microphone", permission=True)
+        self.voices._reload()
+
+    def seek_player(self, ms: int) -> None:
+        """Move the open project's player to a moment."""
+        stage = next(o for o in self.window.findChildren(QObject) if o.metaObject().className().startswith("MediaStage"))
+        QMetaObject.invokeMethod(stage, "seek", Q_ARG("QVariant", ms))
+        _settle(1.0)
+
+    def pretend_running(self, project_id: str) -> None:
+        """Show a project as if its run were under way."""
+        self.studio._current, self.studio._project_started = project_id, time.monotonic() - 95
+        self.studio._runner.stage, self.studio._runner._step_done = "Speaking line 4 of 6", 0.62
+        self.studio._set_row_status(project_id, "running")
+        self.studio.busyChanged.emit()
+        self.studio.runChanged.emit()
+        self.studio.projectUpdated.emit(project_id)
         _settle()
 
     def run_js(self, script: str) -> Any:
@@ -181,7 +243,7 @@ class Renderer:
 
     def preferences(self) -> QQuickWindow:
         """The Preferences window, opened."""
-        return self._opened("mainWin.openPreferences()", "Preferences")
+        return self._opened("mainWin.openPreferences()", "Settings")
 
     def models(self) -> QQuickWindow:
         """The Manage Models window, opened."""
@@ -199,17 +261,38 @@ def _render_states(renderer: Renderer, wanted: list[str], out: Path, suffix: str
     """Render each wanted state."""
     if "empty" in wanted:
         renderer.save(out / f"empty{suffix}.png")
-    for page, key in enumerate(TABS):
-        if key not in wanted:
+    if "voices" in wanted:
+        renderer.add_voices()
+        renderer.run_js("mainWin.page = mainWin.voicesPage")
+        renderer.save(out / f"voices{suffix}.png")
+        renderer.run_js("mainWin.showHome()")
+    dub = renderer.add_projects()
+    if "home" in wanted:
+        renderer.save(out / f"home{suffix}.png")
+    # The default cloning voice has its licence accepted here; the other one still asks.
+    for state, mode in (("dub", "auto"), ("licence", "xtts")):
+        if state not in wanted:
             continue
-        renderer.run_js(f"mainWin.page = {page}")
-        renderer.fill_queue(key)
-        renderer.save(out / f"{key}{suffix}.png")
-    if "results" in wanted:
-        renderer.run_js("mainWin.page = 1")
-        renderer.fill_queue("translate")
-        renderer.fill_results()
-        renderer.save(out / f"results{suffix}.png")
+        renderer.add_files()
+        renderer.studio.setGoal("dub")
+        renderer.studio.setOption("target_language", "es")
+        renderer.studio.setOption("mode", mode)
+        renderer.save(out / f"{state}{suffix}.png")
+        renderer.studio.clearFiles()
+    for state in ("project", "running"):
+        if state not in wanted:
+            continue
+        renderer.studio.openRequested.emit(dub)
+        _settle(1.5)  # the player loads the clip
+        renderer.seek_player(6500)
+        if state == "running":
+            renderer.pretend_running(dub)
+        renderer.save(out / f"{state}{suffix}.png")
+        renderer.run_js("mainWin.showHome()")
+    if "workflow" in wanted:
+        renderer.run_js("mainWin.openWorkflow()")
+        renderer.workflow.addFiles([renderer.video(name, size) for name, size in FILES])
+        renderer.save(out / f"workflow{suffix}.png")
     renderer.run_js("mainWin.page = 0")
     if "about" in wanted:
         renderer.run_js("aboutDialog.open()")

@@ -9,7 +9,7 @@
 import logging
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
@@ -93,8 +93,10 @@ def _edit_distance(a: str, b: str) -> int:
 class LineChecker:
     """Scores synthesized lines by how well Whisper understands them."""
 
-    def __init__(self, transcriber: Any, language: str) -> None:
-        self._transcriber = transcriber
+    def __init__(self, load: Callable[[], Any], language: str) -> None:
+        # Loaded with the first line to check: a dub whose lines were all spoken before needs none.
+        self._load = load
+        self._transcriber: Any = None
         self._language = language
 
     def score(self, audio: np.ndarray, rate: int, text: str) -> float:
@@ -107,6 +109,8 @@ class LineChecker:
 
         clip = torchaudio.functional.resample(torch.from_numpy(np.ascontiguousarray(audio, np.float32)), rate,
                                               _WHISPER_RATE).numpy()
+        if self._transcriber is None:
+            self._transcriber = self._load()
         segments = self._transcriber.transcribe(clip, language=self._language, vad_filter=False)
         transcript = " ".join(segment["text"].strip() for segment in segments)
         error = _line_error(transcript, text, self._language)

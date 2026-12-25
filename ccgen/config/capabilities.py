@@ -158,8 +158,21 @@ def scheme_name(code: str) -> str:
     return next((label for label, value in TransliterationDefaults.SCHEMES if value == code), code)
 
 
+# The last letter of Unicode's Latin blocks (Latin Extended-B).
+_LAST_LATIN = "\u024f"
+
+
 def script_for_language(language: str) -> str:
     """The transliteration script a language's text is written in, or "" when no script fits."""
     if language in _LATIN_SCRIPT_LANGUAGES:
         return TransliterationDefaults.ROMAN
     return language if language in _SCHEME_CODES else ""
+
+
+def script_of_text(language: str, text: str) -> str:
+    """The script a text is written in: its language's own, or Roman when most of its letters are
+    Latin ones (Roman Urdu, romaji). "" when no script fits the language."""
+    script = script_for_language(language)
+    letters = [char for char in text if char.isalpha()]
+    latin = sum(char <= _LAST_LATIN for char in letters)
+    return TransliterationDefaults.ROMAN if script and latin * 2 > len(letters) else script

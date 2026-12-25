@@ -1,6 +1,7 @@
 # test_translation_models.py - translation model catalog, CTranslate2 engine, meaning check, model files
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -17,6 +18,7 @@ from ccgen.config.translation_models import (
     models_for,
     route,
 )
+from ccgen.engines import devices
 from ccgen.engines.translation import ct2_engine, fidelity, model_files
 
 _SOURCES = [code for _, code in LanguageOptions.TRANSCRIPTION if code]
@@ -169,6 +171,23 @@ class TestCt2Engine:
         out = engine.translate_segments(_segments("", "hi"))
         assert [o["translated"] for o in out] == ["", "fr:0 hi"]
         assert translators["opus_mt-en-fr"].batches[0][0] == [["hi"]]
+
+    def test_the_processor_goes_on_when_the_gpu_fails(self, monkeypatch):
+        engine, translators = _engine("opus_mt", "en", "fr", monkeypatch=monkeypatch)
+        engine.ensure_model()
+        broken = MagicMock()
+        broken.translate_batch.side_effect = RuntimeError("CUDA failed with error out of memory")
+        engine._loaded["opus_mt-en-fr"] = ct2_engine._Loaded(broken, _FakeTokenizer(), "gpu")
+        out = engine.translate_segments(_segments("hi", "there"))
+        assert [o["translated"] for o in out] == ["fr:0 hi", "fr:0 there"]
+        assert devices.left_gpu("opus_mt-en-fr")
+
+    def test_a_failure_on_the_processor_is_reported(self, monkeypatch):
+        engine, translators = _engine("opus_mt", "en", "fr", monkeypatch=monkeypatch)
+        engine.ensure_model()
+        translators["opus_mt-en-fr"].translate_batch = MagicMock(side_effect=RuntimeError("broken model"))
+        with pytest.raises(RuntimeError, match="broken model"):
+            engine.translate_segments(_segments("hi"))
 
     def test_translating_before_loading_is_refused(self, monkeypatch):
         engine, _ = _engine("opus_mt", "en", "fr", monkeypatch=monkeypatch)

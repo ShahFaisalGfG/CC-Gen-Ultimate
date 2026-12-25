@@ -13,9 +13,12 @@ AppWindow {
     height: 600
     minimumWidth: 640
     minimumHeight: 480
-    title: "Preferences"
+    title: "Settings"
     showMaximize: false
     modality: Qt.ApplicationModal
+
+    // Custom chains of steps open on the main window's Workflow page.
+    signal workflowRequested()
 
     property bool _loading: false
     // Edits not saved yet, by setting key, and those on their way to be.
@@ -27,16 +30,13 @@ AppWindow {
     property int revision: 0
     readonly property string profileCode: prefsWin.value("performance.profile", "")
         || prefsWin.saved("performance.recommended", "") || "light"
-    readonly property bool customProfile: prefsWin.profileCode === "custom"
 
     readonly property var sections: [
         { name: "General", icon: "settings" },
-        { name: "Performance", icon: "speed" },
-        { name: "Transcription", icon: "mic" },
-        { name: "Translation", icon: "globe" },
-        { name: "Transliteration", icon: "characters" },
         { name: "Dubbing", icon: "speaker" },
         { name: "Subtitles", icon: "captions" },
+        { name: "Performance", icon: "speed" },
+        { name: "Advanced", icon: "workflow" },
         { name: "Updates", icon: "sync" },
         { name: "Logs", icon: "info" }
     ]
@@ -144,7 +144,8 @@ AppWindow {
         translitTargetCombo.selectCode(prefsWin.value("transliteration.target", "ur"))
         speakersCombo.selectCode(prefsWin.value("dubbing.speakers", "auto"))
         speedupSpin.value = Math.round(prefsWin.value("dubbing.max_speedup", 1.35) * 100)
-        dubOutputCombo.selectCode(prefsWin.value("dubbing.output", "track"))
+        dubOutputCombo.selectCode(prefsWin.value("dubbing.output", "replace"))
+        backgroundChoice.value = prefsWin.value("dubbing.background", "keep")
         defaultTrackSwitch.checked = prefsWin.value("dubbing.default_track", false)
         dubDeviceCombo.selectCode(prefsWin.value("dubbing.device", "auto"))
         lineLengthSpin.value = prefsWin.value("output.max_line_length", 42)
@@ -184,7 +185,7 @@ AppWindow {
 
     AppDialog {
         id: resetDialog
-        title: "Reset all preferences?"
+        title: "Reset all settings?"
         standardButtons: Dialog.Reset | Dialog.Cancel
         defaultButton: Dialog.Cancel
         Text {
@@ -230,7 +231,7 @@ AppWindow {
                     focus: true
                     focusPolicy: Qt.TabFocus
                     Accessible.role: Accessible.PageTabList
-                    Accessible.name: "Preference sections"
+                    Accessible.name: "Settings sections"
                     // The arrow keys are keyboard use too, so they bring up the ring.
                     Keys.onUpPressed: {
                         nav.decrementCurrentIndex()
@@ -343,6 +344,180 @@ AppWindow {
                             }
                         }
                     }
+                    Card {
+                        Layout.fillWidth: true
+                        title: "New projects"
+                        SettingRow {
+                            label: "Spoken language"
+                            fillControl: true
+                            StyledComboBox {
+                                id: languageCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default spoken language"
+                                model: prefsController.languageOptions
+                                onActivated: prefsWin.set("transcription.language", currentValue || null)
+                            }
+                        }
+                        SettingRow {
+                            label: "Translate into"
+                            fillControl: true
+                            StyledComboBox {
+                                id: targetCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default translation language"
+                                model: prefsController.targetOptions
+                                onActivated: prefsWin.set("translation.target_lang", currentValue)
+                            }
+                        }
+                        SettingRow {
+                            label: "Transliterate into"
+                            fillControl: true
+                            StyledComboBox {
+                                id: translitTargetCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default target script"
+                                model: prefsController.translitSchemeOptions
+                                onActivated: prefsWin.set("transliteration.target", currentValue)
+                            }
+                        }
+                    }
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Save to"
+                        FormRow {
+                            label: "Folder"
+                            FolderField {
+                                id: outputDirField
+                                dialogTitle: "Folder for finished files"
+                                accessibleName: "Default folder"
+                                onPicked: folder => {
+                                    var path = appController.localPath(folder.toString())
+                                    outputDirField.folder = path
+                                    prefsWin.set("output.directory", path)
+                                }
+                                onCleared: {
+                                    outputDirField.folder = ""
+                                    prefsWin.set("output.directory", "")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Dubbing
+                Page {
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Sound"
+                        SettingRow {
+                            label: "Audio"
+                            fillControl: true
+                            StyledComboBox {
+                                id: dubOutputCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Save the dub as"
+                                model: prefsController.dubOutputOptions
+                                onActivated: prefsWin.set("dubbing.output", currentValue)
+                            }
+                        }
+                        SettingRow {
+                            label: "Play the dub by default"
+                            hint: "The original stays selectable."
+                            visible: dubOutputCombo.currentValue === "track"
+                            AppSwitch {
+                                id: defaultTrackSwitch
+                                onToggled: prefsWin.set("dubbing.default_track", checked)
+                                accessibleName: "Play the dub by default"
+                            }
+                        }
+                        SettingRow {
+                            label: "Music and effects"
+                            SegmentedChoice {
+                                id: backgroundChoice
+                                accessibleName: "Music and effects"
+                                options: prefsController.backgroundOptions
+                                onActivated: code => {
+                                    backgroundChoice.value = code
+                                    prefsWin.set("dubbing.background", code)
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Speech"
+                        SettingRow {
+                            label: "Speakers"
+                            fillControl: true
+                            StyledComboBox {
+                                id: speakersCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Speakers"
+                                model: prefsController.speakerOptions
+                                onActivated: prefsWin.set("dubbing.speakers", currentValue)
+                            }
+                        }
+                        SettingRow {
+                            label: "Fastest speech"
+                            hint: "For lines that don't fit their time."
+                            StyledSpinBox {
+                                id: speedupSpin
+                                from: Math.round(prefsController.speedupRange[0] * 100)
+                                to: Math.round(prefsController.speedupRange[1] * 100)
+                                stepSize: 5
+                                textFromValue: (value, locale) => (value / 100).toFixed(2) + "x"
+                                valueFromText: (text, locale) => Math.round(parseFloat(text) * 100)
+                                onValueModified: prefsWin.set("dubbing.max_speedup", value / 100)
+                                Accessible.name: "Fastest speech"
+                            }
+                        }
+                    }
+                }
+
+                // Subtitles
+                Page {
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Formats"
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Theme.spaceSm
+                            Repeater {
+                                id: formatRepeater
+                                delegate: FormatChip {
+                                    required property var modelData
+                                    text: modelData.label
+                                    checked: modelData.on
+                                    onToggled: prefsWin.setFormat(modelData.code, checked)
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Line layout"
+                        SettingRow {
+                            label: "Characters per line"
+                            hint: "42 is the broadcast standard."
+                            StyledSpinBox {
+                                id: lineLengthSpin
+                                from: prefsController.lineLengthRange[0]
+                                to: prefsController.lineLengthRange[1]
+                                onValueModified: prefsWin.set("output.max_line_length", value)
+                                Accessible.name: "Characters per line"
+                            }
+                        }
+                        SettingRow {
+                            label: "Lines per subtitle"
+                            StyledSpinBox {
+                                id: maxLinesSpin
+                                from: prefsController.maxLinesRange[0]
+                                to: prefsController.maxLinesRange[1]
+                                onValueModified: prefsWin.set("output.max_lines", value)
+                                Accessible.name: "Lines per subtitle"
+                            }
+                        }
+                    }
                 }
 
                 // Performance
@@ -401,9 +576,9 @@ AppWindow {
                                 onActivated: prefsWin.set("performance.profile", currentValue)
                             }
                         }
-                        // A preset profile: what each feature runs with.
+                        // What each feature runs with.
                         Repeater {
-                            model: prefsWin.customProfile ? [] : prefsController.profileSummary(prefsWin.profileCode, prefsWin.modelChoices())
+                            model: prefsController.profileSummary(prefsWin.profileCode, prefsWin.modelChoices())
                             delegate: FormRow {
                                 required property var modelData
                                 label: modelData.feature
@@ -420,35 +595,67 @@ AppWindow {
                                 }
                             }
                         }
-                        // Custom: every feature's model, chosen here. Each picker edits the same
-                        // setting as the matching page, and Automatic follows this PC's recommendation.
-                        Repeater {
-                            id: customPickers
-                            readonly property var automatic: { void prefsController.settings; return prefsController.profileSummary("custom", {}) }
-                            model: prefsWin.customProfile ? [
-                                { feature: "Subtitle generation", key: "model.name", options: prefsController.modelOptions },
-                                { feature: "Translation", key: "translation.engine", options: prefsController.translationEngineOptions },
-                                { feature: "Transliteration", key: "transliteration.engine", options: prefsController.translitEngineOptions },
-                                { feature: "Dubbing", key: "dubbing.mode", options: prefsController.dubModeOptions }
-                            ] : []
-                            delegate: SettingRow {
-                                id: customRow
-                                required property var modelData
-                                required property int index
-                                label: customRow.modelData.feature
-                                hint: "Automatic: " + (customPickers.automatic[customRow.index] || { choice: "" }).choice
-                                fillControl: true
-                                StyledComboBox {
-                                    Layout.fillWidth: true
-                                    accessibleName: customRow.modelData.feature + " model"
-                                    model: customRow.modelData.options
-                                    value: prefsWin.value(customRow.modelData.key, "auto")
-                                    onActivated: prefsWin.set(customRow.modelData.key, currentValue)
-                                }
+                    }
+                }
+
+                // Advanced
+                Page {
+                    Card {
+                        Layout.fillWidth: true
+                        title: "Models"
+                        description: "Automatic follows the performance profile."
+                        SettingRow {
+                            label: "Captions"
+                            fillControl: true
+                            StyledComboBox {
+                                id: modelCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default model"
+                                model: prefsController.modelOptions
+                                value: prefsWin.value("model.name", "auto")
+                                onActivated: prefsWin.set("model.name", currentValue)
                             }
                         }
                         SettingRow {
-                            visible: prefsWin.customProfile
+                            label: "Translation"
+                            hint: (prefsController.translationEngineOptions[translationEngineCombo.currentIndex] || { hint: "" }).hint
+                            fillControl: true
+                            StyledComboBox {
+                                id: translationEngineCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default translation model"
+                                model: prefsController.translationEngineOptions
+                                value: prefsWin.value("translation.engine", "auto")
+                                onActivated: prefsWin.set("translation.engine", currentValue)
+                            }
+                        }
+                        SettingRow {
+                            label: "Transliteration"
+                            hint: "Neural is more natural, with a larger download."
+                            fillControl: true
+                            StyledComboBox {
+                                id: translitEngineCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default transliteration engine"
+                                model: prefsController.translitEngineOptions
+                                value: prefsWin.value("transliteration.engine", "auto")
+                                onActivated: prefsWin.set("transliteration.engine", currentValue)
+                            }
+                        }
+                        SettingRow {
+                            label: "Speech"
+                            hint: dubModeCombo.currentIndex >= 0 ? prefsController.dubModeOptions[dubModeCombo.currentIndex].hint : ""
+                            fillControl: true
+                            StyledComboBox {
+                                id: dubModeCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Default dubbing voices"
+                                model: prefsController.dubModeOptions
+                                value: prefsWin.value("dubbing.mode", "auto")
+                                onActivated: prefsWin.set("dubbing.mode", currentValue)
+                            }
+                        }
+                        SettingRow {
                             label: "Voice cloning quality"
                             hint: (prefsController.dubQualityOptions.find(q => q.code === prefsWin.value("dubbing.quality", "auto")) || { hint: "" }).hint
                             fillControl: true
@@ -468,43 +675,11 @@ AppWindow {
                             }
                         }
                     }
-                }
-
-                // Transcription
-                Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Transcription"
-                        description: "For the Generate tab and new workflow steps."
+                        title: "Processing"
                         SettingRow {
-                            label: "Model"
-                            fillControl: true
-                            StyledComboBox {
-                                id: modelCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default model"
-                                model: prefsController.modelOptions
-                                value: prefsWin.value("model.name", "auto")
-                                onActivated: prefsWin.set("model.name", currentValue)
-                            }
-                        }
-                        SettingRow {
-                            label: "Spoken language"
-                            fillControl: true
-                            StyledComboBox {
-                                id: languageCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default spoken language"
-                                model: prefsController.languageOptions
-                                onActivated: prefsWin.set("transcription.language", currentValue || null)
-                            }
-                        }
-                    }
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Performance"
-                        SettingRow {
-                            label: "Run on"
+                            label: "Captions run on"
                             hint: "Automatic uses an NVIDIA GPU when it is faster."
                             fillControl: true
                             StyledComboBox {
@@ -513,6 +688,18 @@ AppWindow {
                                 accessibleName: "Compute device"
                                 model: prefsController.deviceOptions
                                 onActivated: prefsWin.set("model.device", currentValue)
+                            }
+                        }
+                        SettingRow {
+                            label: "Speech runs on"
+                            hint: "Automatic finds the fastest."
+                            fillControl: true
+                            StyledComboBox {
+                                id: dubDeviceCombo
+                                Layout.fillWidth: true
+                                accessibleName: "Dubbing device"
+                                model: prefsController.dubDeviceOptions
+                                onActivated: prefsWin.set("dubbing.device", currentValue)
                             }
                         }
                         SettingRow {
@@ -525,27 +712,10 @@ AppWindow {
                             }
                         }
                     }
-                }
-
-                // Translation
-                Page {
                     Card {
                         Layout.fillWidth: true
-                        title: "Translation"
-                        description: "For the Translate tab and new workflow steps."
-                        SettingRow {
-                            label: "Translation model"
-                            hint: (prefsController.translationEngineOptions[translationEngineCombo.currentIndex] || { hint: "" }).hint
-                            fillControl: true
-                            StyledComboBox {
-                                id: translationEngineCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default translation model"
-                                model: prefsController.translationEngineOptions
-                                value: prefsWin.value("translation.engine", "auto")
-                                onActivated: prefsWin.set("translation.engine", currentValue)
-                            }
-                        }
+                        title: "Workflow"
+                        description: "Chain your own steps and run them on many files."
                         SettingRow {
                             label: "Translate from"
                             hint: "Detect reads names such as movie_en.srt."
@@ -559,27 +729,7 @@ AppWindow {
                             }
                         }
                         SettingRow {
-                            label: "Translate to"
-                            fillControl: true
-                            StyledComboBox {
-                                id: targetCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default translation language"
-                                model: prefsController.targetOptions
-                                onActivated: prefsWin.set("translation.target_lang", currentValue)
-                            }
-                        }
-                    }
-                }
-
-                // Transliteration
-                Page {
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Transliteration"
-                        description: "For the Transliterate tab and new workflow steps."
-                        SettingRow {
-                            label: "From"
+                            label: "Transliterate from"
                             fillControl: true
                             StyledComboBox {
                                 id: translitSourceCombo
@@ -590,174 +740,13 @@ AppWindow {
                             }
                         }
                         SettingRow {
-                            label: "To"
-                            fillControl: true
-                            StyledComboBox {
-                                id: translitTargetCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default target script"
-                                model: prefsController.translitSchemeOptions
-                                onActivated: prefsWin.set("transliteration.target", currentValue)
-                            }
-                        }
-                        SettingRow {
-                            label: "Engine"
-                            hint: "Neural is more natural, with a larger download."
-                            fillControl: true
-                            StyledComboBox {
-                                id: translitEngineCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default transliteration engine"
-                                model: prefsController.translitEngineOptions
-                                value: prefsWin.value("transliteration.engine", "auto")
-                                onActivated: prefsWin.set("transliteration.engine", currentValue)
-                            }
-                        }
-                    }
-                }
-
-                // Dubbing
-                Page {
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Dubbing"
-                        description: "For the Dub tab and new workflow steps."
-                        SettingRow {
-                            label: "Voices"
-                            hint: dubModeCombo.currentIndex >= 0 ? prefsController.dubModeOptions[dubModeCombo.currentIndex].hint : ""
-                            fillControl: true
-                            StyledComboBox {
-                                id: dubModeCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Default dubbing voices"
-                                model: prefsController.dubModeOptions
-                                value: prefsWin.value("dubbing.mode", "auto")
-                                onActivated: prefsWin.set("dubbing.mode", currentValue)
-                            }
-                        }
-                        SettingRow {
-                            label: "Speakers"
-                            hint: "For voice cloning."
-                            fillControl: true
-                            StyledComboBox {
-                                id: speakersCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Speakers"
-                                model: prefsController.speakerOptions
-                                onActivated: prefsWin.set("dubbing.speakers", currentValue)
-                            }
-                        }
-                        SettingRow {
-                            label: "Fastest speech"
-                            hint: "For lines that don't fit their time."
-                            StyledSpinBox {
-                                id: speedupSpin
-                                from: Math.round(prefsController.speedupRange[0] * 100)
-                                to: Math.round(prefsController.speedupRange[1] * 100)
-                                stepSize: 5
-                                textFromValue: (value, locale) => (value / 100).toFixed(2) + "x"
-                                valueFromText: (text, locale) => Math.round(parseFloat(text) * 100)
-                                onValueModified: prefsWin.set("dubbing.max_speedup", value / 100)
-                                Accessible.name: "Fastest speech"
-                            }
-                        }
-                        SettingRow {
-                            label: "Save the dub as"
-                            fillControl: true
-                            StyledComboBox {
-                                id: dubOutputCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Save the dub as"
-                                model: prefsController.dubOutputOptions
-                                onActivated: prefsWin.set("dubbing.output", currentValue)
-                            }
-                        }
-                        SettingRow {
-                            label: "Play the dub by default"
-                            hint: "The original stays selectable."
-                            AppSwitch {
-                                id: defaultTrackSwitch
-                                onToggled: prefsWin.set("dubbing.default_track", checked)
-                                accessibleName: "Play the dub by default"
-                            }
-                        }
-                        SettingRow {
-                            label: "Run on"
-                            hint: "Automatic finds the fastest."
-                            fillControl: true
-                            StyledComboBox {
-                                id: dubDeviceCombo
-                                Layout.fillWidth: true
-                                accessibleName: "Dubbing device"
-                                model: prefsController.dubDeviceOptions
-                                onActivated: prefsWin.set("dubbing.device", currentValue)
-                            }
-                        }
-                    }
-                }
-
-                // Subtitles
-                Page {
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Formats"
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: Theme.spaceSm
-                            Repeater {
-                                id: formatRepeater
-                                delegate: FormatChip {
-                                    required property var modelData
-                                    text: modelData.label
-                                    checked: modelData.on
-                                    onToggled: prefsWin.setFormat(modelData.code, checked)
-                                }
-                            }
-                        }
-                    }
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Line layout"
-                        SettingRow {
-                            label: "Characters per line"
-                            hint: "42 is the broadcast standard."
-                            StyledSpinBox {
-                                id: lineLengthSpin
-                                from: prefsController.lineLengthRange[0]
-                                to: prefsController.lineLengthRange[1]
-                                onValueModified: prefsWin.set("output.max_line_length", value)
-                                Accessible.name: "Characters per line"
-                            }
-                        }
-                        SettingRow {
-                            label: "Lines per subtitle"
-                            StyledSpinBox {
-                                id: maxLinesSpin
-                                from: prefsController.maxLinesRange[0]
-                                to: prefsController.maxLinesRange[1]
-                                onValueModified: prefsWin.set("output.max_lines", value)
-                                Accessible.name: "Lines per subtitle"
-                            }
-                        }
-                    }
-                    Card {
-                        Layout.fillWidth: true
-                        title: "Save location"
-                        // The same folder box as each tab's Output card.
-                        FormRow {
-                            label: "Folder"
-                            FolderField {
-                                id: outputDirField
-                                dialogTitle: "Default folder for subtitle files"
-                                accessibleName: "Default folder"
-                                onPicked: folder => {
-                                    var path = appController.localPath(folder.toString())
-                                    outputDirField.folder = path
-                                    prefsWin.set("output.directory", path)
-                                }
-                                onCleared: {
-                                    outputDirField.folder = ""
-                                    prefsWin.set("output.directory", "")
+                            label: ""
+                            AppButton {
+                                text: "Open Workflow"
+                                iconName: "workflow"
+                                onClicked: {
+                                    prefsWin.workflowRequested()
+                                    prefsWin.close()
                                 }
                             }
                         }

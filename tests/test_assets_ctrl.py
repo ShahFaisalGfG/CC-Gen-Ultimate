@@ -28,8 +28,8 @@ class _FakeApi:
         self.calls: list[tuple[str, str]] = []
         self.handlers: dict[str, object] = {}
 
-    def open_stream(self, path, handler):
-        return None
+    def follow_stream(self, path, on_message, on_lost):
+        self.lose_stream = on_lost
 
     def get(self, path, handler):
         self.calls.append(("get", path))
@@ -240,3 +240,15 @@ def test_row_roles_are_exposed_by_name():
     assert model.data(model.index(0), Qt.ItemDataRole.DisplayRole) == "tiny"
     assert _role(model, 0, "assetId") == "whisper:tiny"
     assert model.count == 1
+
+
+def test_downloads_the_engine_took_down_offer_another_try(controller):
+    controller._on_stream_event({"event": "queued", "id": "whisper:small"})
+    controller._on_stream_event({"event": "queued", "id": "whisper:medium"})
+    controller._on_stream_event({"event": "progress", "id": "whisper:small", "done": 10, "total": 100})
+    ended = []
+    controller.assetFinished.connect(lambda *result: ended.append(result))
+    controller._api.calls.clear()
+    controller._api.lose_stream()
+    assert ended == [(i, False, "The download stopped. Try again.") for i in ("whisper:small", "whisper:medium")]
+    assert controller.busy is False and controller._api.calls == [("get", "/assets")]

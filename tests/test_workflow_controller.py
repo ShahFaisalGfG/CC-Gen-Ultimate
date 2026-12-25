@@ -1,18 +1,16 @@
 # test_workflow_controller.py - step list editing and job bodies for the Workflow tab
 
 import pytest
-from PySide6.QtCore import QCoreApplication
 
 from ccgen.controllers.workflow_ctrl import WorkflowController
-from tests.test_task_controller import _FakeApi
+from tests.fake_api import FakeApi, ensure_app
 
 
 @pytest.fixture
 def ctrl():
-    if QCoreApplication.instance() is None:
-        QCoreApplication([])
+    ensure_app()
     controller = WorkflowController(base_url="http://127.0.0.1:1")
-    controller._api = _FakeApi()  # type: ignore[assignment]
+    controller._api = FakeApi()  # type: ignore[assignment]
     return controller
 
 

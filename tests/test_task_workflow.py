@@ -5,9 +5,9 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from ccgen.core.tasks import TASK_CONFIG
+from ccgen.core.tasks.registry import TASK_CONFIG
 from ccgen.core.tasks.workflow import WorkflowTask
-from tests.test_task_dub import FakeEngine, _write_media
+from tests.test_task_dub import FakeEngine, FakeSeparator, _write_media
 from tests.test_task_translate import _FaithfulMeaning, _fake_translate
 
 _SEGMENTS = [{
@@ -80,7 +80,9 @@ class TestRun:
             patch("ccgen.core.tasks.translate.create_translation_engine") as translation,
             patch("ccgen.core.tasks.translate.MeaningCheck", _FaithfulMeaning),
             patch("ccgen.core.tasks.workflow.load_audio", return_value=np.zeros(16000, dtype=np.float32)),
-            patch("ccgen.core.tasks.dub.create_engine") as speech,
+            patch("ccgen.core.tasks.dubber.create_engine") as speech,
+            patch("ccgen.core.tasks.dubber.separation.create_separator", return_value=FakeSeparator()),
+            patch("ccgen.engines.speech.speaker_vectors.speaker_vector", return_value=np.array([1.0, 0.0])),
         ):
             captions.return_value.transcribe.return_value = _SEGMENTS
             translator = MagicMock()
@@ -124,9 +126,9 @@ class TestRun:
         task = WorkflowTask(cfg)
         result = task.run()
         assert result.success, result.error
-        assert result.output_files == [str(tmp_path / "movie_dub_es.mkv")]
-        assert task.stages == ["load", "transcribe", "translate", "load", "speakers", "speak", "write"]
-        assert result.output_languages == {str(tmp_path / "movie_dub_es.mkv"): "es"}
+        assert result.output_files == [str(tmp_path / "movie_dub_es.mp4")]
+        assert task.stages == ["load", "transcribe", "translate", "load", "speakers", "speak", "separate", "write"]
+        assert result.output_languages == {str(tmp_path / "movie_dub_es.mp4"): "es"}
         # The translation feeds the dub, so it is chosen to take about as long to say.
         assert engines["translation"].call_args.kwargs["for_speech"] is True
 
@@ -181,7 +183,7 @@ class TestRun:
         assert result.success, result.error
         engines["captions"].return_value.transcribe.assert_not_called()
         assert engines["translation"].call_args.kwargs["source_lang"] == "en"
-        assert result.output_files == [str(tmp_path / "movie_dub_es.mkv")]
+        assert result.output_files == [str(tmp_path / "movie_dub_es.mp4")]
 
     def test_automatic_script_comes_from_the_detected_language(self, tmp_path, engines):
         media = tmp_path / "movie.mp4"

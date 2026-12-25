@@ -103,6 +103,11 @@ def describe(error: Union[BaseException, str], path: str = "") -> Problem:
     return Problem(KIND_UNKNOWN, unknown_message(), detail)
 
 
+def is_memory_error(error: BaseException) -> bool:
+    """True when the graphics card or the computer had too little free memory."""
+    return describe(error).kind in (KIND_GPU_MEMORY, KIND_MEMORY)
+
+
 def unknown_message() -> str:
     """The sentence for an error nothing else explains."""
     return "Something went wrong. Try again; if it happens again, open the log from the file's menu."
@@ -111,13 +116,19 @@ def unknown_message() -> str:
 def gpu_memory_message() -> str:
     """Out of memory on the graphics card."""
     return ("The graphics card ran out of memory. Close other apps that use it, or choose the Light profile "
-            "or a smaller model in Preferences > Performance, then try again.")
+            "in Settings > Performance, then try again.")
 
 
 def memory_message() -> str:
     """Out of memory on the computer."""
-    return ("The computer ran out of memory. Close other apps, or choose the Light profile or a smaller model "
-            "in Preferences > Performance, then try again.")
+    return ("The computer ran out of memory. Close other apps, or choose the Light profile in Settings > "
+            "Performance, then try again.")
+
+
+def speech_server_message() -> str:
+    """ZONOS3-Mini's own program couldn't start or went down."""
+    return ("ZONOS3-Mini stopped working. Try again; if it happens again, close other apps that use much memory, "
+            "or choose another voice.")
 
 
 def disk_full_message(needed_bytes: Optional[int] = None, folder: str = "", other_folder: bool = True) -> str:
@@ -163,6 +174,8 @@ def _classify(exc: BaseException, path: str) -> Optional[Problem]:
         return Problem(KIND_GPU_MEMORY, gpu_memory_message())
     if isinstance(exc, MemoryError) or _MEMORY_TEXT.search(text):
         return Problem(KIND_MEMORY, memory_message())
+    if name == "SpeechServerError":
+        return Problem(KIND_UNKNOWN, speech_server_message())
     if isinstance(exc, OSError):
         problem = _os_problem(exc, path)
         if problem is not None:

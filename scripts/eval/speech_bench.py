@@ -32,6 +32,7 @@ SHIPPED = {
     "kokoro": ("kokoro", False),
     "piper": ("piper", False),
     "omnivoice_app": ("omnivoice", True),
+    "zonos": ("zonos", False),
 }
 # Candidate engines: worker script, the environment variable naming the Python that runs it
 # (default: this interpreter), and settings passed to the worker. OmniVoice is also scored with
@@ -72,7 +73,7 @@ def synthesize_shipped(engine_name: str, jobs: list[dict]) -> list[tuple[np.ndar
     """Speak every job with a shipped engine, as a dub would (cloned or stock voice)."""
     from ccgen.config.voices import resolve_voice
     from ccgen.engines.speech import CloningEngine, create_engine
-    from ccgen.engines.speech.base import REFERENCE_RATE
+    from ccgen.engines.speech.base import REFERENCE_RATE, ReferenceClip
 
     language = jobs[0]["language"]
     mode, fast = SHIPPED[engine_name]
@@ -88,7 +89,7 @@ def synthesize_shipped(engine_name: str, jobs: list[dict]) -> list[tuple[np.ndar
     for job in jobs:
         speaker = 0
         if isinstance(engine, CloningEngine):
-            engine.set_speakers({0: [resample(job["ref_audio"], job["ref_rate"], REFERENCE_RATE)]})
+            engine.set_speakers({0: [ReferenceClip(resample(job["ref_audio"], job["ref_rate"], REFERENCE_RATE))]})
         with Timer() as timer:
             audio, rate = engine.synthesize(job["text"], 1.0, speaker)
         outputs.append((np.asarray(audio, dtype=np.float32), rate, timer.seconds))

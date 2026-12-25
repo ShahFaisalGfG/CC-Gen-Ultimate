@@ -3,24 +3,60 @@
 # The "logging" settings section decides whether a rotating log file is written and how much
 # goes into it: "critical" keeps warnings and errors only, "all" records full debug detail.
 # Console output (when a console exists) always stays at debug level for development.
+#
+# The app's window and its engines are two processes (ccgen/api/engine_process.py), and only the
+# window's writes the file: two writers would get in each other's way when it rotates. The engine
+# process hands its records, and a change of these settings, to forward_logs' callbacks instead.
 
 import glob
 import logging
 import os
 import sys
-from logging.handlers import RotatingFileHandler
-from typing import Any, Optional
+from logging.handlers import QueueHandler, RotatingFileHandler
+from typing import Any, Callable, Optional
 
 from ccgen.config.defaults import AppInfo, LoggingDefaults
 
 _FORMAT = "%(asctime)s [%(levelname)-8s] %(name)s: %(message)s"
 _LEVELS = {"critical": logging.WARNING, "all": logging.DEBUG}
-# Third-party libraries that log every HTTP request or tensor op at debug level.
+# Third-party libraries that log every HTTP request or tensor op at debug level. torio (torchaudio's
+# FFmpeg bridge, unused here) logs a traceback for each FFmpeg version it doesn't find.
 _NOISY_LOGGERS = (
     "urllib3", "httpx", "httpcore", "filelock", "huggingface_hub", "matplotlib", "PIL", "argostranslate", "stanza",
+    "torio",
 )
 
 _file_handler: Optional[RotatingFileHandler] = None
+
+
+class _ForwardHandler(QueueHandler):
+    """Hands each finished record to another process, as plain values."""
+
+    def __init__(self, send: Callable[[dict[str, Any]], None], choose: Callable[[bool, str], None]) -> None:
+        super().__init__(queue=None)  # type: ignore[arg-type]
+        self._send = send
+        self.choose = choose
+
+    def enqueue(self, record: logging.LogRecord) -> None:
+        self._send(dict(record.__dict__))
+
+
+_forward_handler: Optional[_ForwardHandler] = None
+
+
+def forward_logs(send: Callable[[dict[str, Any]], None], choose: Callable[[bool, str], None]) -> None:
+    """Give this process's records to `send` rather than the log file, and the logging choices
+    (enabled, level) to `choose`. The other process passes them to write_forwarded and
+    configure_logging."""
+    global _forward_handler
+    _forward_handler = _ForwardHandler(send, choose)
+    logging.getLogger().addHandler(_forward_handler)
+
+
+def write_forwarded(values: dict[str, Any]) -> None:
+    """Write a record another process sent to the log file, when its level belongs there."""
+    if _file_handler is not None and values["levelno"] >= _file_handler.level:
+        _file_handler.handle(logging.makeLogRecord(values))
 
 
 def get_logs_dir() -> str:
@@ -62,6 +98,11 @@ def configure_logging(
     for name in _NOISY_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
 
+    if _forward_handler is not None:
+        # The process with the log file filters again by the same choice; this saves sending the rest.
+        _forward_handler.setLevel(_LEVELS.get(level, logging.WARNING) if enabled else logging.CRITICAL + 1)
+        _forward_handler.choose(enabled, level)
+        return
     if not enabled:
         _detach_file_handler()
         return

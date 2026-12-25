@@ -10,12 +10,19 @@ import QtQuick.Templates as T
 // dialog's edge visible against the dimmed dark theme. `defaultButton` (a standard button such
 // as Dialog.Close) is drawn as the primary button, takes focus on open, and is pressed by
 // Return or Enter unless another button has focus; leave it unset where no choice is safe. As
-// Windows 11's ContentDialog, its standard buttons sit on a band of the window's background along
-// its foot.
+// Windows 11's ContentDialog, its buttons sit on a band of the window's background along its foot.
+// `actionText` adds a button for what the dialog is about (Remove, Save) beside the standard ones.
 Dialog {
     id: dialog
 
     property int defaultButton: Dialog.NoButton
+    property string actionText: ""
+    property string actionKind: "primary"
+    property bool actionEnabled: true
+
+    // The action button was pressed; the dialog has closed.
+    signal actionTriggered()
+
     // Read through the button box's standardButtons, which change only once its buttons exist.
     readonly property Item _defaultItem: (buttonBox.standardButtons & dialog.defaultButton) !== 0
         ? dialog.standardButton(dialog.defaultButton) : null
@@ -71,7 +78,7 @@ Dialog {
 
     footer: DialogButtonBox {
         id: buttonBox
-        visible: count > 0
+        visible: dialog.standardButtons !== Dialog.NoButton || dialog.actionText.length > 0
         alignment: Qt.AlignRight
         buttonLayout: DialogButtonBox.WinLayout
         spacing: Theme.spaceSm
@@ -84,6 +91,17 @@ Dialog {
             bottomLeftRadius: Theme.radiusLarge
             bottomRightRadius: Theme.radiusLarge
             Rectangle { width: parent.width; height: 1; color: Theme.border }
+        }
+        // Made only when it is wanted: a hidden button would leave a gap between the others.
+        Repeater {
+            model: dialog.actionText.length > 0 ? 1 : 0
+            delegate: AppButton {
+                kind: dialog.actionKind
+                text: dialog.actionText
+                enabled: dialog.actionEnabled
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: { dialog.close(); dialog.actionTriggered() }
+            }
         }
         delegate: AppButton {
             id: footerButton

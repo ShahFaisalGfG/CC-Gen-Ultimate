@@ -1,6 +1,7 @@
 # test_logging.py - unit tests for ccgen.utils.logging
 
 import logging
+import pickle
 
 import pytest
 
@@ -44,3 +45,41 @@ class TestClearLogs:
         logging.getLogger("ccgen.test").error("old entry")
         assert log_module.clear_logs() is True
         assert (isolated_logs / "ccgen.log").read_text(encoding="utf-8") == ""
+
+
+class TestTwoProcesses:
+    """The engine process sends its records to the window's process, which writes the one log file."""
+
+    @pytest.fixture
+    def sent(self, monkeypatch):
+        records: list[dict] = []
+        choices: list[tuple[bool, str]] = []
+        root = logging.getLogger()
+        before = list(root.handlers)
+        log_module.forward_logs(records.append, lambda *choice: choices.append(choice))
+        yield records, choices
+        root.handlers[:] = before
+        log_module._forward_handler = None
+
+    def test_the_engine_sends_what_the_choice_asks_for_and_writes_no_file(self, sent, isolated_logs):
+        records, choices = sent
+        log_module.configure_logging(True, "critical")
+        logging.getLogger("ccgen.test").info("routine detail")
+        try:
+            raise ValueError("no such voice")
+        except ValueError:
+            logging.getLogger("ccgen.test").warning("Voice %s failed", "a", exc_info=True)
+        assert choices == [(True, "critical")] and not (isolated_logs / "ccgen.log").exists()
+        [record] = records
+        assert "Voice a failed" in record["msg"] and "no such voice" in record["msg"]
+        assert pickle.loads(pickle.dumps(record)) == record
+        log_module.configure_logging(False, "critical")
+        logging.getLogger("ccgen.test").critical("after disable")
+        assert len(records) == 1
+
+    def test_the_window_writes_them_at_its_own_level(self, isolated_logs):
+        log_module.configure_logging(True, "critical")
+        for level, text in ((logging.INFO, "routine detail"), (logging.ERROR, "engine trouble")):
+            log_module.write_forwarded({"name": "ccgen.engines", "levelno": level, "levelname": "X", "msg": text})
+        content = (isolated_logs / "ccgen.log").read_text(encoding="utf-8")
+        assert "engine trouble" in content and "routine detail" not in content

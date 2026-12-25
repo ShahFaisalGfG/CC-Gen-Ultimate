@@ -1,26 +1,34 @@
 # Settings
 
-This page lists every section of **Preferences**, every setting with its key and default, and where CC-Gen-Ultimate keeps its settings, logs, voices, and models.
+This page lists every section of **Settings**, every setting with its key and default, and where CC-Gen-Ultimate keeps its settings, projects, voices, models, and logs.
 
 [Back to the README](../readme.md)
 
-## Preferences
+## Sections
 
 | Section | Contents |
 |---|---|
-| **General** | Theme: System / Light / Dark |
-| **Performance** | This PC's hardware (with **Detect again**), **Keep the PC responsive** (on by default: models on the processor leave one thread free for Windows), the performance profile, what each feature uses on it (or, on Custom, a picker for each model and the voice cloning quality), and **Use Automatic for every model** |
-| **Transcription** | Default model and spoken language, compute device (Automatic / CPU / NVIDIA GPU), skip silence and music (voice activity filter) |
-| **Translation** | Translation model, default source language for new Workflow translate steps (or detect from each file), and target language (also the Dub tab's starting language) |
-| **Transliteration** | Default source script (or Automatic, from each subtitle's language), target script, and engine (rule/neural) |
-| **Dubbing** | Default voices, speakers, fastest speech, how the dub is saved, whether it plays by default, and the device it runs on |
-| **Subtitles** | Default formats, characters per line, lines per subtitle, default save folder |
+| **General** | App theme; what new projects start from: spoken language, language to translate into, script to transliterate into, and the folder to save to |
+| **Dubbing** | Replace the original audio, add a second track, or save only the audio; whether the dub plays by default; music and effects; speakers; fastest speech |
+| **Subtitles** | Formats, characters per line, lines per subtitle |
+| **Performance** | This PC's hardware (with **Detect again**), **Keep the PC responsive** (on by default: models on the processor leave one thread free for Windows), the performance profile, and what each feature uses on it |
+| **Advanced** | The model for captions, translation, transliteration, and speech; voice cloning quality; where captions and speech run; **Skip silence and music**; and **Open Workflow**, with the languages and scripts its new steps start from |
 | **Updates** | Check for updates once a day, install them automatically when the app closes (both on by default), update on metered connections (off by default), and when the last check ran. One button takes each step: **Check for updates**, **Update to** the new version, **Cancel download**, and **Restart to install** |
-| **Logs** | Logging on/off, log detail (warnings and errors / everything), open or clear the log files |
+| **Logs** | What to log (nothing, warnings and errors, or everything), and buttons to open or clear the log files |
 
-## Where Settings Are Stored
+Each change is saved as you make it and applies to new projects; a project keeps the options it was made with. Change its language, voice, and sound in the project itself; **Use current settings** there takes the models, quality, devices, and speed that Settings has now, and leaves finished text as it is.
 
-Each change is saved as you make it; **Close** or **Esc** closes the window. All settings persist to `%APPDATA%\CC-Gen-Ultimate\settings.json` and apply to every tab and new workflow step automatically; changes you make on a tab stay in place for that session. Logs are written to `%APPDATA%\CC-Gen-Ultimate\logs`. Piper and Kokoro voices are stored in `%LOCALAPPDATA%\CC-Gen-Ultimate\voices` and translation models in `%LOCALAPPDATA%\CC-Gen-Ultimate\translation`; the other models live in the Hugging Face and Argos caches in your user folder.
+## Where Everything Is Stored
+
+| What | Where |
+|---|---|
+| Settings and saved workflows | `%APPDATA%\CC-Gen-Ultimate` (`settings.json`, `workflows.json`) |
+| Logs | `%APPDATA%\CC-Gen-Ultimate\logs` |
+| Projects and the queue | `%LOCALAPPDATA%\CC-Gen-Ultimate\projects` |
+| Voices you saved | `%LOCALAPPDATA%\CC-Gen-Ultimate\my-voices` |
+| Stock voices and their samples | `%LOCALAPPDATA%\CC-Gen-Ultimate\voices` and `voice-samples` |
+| Translation models | `%LOCALAPPDATA%\CC-Gen-Ultimate\translation` |
+| Every other model | The Hugging Face and Argos caches in your user folder, which other programs can share |
 
 ## Every Setting
 
@@ -42,48 +50,49 @@ Each setting has a dot-separated key. `ccgen settings list` shows them all with 
 | `performance.hardware` | empty | written by the app | The hardware the recommendation is based on |
 | `performance.hardware_id` | empty | written by the app | A fingerprint that tells when the hardware changed |
 
-On the Custom profile, the model pickers on the Performance page set `model.name`, `translation.engine`, `transliteration.engine`, `dubbing.mode`, and `dubbing.quality`.
+The model pickers under **Advanced** set `model.name`, `translation.engine`, `transliteration.engine`, `dubbing.mode`, and `dubbing.quality`.
 
 ### Transcription
 
 | Key | Default | Values | In the app |
 |---|---|---|---|
-| `model.name` | `auto` | `auto`, `tiny`, `base`, `small`, `medium`, `large-v3-turbo`, `large-v3` | Default model (`auto` follows the profile) |
-| `transcription.language` | empty (auto-detect) | a language code such as `en` or `ur`; `auto` or empty to detect it | Default spoken language |
-| `model.device` | `auto` | `auto`, `cpu`, `cuda` | Compute device (Automatic / CPU / NVIDIA GPU) |
+| `model.name` | `auto` | `auto`, `tiny`, `base`, `small`, `medium`, `large-v3-turbo`, `large-v3` | Captions (`auto` follows the profile) |
+| `transcription.language` | empty (auto-detect) | a language code such as `en` or `ur`; `auto` or empty to detect it | Spoken language |
+| `model.device` | `auto` | `auto`, `cpu`, `cuda` | Captions run on (Automatic / CPU / NVIDIA GPU) |
 | `transcription.vad_filter` | `true` | `true`, `false` | Skip silence and music (voice activity filter) |
-| `model.compute_type` | `auto` | `auto`, `int8`, `float16`, `float32` | Not in Preferences; Whisper's number format (`--compute-type` on the command line) |
-| `transcription.beam_size` | `5` | a whole number | Not in Preferences; Whisper's search width (`--beam-size`) |
-| `transcription.word_timestamps` | `true` | `true`, `false` | Not in Preferences; word timings used to lay out subtitles |
+| `model.compute_type` | `auto` | `auto`, `int8`, `float16`, `float32` | Not in Settings; Whisper's number format (`--compute-type` on the command line) |
+| `transcription.beam_size` | `5` | a whole number | Not in Settings; Whisper's search width (`--beam-size`) |
+| `transcription.word_timestamps` | `true` | `true`, `false` | Not in Settings; word timings used to lay out subtitles |
 
 ### Translation
 
 | Key | Default | Values | In the app |
 |---|---|---|---|
-| `translation.engine` | `auto` | `auto`, `opus_mt`, `hymt2`, `nllb`, `madlad`, `argos` | Translation model |
-| `translation.source_lang` | `auto` | `auto` (detect from each file) or a language code | Source language for new Workflow translate steps |
-| `translation.target_lang` | `en` | a language code | Target language, also the Dub tab's starting language |
+| `translation.engine` | `auto` | `auto`, `opus_mt`, `hymt2`, `nllb`, `madlad`, `argos` | Translation |
+| `translation.source_lang` | `auto` | `auto` (detect from each file) or a language code | Translate from, for new Workflow steps |
+| `translation.target_lang` | `en` | a language code | Translate into, for new translations and dubs |
 | `translation.nllb_terms_accepted` | `false` | set when you accept NLLB-200's licence | NLLB-200 licence notice |
 
 ### Transliteration
 
 | Key | Default | Values | In the app |
 |---|---|---|---|
-| `transliteration.source` | `roman` | `auto` (from each subtitle's language) or a script code: `roman`, `ur`, `hi`, `bn`, `gu`, `pa`, `ta`, `te`, `kn`, `ml`, `or`, `si`, `th`, `my` | Default source script |
-| `transliteration.target` | `ur` | a script code | Target script |
-| `transliteration.engine` | `auto` | `auto`, `rule`, `neural` | Engine |
+| `transliteration.source` | `roman` | `auto` (from each subtitle's language) or a script code: `roman`, `ur`, `hi`, `bn`, `gu`, `pa`, `ta`, `te`, `kn`, `ml`, `or`, `si`, `th`, `my` | Transliterate from, for new Workflow steps |
+| `transliteration.target` | `ur` | a script code | Transliterate into |
+| `transliteration.engine` | `auto` | `auto`, `rule`, `neural` | Transliteration |
 
 ### Dubbing
 
 | Key | Default | Values | In the app |
 |---|---|---|---|
-| `dubbing.mode` | `auto` | `auto`, `omnivoice`, `xtts`, `kokoro`, `piper` | Default voices |
+| `dubbing.mode` | `auto` | `auto`, `omnivoice`, `zonos`, `xtts`, `kokoro`, `piper` | Speech |
 | `dubbing.speakers` | `auto` | `auto` (detect each speaker), `single` (one voice for everyone) | Speakers |
 | `dubbing.max_speedup` | `1.35` | `1.0` to `2.0` | Fastest speech |
-| `dubbing.output` | `track` | `track` (a new audio track), `wav` (a separate WAV file) | How the dub is saved |
+| `dubbing.output` | `replace` | `replace` (the original audio), `track` (a second audio track), `wav` (a separate WAV file) | Audio |
+| `dubbing.background` | `keep` | `keep`, `quieter`, `remove` | Music and effects |
 | `dubbing.default_track` | `false` | `true`, `false` | **Play the dub by default** |
-| `dubbing.device` | `auto` | `auto` (best device), `cpu` | Run on |
-| `dubbing.quality` | `auto` | `auto`, `full`, `fast` | Voice cloning quality (Custom profile) |
+| `dubbing.device` | `auto` | `auto` (best device), `cpu` | Speech runs on |
+| `dubbing.quality` | `auto` | `auto`, `full`, `fast` | Voice cloning quality |
 | `dubbing.xtts_terms_accepted` | `false` | set when you accept XTTS-v2's licence | XTTS-v2 licence notice |
 | `dubbing.omnivoice_terms_accepted` | `false` | set when you accept OmniVoice's licence | OmniVoice licence notice |
 

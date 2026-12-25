@@ -71,5 +71,5 @@ class TestAutomaticChoice:
 class TestOptions:
     def test_transliteration_can_start_from_the_subtitles_language(self, prefs):
         first = prefs.translitSourceOptions[0]
-        assert first == {"label": "Automatic (from the subtitle's language)", "code": TransliterationDefaults.SOURCE_AUTO}
+        assert first == {"label": "Automatic (from the text's language)", "code": TransliterationDefaults.SOURCE_AUTO}
         assert [o["code"] for o in prefs.translitSourceOptions[1:]] == [o["code"] for o in prefs.translitSchemeOptions]

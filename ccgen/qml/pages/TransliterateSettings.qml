@@ -3,13 +3,11 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 
-// Transliteration options for the Transliterate tab and transliterate workflow steps.
+// Transliteration options for a transliterate workflow step.
 ColumnLayout {
     id: root
 
     property var options: ({})
-    // The Transliterate tab also takes videos and audio, transcribed first in the spoken language.
-    property bool forTab: false
     signal optionChanged(string key, var value)
 
     readonly property string neuralAsset: modelsController.neuralAssetId(root.options.source_scheme || "", root.options.target_scheme || "")
@@ -25,16 +23,10 @@ ColumnLayout {
         description: "Rewrites the text in another script."
         iconName: "characters"
 
-        SpokenLanguageRow {
-            visible: root.forTab
-            value: root.options.spoken_language || ""
-            onChanged: value => root.optionChanged("spoken_language", value)
-        }
-
         FormRow {
             label: "Scripts"
             hint: root.options.source_scheme === "auto"
-                ? "Automatic follows the text's language." : root.forTab ? "Videos and audio follow the language spoken." : ""
+                ? "Automatic follows the text's language." : ""
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Transliterate from script"

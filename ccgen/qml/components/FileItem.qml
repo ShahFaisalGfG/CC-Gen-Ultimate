@@ -27,10 +27,8 @@ Item {
     required property string message
     // The original error text or the warnings of the last run, for "Copy details".
     required property string detail
-    // The subtitle a Dub tab row speaks ("" elsewhere).
-    required property string companion
-    // Language of the row's text known from its name or a hand-off, and the one the user picked
-    // ("" for Auto). Only rows with text (a subtitle, or media paired with one) show a picker.
+    // Language of the row's text known from its name, and the one the user picked ("" for Auto).
+    // Only subtitle rows show a picker.
     required property string language
     required property string chosenLanguage
     // Languages to pick from: [{ label, code }].
@@ -42,7 +40,7 @@ Item {
 
     readonly property bool _busy: fileItem.status === "processing"
     readonly property bool _failed: fileItem.status === "error" && fileItem.message.length > 0
-    readonly property bool _hasText: fileItem.kind === "subtitle" || fileItem.companion.length > 0
+    readonly property bool _hasText: fileItem.kind === "subtitle"
     readonly property string _languageLabel: {
         var known = fileItem.languageOptions.find(o => o.code === fileItem.language)
         return known ? known.label : fileItem.language
@@ -72,7 +70,6 @@ Item {
     Accessible.role: Accessible.ListItem
     Accessible.name: fileItem.name + ", " + fileItem._statusText
         + (fileItem.message ? ", " + fileItem.message : "")
-        + (fileItem.companion ? ", speaks " + fileItem.companion : "")
         + (fileItem._hasText && !fileItem.chosenLanguage && !fileItem.language ? ", language not chosen" : "")
     Accessible.description: fileItem.size + ", " + fileItem.folder
     Accessible.selectable: true
@@ -163,7 +160,6 @@ Item {
                 text: fileItem._failed ? fileItem.message
                     : (fileItem.status === "done" || fileItem.status === "skipped") && fileItem.message
                         ? fileItem.size + "  ·  " + fileItem.message
-                    : fileItem.companion ? "Speaks " + fileItem.companion.replace(/^.*[\\/]/, "")
                     : fileItem.size + "  ·  " + fileItem.folder
                 font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption

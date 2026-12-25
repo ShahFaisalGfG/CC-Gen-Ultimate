@@ -3,23 +3,18 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
 
-// The layout every task tab shares: its queue on the left, its settings and live results on
+// The Workflow page: its queue on the left, its settings and live results on
 // the right, and its run bar along the bottom. The settings cards are the page's children.
 Item {
     id: page
 
     required property var controller
-    property var sendTargets: []
-    property bool allowCompanion: false
     property string emptyResultsText: "Lines appear here as each file is processed."
     default property alias settingsContent: settingsColumn.data
     // The run bar's height, so the window's toasts sit just above it.
     readonly property real runBarHeight: runBar.height
 
-    signal sendRequested(string target, string path, var outputs)
     signal notice(string message)
-    // "Change" beside what the tab relies on: open the Preferences.
-    signal preferencesRequested()
 
     function openFiles() { queuePanel.openFiles() }
     function openFolder() { queuePanel.openFolder() }
@@ -108,9 +103,6 @@ Item {
                 SplitView.minimumWidth: 280
                 SplitView.maximumWidth: 600
                 controller: page.controller
-                sendTargets: page.sendTargets
-                allowCompanion: page.allowCompanion
-                onSendRequested: (target, path, outputs) => page.sendRequested(target, path, outputs)
             }
 
             ColumnLayout {
@@ -186,38 +178,6 @@ Item {
                                 }
                             }
 
-                            // What the tab runs with besides its own options (the saved Generate model, and
-                            // for dubbing the translation model), so nothing it relies on is hidden.
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: Theme.spaceXl
-                                Layout.rightMargin: Theme.spaceXl
-                                visible: page.controller.reliesOn.length > 0
-                                spacing: Theme.spaceSm
-
-                                Icon {
-                                    name: "info"
-                                    size: Theme.iconMd
-                                    color: Theme.textMuted
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    textFormat: Text.PlainText
-                                    text: page.controller.reliesOn
-                                    font.family: Theme.fontFamilySmall
-                                    font.pixelSize: Theme.fontCaption
-                                    color: Theme.textMuted
-                                    wrapMode: Text.WordWrap
-                                }
-                                AppButton {
-                                    kind: "ghost"
-                                    compact: true
-                                    text: "Change"
-                                    toolTipText: "In Preferences (Ctrl+,)"
-                                    onClicked: page.preferencesRequested()
-                                }
-                            }
-
                             ColumnLayout {
                                 id: settingsColumn
                                 Layout.fillWidth: true
@@ -245,7 +205,6 @@ Item {
             id: runBar
             Layout.fillWidth: true
             controller: page.controller
-            updates: updateController  // qmllint disable unqualified
             models: modelsController  // qmllint disable unqualified
             onLanguageRequested: path => queuePanel.showRow(path)
         }

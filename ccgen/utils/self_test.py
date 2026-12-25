@@ -24,6 +24,7 @@ Check = tuple[str, Callable[[], None]]
 
 _QML_DIR = "ccgen/qml"
 _SERVER_TIMEOUT_S = 15.0
+_PLAYER_TIMEOUT_MS = 10000
 # The names Qt's OpenSSL backend loads; Python's own ssl module uses libssl-3.dll instead.
 _QT_OPENSSL_DLLS = ("libssl-3-x64.dll", "libcrypto-3-x64.dll")
 
@@ -84,21 +85,34 @@ def _check_transliteration_data() -> None:
         raise RuntimeError("indic_transliteration returned no text")
 
 
+def _write_tone(path: str) -> None:
+    """Write one second of a 440 Hz tone as a WAV file."""
+    rate = 44100
+    tone = (8000 * np.sin(2 * np.pi * 440 * np.arange(rate) / rate)).astype("<i2")
+    with wave.open(path, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(tone.tobytes())
+
+
 def _check_audio_decoding() -> None:
-    """Decode and resample a generated WAV file through PyAV."""
+    """Decode and resample a generated WAV file through PyAV, and keep it as FLAC with libsndfile,
+    as projects and saved voices do."""
+    import soundfile as sf
+
     from ccgen.core.audio import load_audio
 
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "tone.wav")
-        rate = 44100
-        tone = (8000 * np.sin(2 * np.pi * 440 * np.arange(rate) / rate)).astype("<i2")
-        with wave.open(path, "wb") as wav:
-            wav.setnchannels(1)
-            wav.setsampwidth(2)
-            wav.setframerate(rate)
-            wav.writeframes(tone.tobytes())
-        if load_audio(path).size == 0:
+        _write_tone(path)
+        samples = load_audio(path)
+        if samples.size == 0:
             raise RuntimeError("decoded audio is empty")
+        kept = os.path.join(tmp, "tone.flac")
+        sf.write(kept, samples, AudioDefaults.SAMPLE_RATE, format="FLAC", subtype="PCM_16")
+        if sf.info(kept).frames != samples.size:
+            raise RuntimeError("libsndfile didn't write the whole FLAC file")
 
 
 def _check_speech_engines() -> None:
@@ -135,15 +149,15 @@ def _check_speech_engines() -> None:
     print(f"    hardware: {hardware.summary} ({hardware.recommended} profile)")
 
 
-def _check_api_server() -> None:
-    """Start the embedded API server and request /options from it."""
-    from ccgen.api.embedded import EmbeddedServer
+def _check_engine_process() -> None:
+    """Start the engine process, as the app does, and request /options from it."""
+    from ccgen.api.engine_process import EngineProcess
 
-    server = EmbeddedServer()
+    server = EngineProcess()
     server.start()
     try:
-        if not server.wait_ready(_SERVER_TIMEOUT_S):
-            raise RuntimeError("embedded API server did not start")
+        if not server.wait_ready():
+            raise RuntimeError("the engine process did not start")
         with urllib.request.urlopen(f"{server.base_url}/options", timeout=_SERVER_TIMEOUT_S) as response:
             if response.status != 200:
                 raise RuntimeError(f"/options returned HTTP {response.status}")
@@ -185,6 +199,31 @@ def _check_qml() -> None:
             errors.extend(error.toString() for error in component.errors())
     if errors:
         raise RuntimeError("; ".join(errors))
+
+
+def _check_player() -> None:
+    """Open a sound with Qt Multimedia, which the project player and the voice recorder run on."""
+    from PySide6.QtCore import QCoreApplication, QElapsedTimer, QUrl
+    from PySide6.QtMultimedia import QMediaPlayer
+    from PySide6.QtWidgets import QApplication
+
+    global _qt_app
+    _qt_app = QApplication.instance() or QApplication([sys.argv[0]])
+    ready = (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "tone.wav")
+        _write_tone(path)
+        player = QMediaPlayer()
+        player.setSource(QUrl.fromLocalFile(path))
+        timer = QElapsedTimer()
+        timer.start()
+        while (player.mediaStatus() not in ready and player.error() == QMediaPlayer.Error.NoError
+               and timer.elapsed() < _PLAYER_TIMEOUT_MS):
+            QCoreApplication.processEvents()
+        status, error = player.mediaStatus(), player.errorString()
+        player.setSource(QUrl())  # lets go of the file, so the folder can be removed
+    if status not in ready:
+        raise RuntimeError(f"the player couldn't open a sound file: {error or status.name}")
 
 
 def _check_tls() -> None:
@@ -232,8 +271,9 @@ CHECKS: list[Check] = [
     ("Transliteration data", _check_transliteration_data),
     ("Audio decoding", _check_audio_decoding),
     ("Speech engines", _check_speech_engines),
-    ("Embedded API server", _check_api_server),
+    ("Engine process", _check_engine_process),
     ("QML", _check_qml),
+    ("Player", _check_player),
     ("Qt TLS", _check_tls),
     ("Updates", _check_updates),
 ]
