@@ -196,17 +196,25 @@ class WindowChrome(QObject, QAbstractNativeEventFilter):
 
     @Slot(QObject)
     def attach(self, window: QObject) -> None:
-        """Give a window the native frame (again after its flags change, which resets its styles)."""
+        """Give a window the native frame: whenever it opens, as a closed one comes back as a new native
+        window, and after its flags change, which resets its styles."""
         if not self._active or not isinstance(window, QWindow):
             return
         hwnd = int(window.winId())
         if hwnd not in self._frames:
-            self._frames[hwnd] = _Frame(window)
-            window.destroyed.connect(lambda _=None, key=hwnd: self._frames.pop(key, None))
+            before = next((key for key, frame in self._frames.items() if frame.window is window), None)
+            frame = _Frame(window) if before is None else self._frames.pop(before)
+            self._frames[hwnd] = frame
+            if before is None:
+                window.destroyed.connect(lambda _=None: self._forget(frame))
         style = self._user32.GetWindowLongPtrW(hwnd, _GWL_STYLE)
         # No WS_SYSMENU: with it, DWM draws its own minimize, maximize, and close buttons into the
         # extended frame, under the window's.
         wanted = (style | _WS_THICKFRAME | _WS_CAPTION | _WS_MINIMIZEBOX | _WS_MAXIMIZEBOX) & ~_WS_SYSMENU
+        # Read as a property: transientParent() ties the owner's Python object to this window, and a
+        # window that destroys itself on closing (Preferences, say) would take the owner's with it.
+        if window.property("transientParent") is not None:
+            wanted &= ~_WS_MINIMIZEBOX  # Windows would shrink it to a stub of a title bar
         if wanted != style:
             self._user32.SetWindowLongPtrW(hwnd, _GWL_STYLE, wanted)
         if self._mica:
@@ -218,6 +226,9 @@ class WindowChrome(QObject, QAbstractNativeEventFilter):
         # Windows works the client area out again with the new styles.
         self._user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, _SWP_FRAMECHANGED | _SWP_NOMOVE | _SWP_NOSIZE
                                   | _SWP_NOZORDER | _SWP_NOACTIVATE)
+
+    def _forget(self, gone: _Frame) -> None:
+        self._frames = {hwnd: frame for hwnd, frame in self._frames.items() if frame is not gone}
 
     @Slot(QObject, bool)
     def setDark(self, window: QObject, dark: bool) -> None:

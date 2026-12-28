@@ -8,6 +8,7 @@ import sys
 import uuid
 
 import pytest
+import shiboken6
 from PySide6.QtCore import QByteArray, QCoreApplication
 from PySide6.QtNetwork import QLocalSocket
 
@@ -296,6 +297,26 @@ class TestFallbacks:
         window.close()
         assert accepted.state() == QLocalSocket.LocalSocketState.UnconnectedState
         sender.abort()
+
+    def test_window_closing_with_a_sender_connected_reports_nothing(self, qapp, prefix, monkeypatch):
+        """The app can quit while a later launch is still connected to its window."""
+        errors: list[BaseException] = []
+        monkeypatch.setattr(sys, "excepthook", lambda _kind, error, _trace: errors.append(error))
+        window = SingleInstance(prefix)
+        assert window.try_forward(LaunchRequest()) is False and window._server is not None
+        sender = QLocalSocket()
+        sender.connectToServer(window._pipe_name)
+        assert sender.waitForConnected(2000)
+        window._server.waitForNewConnection(2000)
+        (accepted,) = window._server.findChildren(QLocalSocket)
+        reported: list[bool] = []
+        accepted.disconnected.connect(lambda: reported.append(True))
+        window.close()
+        assert reported == []  # a report would queue the socket for deletion as well
+        shiboken6.delete(window)  # as the app's objects are destroyed on exit
+        qapp.processEvents()
+        sender.abort()
+        assert errors == []
 
     def test_close_frees_the_name_for_a_new_window(self, make_instance):
         first = make_instance()

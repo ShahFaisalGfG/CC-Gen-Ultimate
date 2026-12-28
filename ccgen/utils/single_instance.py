@@ -130,10 +130,12 @@ class SingleInstance(QObject):
         """Stop listening for later launches (on exit)."""
         if self._server is not None:
             self._server.close()
-            # A sender still connected is hung up on now: its socket would otherwise report that
-            # while it is being destroyed with the window, which can crash the process.
+            # A sender still connected is hung up on now, quietly: its socket goes with the window, and
+            # reporting this would also queue it for deletion (_closed), which can crash the process.
             for sock in self._server.findChildren(QLocalSocket):
+                sock.blockSignals(True)
                 sock.abort()
+            self._inboxes.clear()
             self._server = None
 
     # ── Sending (a later launch) ─────────────────────────────────────────────
