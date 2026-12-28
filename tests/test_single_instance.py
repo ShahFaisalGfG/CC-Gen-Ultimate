@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QByteArray, QCoreApplication
+from PySide6.QtCore import QByteArray, QCoreApplication, QMetaMethod
 from PySide6.QtNetwork import QLocalSocket
 
 from ccgen.utils import single_instance
@@ -296,6 +296,9 @@ class TestFallbacks:
         assert accepted.state() == QLocalSocket.LocalSocketState.ConnectedState
         window.close()
         assert accepted.state() == QLocalSocket.LocalSocketState.UnconnectedState
+        # Handlers left on it can crash the process when the window is freed.
+        for signal in (accepted.readyRead, accepted.disconnected):
+            assert not accepted.isSignalConnected(QMetaMethod.fromSignal(signal))
         sender.abort()
 
     def test_window_closing_with_a_sender_connected_reports_nothing(self, qapp, prefix, monkeypatch):
