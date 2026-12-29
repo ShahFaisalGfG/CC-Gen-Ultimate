@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import random
 import sys
 import urllib.error
 
@@ -12,7 +13,7 @@ from ccgen.services import update_install as install
 from ccgen.services.update_feed import UpdateFile, UpdatePackage, UpdateSource
 
 SOURCE = UpdateSource("CC-Gen-Ultimate", "3.3.0", "https://github.com/owner/repo", ("key",))
-BODY = os.urandom(3 * 1024 * 1024 + 123)  # over three read chunks
+BODY = random.Random(1).randbytes(3 * 1024 * 1024 + 123)  # over three read chunks, the same in every run
 
 
 def file_for(body: bytes, name: str = "CC-Gen-Ultimate_3.4.0_user_installer.exe") -> UpdateFile:
