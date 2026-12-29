@@ -25,7 +25,7 @@ jobs:
   # "cuda" is the main release (NVIDIA); "legacy" is the edition for older NVIDIA GPUs, named with
   # "_nvidia_legacy"; "xpu" is the Intel GPU edition, named with "_intel_gpu".
   build:
-    runs-on: windows-latest
+    runs-on: windows-2025
     strategy:
       fail-fast: true
       matrix:
@@ -33,12 +33,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.inputs.tag }}
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
           cache: pip
@@ -69,12 +69,15 @@ jobs:
           }
 
       # PyInstaller is a dev-only dependency (pyproject's [dev] extra), so it is installed here.
-      # Install-GpuRuntime then swaps in this build's PyTorch and the DirectML ONNX Runtime.
       - name: Install Python dependencies
+        uses: ./.github/actions/retry
+        with:
+          run: pip install -r requirements.txt pyinstaller==6.22.3 -c constraints.txt
+
+      # Swaps in this build's PyTorch and the DirectML ONNX Runtime.
+      - name: Install the GPU runtime
         shell: pwsh
         run: |
-          pip install -r requirements.txt "pyinstaller>=6.17"
-          if ($LASTEXITCODE -ne 0) { throw "pip install failed (exit $LASTEXITCODE)" }
           . .\scripts\bundle.ps1
           Install-GpuRuntime -Gpu ${{ matrix.gpu }}
 
@@ -133,8 +136,9 @@ jobs:
           Write-BuildInfo -BundleDir "dist\${{ steps.meta.outputs.APP_NAME }}" -Gpu ${{ matrix.gpu }} -ExeName "${{ steps.meta.outputs.EXE_NAME }}"
 
       - name: Install Inno Setup 6
-        shell: pwsh
-        run: choco install innosetup --yes --no-progress
+        uses: ./.github/actions/retry
+        with:
+          run: choco upgrade innosetup --version=6.7.1 --allow-downgrade --yes --no-progress
 
       # The full installers (split into an exe and -N.bin parts when one would reach GitHub's
       # 2 GiB file limit) and the patch installer, which replaces only the app layer of a copy
@@ -170,7 +174,7 @@ jobs:
           $null = Split-ReleaseFile $archive
 
       - name: Upload release files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.gpu }}
           path: release\*
@@ -178,7 +182,7 @@ jobs:
 
       # The release job lists each edition's runtime fingerprint in the update manifest.
       - name: Upload build info
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: buildinfo-${{ matrix.gpu }}
           path: dist\${{ steps.meta.outputs.APP_NAME }}\build.ini
@@ -187,28 +191,28 @@ jobs:
   # Publishes one GitHub Release with every edition's files once every build has passed.
   release:
     needs: build
-    runs-on: windows-latest
+    runs-on: windows-2025
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.inputs.tag }}
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
       - name: Download release files
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-*
           path: release
           merge-multiple: true
 
       - name: Download build info
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: buildinfo-*
           path: buildinfo
@@ -230,7 +234,7 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          python -m pip install "cryptography>=46"
+          python -m pip install cryptography==50.0.1
           if ($LASTEXITCODE -ne 0) { throw "pip install failed (exit $LASTEXITCODE)" }
           . .\scripts\bundle.ps1
           $m = python scripts/read_meta.py | ConvertFrom-Json

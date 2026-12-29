@@ -39,6 +39,8 @@ pyright ccgen/ app.py main.py server.py
 cd ccgen/qml; pyside6-qmllint -I . -I components main.qml PreferencesWindow.qml ManageModelsWindow.qml components/*.qml pages/*.qml
 ```
 
+GitHub's runs install the same `requirements.txt` with `-c constraints.txt`, the exact versions last tested, so a library released overnight can't fail them.
+
 `python scripts/render_screenshots.py` renders every screen offscreen into `build/renders` with made-up files (`--theme`, `--size`, `--only`), and `--readme` refreshes the README's `screenshots/`.
 
 ## Building Installers

@@ -15,9 +15,14 @@ on:
         description: 'Release tag to submit (e.g. v1.0.0)'
         required: true
 
+env:
+  # wingetcreate is pinned to one release and checked against its published SHA256
+  WINGETCREATE_VERSION: 'v1.12.13.0'
+  WINGETCREATE_SHA256: '24042bd37915805615e6cf969ac57c6439124c3fe85823327f5f3fb24bd9ffea'
+
 jobs:
   publish:
-    runs-on: windows-latest
+    runs-on: windows-2025
     steps:
       # winget installs one installer file. An installer over GitHub's 2 GiB file limit is
       # published as an exe with -N.bin parts (scripts/bundle.ps1), which winget can't use, so
@@ -43,7 +48,13 @@ jobs:
         if: steps.single.outputs.split == 'false'
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          $url = "https://github.com/microsoft/winget-create/releases/download/$env:WINGETCREATE_VERSION/wingetcreate.exe"
+          Invoke-WebRequest -Uri $url -OutFile wingetcreate.exe -MaximumRetryCount 5 -RetryIntervalSec 15
+          $hash = (Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash
+          if ($hash -ne $env:WINGETCREATE_SHA256) {
+            Write-Error "wingetcreate.exe has SHA256 $hash, expected $env:WINGETCREATE_SHA256"
+            exit 1
+          }
 
       - name: Submit update to winget-pkgs
         if: steps.single.outputs.split == 'false'

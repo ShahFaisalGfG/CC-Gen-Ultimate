@@ -23,6 +23,10 @@ GPUs such as the GTX 900 series and GeForce 940MX, file names with a `_nvidia_le
 `xpu` (Intel Arc and Core Ultra, file names with an `_intel_gpu` suffix). Each build installs its PyTorch and the DirectML ONNX Runtime with
 `Install-GpuRuntime` from `scripts/bundle.ps1`.
 
+Libraries come from `requirements.txt` in the exact versions `constraints.txt` lists, as in `tests.yml`, so a library
+released overnight can't fail a run. The file's first lines say how to renew it. Steps that download something run
+through `.github/actions/retry`, which tries again after a network error.
+
 Before anything is published, the `cuda` build runs the test suite and `pyright`, and every build
 bundles the app with the same PyInstaller options as the local scripts (`scripts/bundle.ps1`), then
 runs the bundle with `--self-test`. A missing module, DLL, data file,

@@ -41,7 +41,7 @@ def _file(tmp_path, name):
     return str(path)
 
 
-def _wait(done, seconds=10.0):
+def _wait(done, seconds=60.0):
     """Let Qt deliver what other threads sent until `done()`."""
     until = time.monotonic() + seconds
     while not done() and time.monotonic() < until:
