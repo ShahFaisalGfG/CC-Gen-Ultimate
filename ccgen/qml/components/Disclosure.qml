@@ -11,7 +11,7 @@ ColumnLayout {
     id: disclosure
 
     property string title: "Advanced"
-    // What the hidden choices are set to ("Balanced · subtitles inside the video").
+    // What the hidden choices are set to ("Balanced • subtitles inside the video").
     property string summary: ""
     property bool expanded: false
     default property alias content: body.data

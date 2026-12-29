@@ -30,7 +30,7 @@ from ccgen.core.jobs import MEDIA_EXTS, ext_of
 from ccgen.core.projects import GOAL_DUB
 from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
 from ccgen.utils.app_dirs import voice_samples_dir
-from ccgen.utils.helpers import to_local_path
+from ccgen.utils.helpers import DOT, to_local_path
 
 _log = logging.getLogger(__name__)
 
@@ -327,7 +327,7 @@ class VoicesController(QObject):
     @staticmethod
     def _stock_row(voice: VoiceOption) -> dict[str, Any]:
         url = KOKORO_LICENCE_URL if voice.engine != ENGINE_PIPER else PIPER_CARD_URL.format(path=voice.model_path)
-        return {"key": voice.key, "name": voice.name, "detail": f"{voice.detail}  ·  {ENGINE_LABELS[voice.engine]}",
+        return {"key": voice.key, "name": voice.name, "detail": f"{voice.detail}{DOT}{ENGINE_LABELS[voice.engine]}",
                 "use": voice.use, "useText": USE_LABELS[voice.use],
                 "licenceUrl": url}
 

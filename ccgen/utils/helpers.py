@@ -8,6 +8,9 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
 
+# Between the facts of one line ("3 files  •  12 MB"); Theme.dot is the same in QML.
+DOT = "  •  "
+
 
 def resource_path(relative: str) -> str:
     """Return absolute path to a resource; works in dev and PyInstaller builds."""

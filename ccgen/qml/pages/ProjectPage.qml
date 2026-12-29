@@ -423,7 +423,7 @@ Item {
                         Layout.fillWidth: true
                         visible: page.running && text.length > 0
                         textFormat: Text.PlainText
-                        text: Math.round(studioController.progress * 100) + "%  ·  " + studioController.timeText
+                        text: Math.round(studioController.progress * 100) + "%" + Theme.dot + studioController.timeText
                         font.family: Theme.fontFamilySmall
                         font.pixelSize: Theme.fontCaption
                         color: Theme.textMuted

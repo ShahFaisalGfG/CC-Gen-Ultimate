@@ -73,7 +73,7 @@ AbstractButton {
             Text {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                text: item.project.what + "  ·  " + item._state
+                text: item.project.what + Theme.dot + item._state
                 font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: item.status === "failed" ? Theme.danger : item.status === "review" ? Theme.warning : Theme.textMuted

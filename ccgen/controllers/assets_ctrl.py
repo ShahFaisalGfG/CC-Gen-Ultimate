@@ -25,6 +25,7 @@ from ccgen.config.capabilities import neural_model_key, translation_asset_ids
 from ccgen.config.voices import CLONING_ENGINES, ENGINE_KOKORO, ENGINE_PIPER
 from ccgen.controllers.api_client import ApiClient
 from ccgen.core.errors import format_size
+from ccgen.utils.helpers import DOT
 
 _UserRole = Qt.ItemDataRole.UserRole
 
@@ -87,7 +88,7 @@ def row_view(asset: dict[str, Any], live: Optional[_Live]) -> dict[str, Any]:
             fraction = live.done / total
             progress_text = f"{int(fraction * 100)}%"
             if live.speed > 0:
-                progress_text += f" · {_speed_text(live.speed)}"
+                progress_text += f"{DOT}{_speed_text(live.speed)}"
     return {
         "assetId": str(asset.get("id", "")),
         "label": str(asset.get("label", "")),

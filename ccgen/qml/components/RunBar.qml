@@ -68,7 +68,7 @@ Rectangle {
                     text: {
                         if (bar.busy) {
                             var stage = bar.controller.stage || "Working..."
-                            return "File " + bar.controller.runPosition + " of " + bar.controller.runTotal + "  ·  " + stage
+                            return "File " + bar.controller.runPosition + " of " + bar.controller.runTotal + Theme.dot + stage
                         }
                         if (bar.controller.scanning) return "Scanning folder... " + bar.controller.scanFound + " files found so far."
                         // A reason Start is unavailable matters more than how the last run went.
@@ -115,8 +115,8 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: bar.controller.currentFile
                     + (bar.controller.stageProgress >= 0
-                       ? "  ·  " + Math.round(bar.controller.stageProgress * 100) + "% of this step" : "")
-                    + (bar.controller.timeText ? "  ·  " + bar.controller.timeText : "")
+                       ? Theme.dot + Math.round(bar.controller.stageProgress * 100) + "% of this step" : "")
+                    + (bar.controller.timeText ? Theme.dot + bar.controller.timeText : "")
                 font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: Theme.textMuted

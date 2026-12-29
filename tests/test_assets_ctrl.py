@@ -147,7 +147,7 @@ class TestDownloadProgress:
         assert _role(rows, 1, "progressText") == "10%"
         clock.now += 1.5
         controller._on_stream_event({"event": "progress", "id": "whisper:small", "done": 400_000_000, "total": 0})
-        assert _role(rows, 1, "progressText") == "40% · 200.0 MB/s"
+        assert _role(rows, 1, "progressText") == "40%  •  200.0 MB/s"
 
     def test_a_download_past_its_size_is_finishing(self, controller):
         rows = _whisper_rows(controller)

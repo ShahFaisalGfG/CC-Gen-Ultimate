@@ -235,7 +235,7 @@ Item {
                     Layout.fillWidth: true
                     own: true
                     name: modelData.name
-                    detail: modelData.language + "  ·  " + Math.round(modelData.seconds) + " s"
+                    detail: modelData.language + Theme.dot + Math.round(modelData.seconds) + " s"
                     playing: page._playingKey === modelData.key
                     onPlayRequested: page._toggle(modelData.key)
                     onRenameRequested: { renameDialog.key = modelData.key; renameDialog.name = modelData.name; renameDialog.open() }

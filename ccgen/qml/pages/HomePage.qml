@@ -157,7 +157,7 @@ Item {
                                 Layout.fillWidth: true
                                 textFormat: Text.PlainText
                                 text: fileRow.modelData.name + (fileRow.modelData.textName && !fileRow.modelData.subtitle
-                                    ? "  ·  with " + fileRow.modelData.textName : "")
+                                    ? Theme.dot + "with " + fileRow.modelData.textName : "")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontBody
                                 color: Theme.text

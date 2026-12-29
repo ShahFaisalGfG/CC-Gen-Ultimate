@@ -159,8 +159,8 @@ Item {
                 textFormat: Text.PlainText
                 text: fileItem._failed ? fileItem.message
                     : (fileItem.status === "done" || fileItem.status === "skipped") && fileItem.message
-                        ? fileItem.size + "  ·  " + fileItem.message
-                    : fileItem.size + "  ·  " + fileItem.folder
+                        ? fileItem.size + Theme.dot + fileItem.message
+                    : fileItem.size + Theme.dot + fileItem.folder
                 font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: fileItem.status === "error" ? Theme.danger : Theme.textMuted

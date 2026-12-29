@@ -62,7 +62,7 @@ Rectangle {
                 Text {
                     textFormat: Text.PlainText
                     text: panel.queue.count === 0 ? "" :
-                        panel.queue.count + (panel.queue.count === 1 ? " file" : " files") + "  ·  " + panel.queue.totalSize
+                        panel.queue.count + (panel.queue.count === 1 ? " file" : " files") + Theme.dot + panel.queue.totalSize
                     font.family: Theme.fontFamilySmall
                     font.pixelSize: Theme.fontCaption
                     color: Theme.textMuted
