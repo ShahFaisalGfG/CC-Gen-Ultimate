@@ -22,7 +22,7 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(pipe: Connection, port: int, crash_file: str) -> None:
+def serve(pipe: Connection, port: int, key: str, crash_file: str) -> None:
     """Answer each request with this process's id until told to stop."""
     server = HTTPServer(("127.0.0.1", port), _Handler)
     pipe.send(("log", {"name": "engines", "levelno": logging.WARNING, "msg": "Started"}))
@@ -35,13 +35,13 @@ def serve(pipe: Connection, port: int, crash_file: str) -> None:
     os._exit(0)
 
 
-def fail(pipe: Connection, port: int, crash_file: str) -> None:
+def fail(pipe: Connection, port: int, key: str, crash_file: str) -> None:
     """End before ever answering, saying why in the crash report."""
     with open(crash_file, "w", encoding="utf-8") as fh:
         fh.write("Fatal: a library is missing")
     os._exit(1)
 
 
-def load_forever(pipe: Connection, port: int, crash_file: str) -> None:
+def load_forever(pipe: Connection, port: int, key: str, crash_file: str) -> None:
     """Engines whose libraries take longer to load than the user waits."""
     time.sleep(600)

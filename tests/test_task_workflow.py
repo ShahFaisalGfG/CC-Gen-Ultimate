@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from ccgen.core.tasks.registry import TASK_CONFIG
+from ccgen.core.tasks.configs import TASK_CONFIG
 from ccgen.core.tasks.workflow import WorkflowTask
 from tests.test_task_dub import FakeEngine, FakeSeparator, _write_media
 from tests.test_task_translate import _FaithfulMeaning, _fake_translate

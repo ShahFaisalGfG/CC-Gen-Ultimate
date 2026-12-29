@@ -6,7 +6,7 @@
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from ccgen.config import profiles
 from ccgen.config.capabilities import scheme_name, transliteration_supported
@@ -412,6 +412,17 @@ class WorkflowConfig(SubtitleOutputConfig):
     def source_text_path(self) -> str:
         """The subtitle file that steps reading the workflow's file take their text from."""
         return self.text_path or self.input_path
+
+
+TaskConfig = Annotated[
+    Union[
+        GenerateConfig, TranslateConfig, TransliterateConfig, DubConfig, WorkflowConfig, StudioConfig, SaveVoiceConfig,
+        VoiceSampleConfig,
+    ],
+    Field(discriminator="task"),
+]
+# Validates a JSON request body into the matching config dataclass; used by the API and the CLI.
+TASK_CONFIG = TypeAdapter(TaskConfig)
 
 
 def step_input_index(value: str) -> Optional[int]:

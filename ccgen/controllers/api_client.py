@@ -13,6 +13,8 @@ from PySide6.QtCore import QByteArray, QObject, QTimer, QUrl
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWebSockets import QWebSocket
 
+from ccgen.api.access import authorization
+
 _log = logging.getLogger(__name__)
 
 # Called with (parsed JSON body or None, error message or "").
@@ -30,7 +32,11 @@ class ApiClient(QObject):
 
     def __init__(self, base_url: str, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
-        self._base_url = base_url.rstrip("/")
+        address = QUrl(base_url)
+        # The key of EngineProcess.access_url goes in a header, so that no address in the log holds it.
+        self._authorization = authorization(address.password()).encode("ascii") if address.password() else b""
+        address.setUserInfo("")
+        self._base_url = address.toString().rstrip("/")
         self._net = QNetworkAccessManager(self)
 
     def get(self, path: str, handler: Optional[ReplyHandler] = None) -> None:
@@ -65,7 +71,7 @@ class ApiClient(QObject):
 
         socket.textMessageReceived.connect(dispatch)
         ws_base = self._base_url.replace("http://", "ws://").replace("https://", "wss://")
-        socket.open(QUrl(f"{ws_base}{path}"))
+        socket.open(self._request(f"{ws_base}{path}"))
         return socket
 
     def follow_stream(self, path: str, on_message: EventHandler, on_lost: Callable[[], None]) -> "LiveStream":
@@ -74,10 +80,17 @@ class ApiClient(QObject):
 
     def _send(self, verb: str, path: str, body: Any, handler: Optional[ReplyHandler]) -> None:
         """Start a request; an empty body goes with None."""
-        request = QNetworkRequest(QUrl(f"{self._base_url}{path}"))
+        request = self._request(f"{self._base_url}{path}")
         request.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
         data = QByteArray(b"" if body is None else json.dumps(body).encode("utf-8"))
         _Request(self._net, verb, request, data, handler).send()
+
+    def _request(self, address: str) -> QNetworkRequest:
+        """A request to the engines, with the key they ask for."""
+        request = QNetworkRequest(QUrl(address))
+        if self._authorization:
+            request.setRawHeader(b"Authorization", self._authorization)
+        return request
 
 
 class _Request(QObject):

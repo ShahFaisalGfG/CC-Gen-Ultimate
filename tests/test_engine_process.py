@@ -98,7 +98,7 @@ def test_a_server_whose_port_is_taken_says_so_at_once():
     with socket.socket() as taken:
         taken.bind((engine_process.HOST, 0))
         taken.listen()
-        server = EmbeddedServer(engine_process.HOST, taken.getsockname()[1])
+        server = EmbeddedServer("key", engine_process.HOST, taken.getsockname()[1])
         server.start()
         began = time.monotonic()
         assert server.wait_ready(60) is False and time.monotonic() - began < 45

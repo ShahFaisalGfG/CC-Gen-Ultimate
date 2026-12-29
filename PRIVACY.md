@@ -21,7 +21,7 @@ CC-Gen-Ultimate has no accounts, no cloud, no telemetry, and no ads. Your videos
 
 ## Inside the app
 
-The window talks to the app's processing engine, a second process on the same PC, through a small server that listens only on the loopback address (127.0.0.1), which other computers can't reach. A second launch, such as Explorer's **Generate Subtitles with CC-Gen-Ultimate**, hands its files to the open window through a pipe that only your Windows account can use. Nothing goes over the network.
+The window talks to the app's processing engine, a second process on the same PC, through a small server that listens only on the loopback address (127.0.0.1), which other computers can't reach. It answers only the window, which makes a new key for it at each start, so other programs, other Windows accounts, and web pages can't use it. A second launch, such as Explorer's **Generate Subtitles with CC-Gen-Ultimate**, hands its files to the open window through a pipe that only your Windows account can use. Nothing goes over the network.
 
 ## What stays on your PC
 

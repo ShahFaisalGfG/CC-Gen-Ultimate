@@ -271,24 +271,24 @@ class TestVoiceAssets:
 class TestDownloadAsset:
     def test_whisper_dispatches_to_whisper_model(self):
         with patch("ccgen.utils.asset_registry.download_progress"):
-            with patch("ccgen.utils.asset_registry.WhisperModel") as mock_model:
+            with patch("faster_whisper.WhisperModel") as mock_model:
                 download_asset("whisper:tiny")
         # The processor's thread count is covered in test_keep_responsive.py.
         mock_model.assert_called_once_with("tiny", device="cpu", compute_type="int8", cpu_threads=ANY)
 
     def test_translation_dispatches_to_install_pair(self):
-        with patch("ccgen.utils.asset_registry.install_pair") as mock_install:
+        with patch("ccgen.engines.translation.argos_engine.install_pair") as mock_install:
             download_asset("translation:en-es")
         mock_install.assert_called_once_with("en", "es", None, None)
 
     def test_transliteration_roman_ur_dispatches_to_neural_engine(self):
-        with patch("ccgen.utils.asset_registry.NeuralEngine") as mock_engine_cls:
+        with patch("ccgen.engines.transliteration.neural_engine.NeuralEngine") as mock_engine_cls:
             download_asset("transliteration:roman-ur")
         mock_engine_cls.assert_called_once_with("roman", "ur")
         mock_engine_cls.return_value.ensure_loaded.assert_called_once_with(None, None)
 
     def test_transliteration_hi_ur_dispatches_to_rekhta_backend(self):
-        with patch("ccgen.utils.asset_registry.RekhtaBackend") as mock_backend_cls:
+        with patch("ccgen.engines.transliteration.rekhta_backend.RekhtaBackend") as mock_backend_cls:
             download_asset("transliteration:hi-ur")
         mock_backend_cls.return_value.load.assert_called_once_with(None, None)
 
@@ -301,12 +301,12 @@ class TestDownloadAsset:
         # path (large multi-file Hugging Face repos in particular) reports byte progress late
         # or not at all - the very first status message must arrive before any real work runs.
         messages = []
-        with patch("ccgen.utils.asset_registry.install_pair"):
+        with patch("ccgen.engines.translation.argos_engine.install_pair"):
             download_asset("translation:en-es", progress_cb=messages.append)
         assert messages == ["Downloading..."]
 
     def test_underlying_failure_wrapped_in_runtime_error(self):
-        with patch("ccgen.utils.asset_registry.install_pair", side_effect=RuntimeError("no package")):
+        with patch("ccgen.engines.translation.argos_engine.install_pair", side_effect=RuntimeError("no package")):
             with pytest.raises(RuntimeError, match="no package"):
                 download_asset("translation:en-es")
 
@@ -358,7 +358,7 @@ class TestFreeSpace:
     def test_a_download_stops_before_it_starts_on_a_full_drive(self, _roomy_drive):
         _roomy_drive.return_value = _Usage(10**12, 10**12, 0)
         messages = []
-        with patch("ccgen.utils.asset_registry.install_pair") as install:
+        with patch("ccgen.engines.translation.argos_engine.install_pair") as install:
             with pytest.raises(RuntimeError, match="The drive for .* is full"):
                 download_asset("translation:en-es", progress_cb=messages.append)
         install.assert_not_called()
@@ -382,10 +382,10 @@ class TestDeleteAsset:
     def test_translation_uninstalls_matching_package(self):
         pkg = _FakePackage("en", "es")
         with patch(
-            "ccgen.utils.asset_registry.argostranslate.package.get_installed_packages",
+            "argostranslate.package.get_installed_packages",
             return_value=[pkg],
         ):
-            with patch("ccgen.utils.asset_registry.argostranslate.package.uninstall") as mock_uninstall:
+            with patch("argostranslate.package.uninstall") as mock_uninstall:
                 delete_asset("translation:en-es")
         mock_uninstall.assert_called_once_with(pkg)
 

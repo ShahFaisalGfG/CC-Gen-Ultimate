@@ -185,7 +185,7 @@ class TestCTranslate2:
         assert model_cls.call_args.kwargs["cpu_threads"] == 0  # CTranslate2's own default
 
     @patch("ccgen.utils.asset_registry.download_progress")
-    @patch("ccgen.utils.asset_registry.WhisperModel")
+    @patch("faster_whisper.WhisperModel")
     def test_whisper_download_check(self, model_cls, _, pc):
         pc(2)
         asset_registry._download_whisper("tiny", None)

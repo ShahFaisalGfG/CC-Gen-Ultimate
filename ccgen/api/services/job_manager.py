@@ -16,7 +16,7 @@ from collections import OrderedDict
 from typing import Any, AsyncIterator, Optional
 
 from ccgen.core import AnySegment
-from ccgen.core.tasks.base import Task, TaskResult, cancelled_result, failed_result
+from ccgen.core.tasks.base import Task, TaskResult, cancelled_result, failed_result, segment_event
 from ccgen.core.tasks.configs import TaskConfigBase
 from ccgen.core.tasks.registry import create_task
 from ccgen.engines import model_cache
@@ -213,17 +213,3 @@ class JobManager:
         while len(self._results) > _MAX_KEPT_RESULTS:
             old_id, _ = self._results.popitem(last=False)
             self._queues.pop(old_id, None)
-
-
-def segment_event(seg: AnySegment, stage: str, step: int) -> dict[str, Any]:
-    """Describe one streamed cue for the UI: which text it carries and the stage that made it."""
-    if "transliterated" in seg:
-        kind, text = "transliteration", seg["transliterated"]  # type: ignore[typeddict-item]
-    elif "translated" in seg:
-        kind, text = "translation", seg["translated"]  # type: ignore[typeddict-item]
-    else:
-        kind, text = "transcript", seg.get("text", "")
-    return {
-        "event": "segment", "kind": kind, "stage": stage, "step": step,
-        "id": seg["id"], "start": seg["start"], "end": seg["end"], "text": text,
-    }

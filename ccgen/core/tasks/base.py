@@ -9,7 +9,7 @@ import os
 import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Callable, Generic, Optional, TypeVar
+from typing import Any, Callable, Generic, Optional, TypeVar
 
 from ccgen.core import AnySegment, Segment
 from ccgen.core.errors import describe
@@ -240,3 +240,17 @@ def failed_result(input_path: str, error: BaseException, warnings: Optional[list
 def cancelled_result(input_path: str = "") -> TaskResult:
     """Build the result reported for a task cancelled before or during its run."""
     return TaskResult(success=False, input_path=input_path, error=CANCELLED_MESSAGE, cancelled=True)
+
+
+def segment_event(seg: AnySegment, stage: str, step: int) -> dict[str, Any]:
+    """Describe one streamed cue for the UI: which text it carries and the stage that made it."""
+    if "transliterated" in seg:
+        kind, text = "transliteration", seg["transliterated"]  # type: ignore[typeddict-item]
+    elif "translated" in seg:
+        kind, text = "translation", seg["translated"]  # type: ignore[typeddict-item]
+    else:
+        kind, text = "transcript", seg.get("text", "")
+    return {
+        "event": "segment", "kind": kind, "stage": stage, "step": step,
+        "id": seg["id"], "start": seg["start"], "end": seg["end"], "text": text,
+    }

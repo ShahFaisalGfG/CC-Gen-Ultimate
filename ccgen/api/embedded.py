@@ -7,6 +7,7 @@ from typing import Optional
 
 import uvicorn
 
+from ccgen.api.access import KeyGuard
 from ccgen.api.app import app
 
 _log = logging.getLogger(__name__)
@@ -21,9 +22,11 @@ class EmbeddedServer:
 
     Binds an OS-assigned free port by default (port=0) rather than a fixed one, so the app can
     never collide with another local service - including other dev tools on the same machine.
+    Only requests that carry `key` are answered.
     """
 
-    def __init__(self, host: str = DEFAULT_HOST, port: int = AUTO_PORT) -> None:
+    def __init__(self, key: str, host: str = DEFAULT_HOST, port: int = AUTO_PORT) -> None:
+        self._key = key
         self._host = host
         self._port = port
         self._server: Optional[uvicorn.Server] = None
@@ -38,7 +41,7 @@ class EmbeddedServer:
         covers this logger.
         """
         config = uvicorn.Config(
-            app, host=self._host, port=self._port, log_level="warning", log_config=None,
+            KeyGuard(app, self._key), host=self._host, port=self._port, log_level="warning", log_config=None,
         )
         self._server = uvicorn.Server(config)
         self._thread = threading.Thread(target=self._server.run, daemon=True, name="ccgen-api")

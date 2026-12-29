@@ -6,6 +6,9 @@
 # the job that was running is reported as failed, and a new engine process answers at the same
 # address. A project then continues from its last saved step.
 #
+# The window makes a new key at each start, which every request must carry (see access.py), and hands it
+# over as it starts the engines; it is never on a command line, in a file, or in the log.
+#
 # The two processes share one pipe. The engines send their address and their log records, and the
 # window sends "stop". The pipe also closes when either process ends, so neither outlives the other.
 
@@ -13,12 +16,14 @@ import faulthandler
 import logging
 import multiprocessing
 import os
+import secrets
 import tempfile
 import threading
 import time
 from multiprocessing.connection import Connection, wait
 from typing import Any, Callable, Optional
 
+from ccgen.api.access import with_key
 from ccgen.utils.child_process import HOST, free_port
 from ccgen.utils.leftovers import clear_leftovers
 from ccgen.utils.logging import configure_from_settings, configure_logging, forward_logs, write_forwarded
@@ -41,7 +46,7 @@ _SOON_S = 60.0
 _MAX_PAUSE_S = 60.0
 _CRASH_REPORT_CHARS = 4000
 
-Main = Callable[[Connection, int, str], None]
+Main = Callable[[Connection, int, str, str], None]
 
 
 class EngineProcess:
@@ -54,6 +59,7 @@ class EngineProcess:
         self._pipe: Any = None
         # Chosen here, so the window can open and send its first requests while the engines load.
         self._port = free_port()
+        self._key = secrets.token_urlsafe(32)
         self._ready = threading.Event()
         self._failed_starts = 0
         self._ready_at = 0.0
@@ -71,7 +77,7 @@ class EngineProcess:
                 return
             self._pipe, theirs = self._context.Pipe()
             self._process = self._context.Process(
-                target=self._main, args=(theirs, self._port, self._crash_file), name="ccgen-engines", daemon=True,
+                target=self._main, args=(theirs, self._port, self._key, self._crash_file), name="ccgen-engines", daemon=True,
             )
             self._process.start()
             theirs.close()  # only the engines hold their end now, so it closes when they go
@@ -97,6 +103,16 @@ class EngineProcess:
     def base_url(self) -> str:
         """The engines' address. It stays the same when they are started again."""
         return f"http://{HOST}:{self._port}"
+
+    @property
+    def key(self) -> str:
+        """What a request must carry to be answered."""
+        return self._key
+
+    @property
+    def access_url(self) -> str:
+        """The address with the key in it, for ApiClient. Never log it."""
+        return with_key(self.base_url, self._key)
 
     def stop(self) -> None:
         """End the engines, giving running jobs a moment to save where they are."""
@@ -166,8 +182,8 @@ def _pause(short_runs: int) -> float:
     return min(_MAX_PAUSE_S, 2.0 ** (short_runs - 1)) if short_runs > 1 else 0.0
 
 
-def run_engines(pipe: Connection, port: int, crash_file: str) -> None:
-    """The engine process: serve the API at `port` until the app says stop or ends."""
+def run_engines(pipe: Connection, port: int, key: str, crash_file: str) -> None:
+    """The engine process: serve the API at `port`, to whoever has the key, until the app says stop or ends."""
     sending = threading.Lock()
 
     def send(*message: Any) -> None:
@@ -184,7 +200,7 @@ def run_engines(pipe: Connection, port: int, crash_file: str) -> None:
     # Deferred: the API imports every engine wrapper, which this module's other user, the window, must not.
     from ccgen.api.embedded import EmbeddedServer
 
-    server = EmbeddedServer(HOST, port)
+    server = EmbeddedServer(key, HOST, port)
     server.start()
     if not server.wait_ready(_START_TIMEOUT_S):
         os._exit(1)
@@ -205,7 +221,7 @@ def _load_engines() -> None:
     """Import the engine libraries ahead of the first job, which would otherwise wait for them."""
     try:
         import ccgen.engines.captions  # noqa: F401
-        import ccgen.engines.translation  # noqa: F401
+        import ccgen.engines.translation.argos_engine  # noqa: F401
         import ccgen.engines.transliteration  # noqa: F401
     except Exception:
         _log.error("An engine couldn't be loaded", exc_info=True)

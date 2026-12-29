@@ -1,8 +1,10 @@
 # test_model_status.py — unit tests for ccgen.utils.model_status
 
+import json
 from unittest.mock import MagicMock, patch
 
 from ccgen.utils.model_status import (
+    installed_argos_pairs,
     neural_translit_cached,
     translation_pair_cached,
     whisper_cached,
@@ -13,12 +15,6 @@ class _FakeRepo:
     def __init__(self, repo_id, repo_path):
         self.repo_id = repo_id
         self.repo_path = repo_path
-
-
-class _FakePackage:
-    def __init__(self, from_code, to_code):
-        self.from_code = from_code
-        self.to_code = to_code
 
 
 def _fake_cache(repo_ids, repo_path="/nonexistent"):
@@ -81,30 +77,34 @@ class TestNeuralTranslitCached:
         mock_scan.assert_not_called()
 
 
+def _argos_packages(root, *pairs):
+    """Installed Argos packages as they lie on the drive, one folder with a metadata.json each."""
+    for source, target in pairs:
+        folder = root / f"translate-{source}_{target}"
+        folder.mkdir(parents=True)
+        (folder / "metadata.json").write_text(json.dumps({"from_code": source, "to_code": target}), encoding="utf-8")
+    return patch("ccgen.utils.model_status.argos_settings.package_dirs", [root])
+
+
 class TestTranslationPairCached:
-    def test_explicit_source_requires_exact_match(self):
-        installed = [_FakePackage("en", "es")]
-        with patch(
-            "argostranslate.package.get_installed_packages",
-            return_value=installed,
-        ):
+    def test_explicit_source_requires_exact_match(self, tmp_path):
+        with _argos_packages(tmp_path, ("en", "es")):
             assert translation_pair_cached("en", "es") is True
             assert translation_pair_cached("fr", "es") is False
 
-    def test_empty_source_matches_any_installed_target(self):
-        installed = [_FakePackage("fr", "es")]
-        with patch(
-            "argostranslate.package.get_installed_packages",
-            return_value=installed,
-        ):
+    def test_empty_source_matches_any_installed_target(self, tmp_path):
+        with _argos_packages(tmp_path, ("fr", "es")):
             assert translation_pair_cached("", "es") is True
             assert translation_pair_cached("", "de") is False
 
-    def test_get_installed_packages_exception_returns_false(self):
-        with patch(
-            "argostranslate.package.get_installed_packages",
-            side_effect=RuntimeError("packages index unreadable"),
-        ):
+    def test_a_damaged_package_hides_only_itself(self, tmp_path):
+        with _argos_packages(tmp_path, ("en", "es"), ("en", "fr")):
+            (tmp_path / "translate-en_fr" / "metadata.json").write_text("{", encoding="utf-8")
+            (tmp_path / "unfinished").mkdir()
+            assert installed_argos_pairs() == {("en", "es"): tmp_path / "translate-en_es"}
+
+    def test_no_packages_folder_means_none_installed(self, tmp_path):
+        with patch("ccgen.utils.model_status.argos_settings.package_dirs", [tmp_path / "missing"]):
             assert translation_pair_cached("en", "es") is False
 
 

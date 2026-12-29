@@ -33,7 +33,7 @@ _qt_app: Optional[object] = None
 def _check_engines() -> None:
     """Import the engine packages exactly as the startup splash does."""
     import ccgen.engines.captions  # noqa: F401
-    import ccgen.engines.translation  # noqa: F401
+    import ccgen.engines.translation.argos_engine  # noqa: F401
     import ccgen.engines.transliteration  # noqa: F401
 
 
@@ -151,6 +151,7 @@ def _check_speech_engines() -> None:
 
 def _check_engine_process() -> None:
     """Start the engine process, as the app does, and request /options from it."""
+    from ccgen.api.access import authorization
     from ccgen.api.engine_process import EngineProcess
 
     server = EngineProcess()
@@ -158,7 +159,8 @@ def _check_engine_process() -> None:
     try:
         if not server.wait_ready():
             raise RuntimeError("the engine process did not start")
-        with urllib.request.urlopen(f"{server.base_url}/options", timeout=_SERVER_TIMEOUT_S) as response:
+        request = urllib.request.Request(f"{server.base_url}/options", headers={"Authorization": authorization(server.key)})
+        with urllib.request.urlopen(request, timeout=_SERVER_TIMEOUT_S) as response:
             if response.status != 200:
                 raise RuntimeError(f"/options returned HTTP {response.status}")
     finally:

@@ -1,10 +1,12 @@
 # model_status.py - checks whether a model/engine/language asset is already cached locally,
 # so the settings UI can show a downloaded vs needs-download indicator without any network call.
 
+import json
 import logging
 from pathlib import Path
 from typing import Any, Optional
 
+from argostranslate import settings as argos_settings
 from huggingface_hub import scan_cache_dir
 
 from ccgen.config.defaults import ModelRepos
@@ -47,23 +49,31 @@ def neural_translit_cached(source: str, target: str, cache_info: Optional[Any] =
     return False
 
 
+def installed_argos_pairs() -> dict[tuple[str, str], Path]:
+    """The folder of each installed Argos package, by its (source, target) languages.
+
+    Read from the packages' own metadata.json: Argos' package module brings PyTorch along, which takes
+    seconds and gigabytes that a list has no use for. A folder that can't be read is left out.
+    """
+    pairs: dict[tuple[str, str], Path] = {}
+    for root in argos_settings.package_dirs:
+        for metadata in sorted(Path(root).glob("*/metadata.json")):
+            try:
+                described = json.loads(metadata.read_text(encoding="utf-8"))
+                pairs.setdefault((described["from_code"], described["to_code"]), metadata.parent)
+            except (OSError, ValueError, KeyError, TypeError):
+                _log.warning("Skipped an Argos package that can't be read: %s", metadata.parent.name)
+    return pairs
+
+
 def translation_pair_cached(source: str, target: str) -> bool:
-    """Return True when an installed argos package already covers this language pair.
+    """Return True when an installed Argos package already covers this language pair.
 
     An empty/unknown `source` (e.g. Auto-detect) falls back to checking any installed
     package that targets `target`, since the real source is only known at run time.
     """
-    # Deferred: it brings PyTorch along, which the app's window has no other use for.
-    import argostranslate.package
-
-    try:
-        installed = argostranslate.package.get_installed_packages()
-        if source:
-            return any(p.from_code == source and p.to_code == target for p in installed)
-        return any(p.to_code == target for p in installed)
-    except Exception:
-        _log.debug("Failed to read installed translation packages", exc_info=True)
-        return False
+    pairs = installed_argos_pairs()
+    return (source, target) in pairs if source else any(to_code == target for _, to_code in pairs)
 
 
 def _repo_cached(repo_id: str, cache_info: Optional[Any] = None) -> bool:

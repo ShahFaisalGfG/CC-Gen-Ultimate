@@ -18,7 +18,7 @@ from ccgen.utils.launch import LaunchRequest
 
 _ROOT = Path(__file__).resolve().parents[1]
 # Libraries that take seconds to import and hundreds of MB; only the engine process loads them.
-_HEAVY = ("torch", "ctranslate2", "transformers", "faster_whisper", "argostranslate", "TTS", "onnxruntime",
+_HEAVY = ("torch", "ctranslate2", "transformers", "faster_whisper", "argostranslate.package", "TTS", "onnxruntime",
           "ccgen.api.app")
 
 

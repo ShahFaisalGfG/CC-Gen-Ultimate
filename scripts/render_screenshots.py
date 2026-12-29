@@ -20,6 +20,7 @@ import dataclasses
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -109,6 +110,7 @@ class Renderer:
         Path(settings_file).write_text(json.dumps(saved), encoding="utf-8")
 
         import app as app_module
+        from ccgen.api.access import with_key
         from ccgen.api.embedded import EmbeddedServer
         from ccgen.controllers.app_ctrl import AppController
         from ccgen.controllers.assets_ctrl import AssetsController
@@ -123,11 +125,12 @@ class Renderer:
         from ccgen.core.voice_library import VoiceLibrary
         from ccgen.ui.window_chrome import WindowChrome
 
-        self.server = EmbeddedServer()
+        key = secrets.token_urlsafe(32)
+        self.server = EmbeddedServer(key)
         self.server.start()
         if not self.server.wait_ready():
             raise RuntimeError("the embedded server didn't start")
-        url = self.server.base_url
+        url = with_key(self.server.base_url, key)
         self.store = ProjectStore(str(folder / "Projects"))
         self.studio = StudioController(url, self.store)
         self.project = ProjectController(self.studio, self.store)

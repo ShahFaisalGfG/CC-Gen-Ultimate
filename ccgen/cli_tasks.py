@@ -2,9 +2,9 @@
 #
 # Each task command does what the app's tab does: the options start from the saved preferences,
 # ccgen/core/jobs.py builds each file's job exactly as the tab builds it, and the files run one at a
-# time on the same engine, holding the app's installer mutexes. This module loads the engine (torch,
-# CTranslate2, the speech libraries) and the model catalog, so ccgen/cli.py imports it only for these
-# commands.
+# time on the same engine, holding the app's installer mutexes. The engine itself (torch, CTranslate2,
+# the speech libraries) takes seconds to load, so run_job() does it for the first file that runs: a
+# list, a refusal, and files that are skipped answer without it.
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from typing import Any, Callable, Optional
 
 from ccgen.api.schemas.job import parse_task_config
 from ccgen.api.services import settings_service
-from ccgen.api.services.job_manager import segment_event
 from ccgen.cli import (
     EXISTING,
     EXIT_FAILED,
@@ -30,14 +29,13 @@ from ccgen.cli import (
 )
 from ccgen.cli_studio import voice_choice
 from ccgen.config import licences
-from ccgen.config.defaults import DubbingDefaults
+from ccgen.config.defaults import DubbingDefaults, TransliterationDefaults
 from ccgen.config.profiles import effective_profile
 from ccgen.config.voices import voice_by_key
 from ccgen.core import jobs
 from ccgen.core.errors import describe, format_size
 from ccgen.core.jobs import step_title
-from ccgen.core.tasks.base import TaskResult, cancelled_result, failed_result
-from ccgen.core.tasks.registry import create_task
+from ccgen.core.tasks.base import TaskResult, cancelled_result, failed_result, segment_event
 from ccgen.services.power import awake
 from ccgen.utils import asset_registry, workflow_presets
 from ccgen.utils.app_mutex import hold_app_mutexes, release_app_mutexes
@@ -106,6 +104,9 @@ def task_options(args: argparse.Namespace, settings: dict[str, Any]) -> dict[str
     for key, value in given.items():
         if value is not None and (key in options or key == "output_dir"):
             options[key] = value
+    if args.task == "transliterate" and not args.source_scheme and options["source_scheme"] == options["target_scheme"]:
+        # The saved script to convert from is the one asked for, so it can't be what this text is in.
+        options["source_scheme"] = TransliterationDefaults.SOURCE_AUTO
     return options
 
 
@@ -269,7 +270,9 @@ def _run_bodies(
             if console.json:
                 console.emit("error", input=path, kind=kind, message=result.error, detail=result.error_detail)
             else:
-                console.say(f"{os.path.basename(path)}: {result.error}")
+                name = os.path.basename(path)
+                error = str(result.error)
+                console.say(error if error.startswith(f"{name} ") else f"{name}: {error}")
     if ended is not None:
         ended()
     code = EXIT_FAILED if failed else EXIT_OK
@@ -312,8 +315,10 @@ def run_job(body: dict[str, Any], console: Console, index: int, count: int, segm
 
     Ctrl+C cancels the task, which stops at its next safe point, and is raised again once it has.
     """
+    from ccgen.core.tasks import registry
+
     path = body["input_path"]
-    task = create_task(parse_task_config(body))
+    task = registry.create_task(parse_task_config(body))
     progress = _Progress(console, task, path, index, count, segments)
     outcome: dict[str, Any] = {}
 

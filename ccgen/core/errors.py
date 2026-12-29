@@ -95,7 +95,7 @@ def describe(error: Union[BaseException, str], path: str = "") -> Problem:
         problem = _classify(exc, path)
         if problem is not None:
             return Problem(problem.kind, problem.message, detail)
-    if _is_plain(error):
+    if _is_plain(error, path):
         return Problem(_plain_kind(error), _unwrap(str(error)), detail if detail != str(error) else "")
     text = _from_text(detail, path)
     if text.kind != KIND_UNKNOWN:
@@ -248,14 +248,14 @@ def _chain(error: BaseException) -> list[BaseException]:
     return seen
 
 
-def _is_plain(error: BaseException) -> bool:
+def _is_plain(error: BaseException, path: str) -> bool:
     """True for the app's own messages: config validation and the tasks' plain RuntimeErrors."""
     if not isinstance(error, (ValueError, RuntimeError, FileNotFoundError)) or type(error).__module__ not in (
             "builtins", "exceptions"):
         return False
     text = _unwrap(str(error))
     # A wrapped library error keeps its cause, and raw library text reads like code, not a sentence.
-    return bool(text) and error.__cause__ is None and _reads_plain(text)
+    return bool(text) and error.__cause__ is None and _reads_plain(text, path)
 
 
 def _plain_kind(error: BaseException) -> str:
@@ -270,10 +270,11 @@ def _plain_kind(error: BaseException) -> str:
     return KIND_INVALID
 
 
-def _reads_plain(text: str) -> bool:
-    """A sentence a person wrote: starts with a capital letter or a file name and ends with punctuation."""
+def _reads_plain(text: str, path: str) -> bool:
+    """A sentence a person wrote: starts with a capital letter or the file's name and ends with punctuation."""
     stripped = text.strip()
-    return stripped[:1].isupper() and stripped[-1:] in ".!?)" and "Traceback" not in stripped \
+    names_the_file = bool(path) and stripped.startswith(f"{os.path.basename(path)} ")
+    return (names_the_file or stripped[:1].isupper()) and stripped[-1:] in ".!?)" and "Traceback" not in stripped \
         and not _REPO_ID.search(stripped)
 
 

@@ -1,17 +1,17 @@
 # asset_registry.py - catalog of every downloadable model/engine/language asset, plus the
 # blocking download/delete actions the "Manage Models" screen drives through asset_manager.py,
 # and the free-space check the app and the command line run before a download
+#
+# Listing the catalog reads files only. The engines, which bring PyTorch and gigabytes along, are
+# imported where a download needs one, so `ccgen models list` answers at once.
 
 import errno
 import logging
 import os
 import shutil
-from pathlib import Path
 from typing import Any, Callable, Optional, TypedDict
 
-import argostranslate.package
-import argostranslate.settings
-from faster_whisper import WhisperModel
+from argostranslate import settings as argos_settings
 from huggingface_hub import constants as hf_constants
 from huggingface_hub import scan_cache_dir
 
@@ -38,11 +38,8 @@ from ccgen.config.voices import (
 )
 from ccgen.core.errors import disk_full_message
 from ccgen.engines.devices import ct2_threads
-from ccgen.engines.transliteration.neural_engine import NeuralEngine
-from ccgen.engines.transliteration.rekhta_backend import RekhtaBackend
 from ccgen.engines.speech import voice_files
 from ccgen.engines.translation import model_files as translation_files
-from ccgen.engines.translation.argos_engine import install_pair
 from ccgen.utils import model_status
 from ccgen.utils.callbacks import emit_status
 from ccgen.utils.download_progress import cancellable, download_progress
@@ -149,7 +146,7 @@ def download_folder(asset_id: str) -> str:
     if category == CATEGORY_TRANSLATION:
         if _is_model_folder(key):
             return translation_files.model_folder(key)
-        return str(argostranslate.settings.package_data_dir)
+        return str(argos_settings.package_data_dir)
     if category == CATEGORY_VOICES and key not in (*CLONING_ENGINES, SEPARATOR_KEY):
         return voice_files.voices_root()
     if category in (CATEGORY_WHISPER, CATEGORY_TRANSLITERATION, CATEGORY_VOICES):
@@ -213,6 +210,7 @@ def download_asset(
             elif category == CATEGORY_TRANSLATION and key == HYMT_MODEL.key:
                 translation_files.ensure_gguf(HYMT_MODEL, progress_cb, progress_num_cb)
             elif category == CATEGORY_TRANSLATION:
+                from ccgen.engines.translation.argos_engine import install_pair
                 install_pair(*_translation_pair(key), progress_num_cb, progress_cb)
             elif category == CATEGORY_TRANSLITERATION:
                 _download_transliteration(key, progress_cb, progress_num_cb)
@@ -535,6 +533,7 @@ def _piper_voice(key: str) -> VoiceOption:
 
 def _download_whisper(model_name: str, progress_num_cb: Optional[Callable[[int, int], None]]) -> None:
     """Trigger a faster-whisper model download by instantiating it once."""
+    from faster_whisper import WhisperModel
     with download_progress(progress_num_cb):
         WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=ct2_threads("cpu"))
 
@@ -545,6 +544,8 @@ def _download_transliteration(
     progress_num_cb: Optional[Callable[[int, int], None]],
 ) -> None:
     """Download one transliteration asset: an M2M100 direction pair or the Rekhta model."""
+    from ccgen.engines.transliteration.neural_engine import NeuralEngine
+    from ccgen.engines.transliteration.rekhta_backend import RekhtaBackend
     if key == "roman-ur":
         NeuralEngine("roman", "ur").ensure_loaded(progress_cb, progress_num_cb)
     elif key == "ur-roman":
@@ -579,6 +580,7 @@ def _delete_hf_repo(repo_id: str) -> None:
 
 def _delete_translation_pair(source: str, target: str) -> None:
     """Uninstall the Argos package for one language pair, if installed."""
+    import argostranslate.package
     installed = argostranslate.package.get_installed_packages()
     pkg = next((p for p in installed if p.from_code == source and p.to_code == target), None)
     if pkg is not None:
@@ -617,11 +619,10 @@ def _translit_pair_size(model_repo: str, cache_info: Optional[Any] = None) -> Op
 def _installed_pair_size(source: str, target: str) -> Optional[int]:
     """Return the on-disk size of an installed Argos package, or None when not installed."""
     try:
-        installed = argostranslate.package.get_installed_packages()
-        pkg = next((p for p in installed if p.from_code == source and p.to_code == target), None)
-        if pkg is None:
+        folder = model_status.installed_argos_pairs().get((source, target))
+        if folder is None:
             return None
-        return sum(f.stat().st_size for f in Path(pkg.package_path).rglob("*") if f.is_file())
+        return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
     except Exception:
         _log.debug("Failed to size Argos package %s→%s", source, target, exc_info=True)
         return None

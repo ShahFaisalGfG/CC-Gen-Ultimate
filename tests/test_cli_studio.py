@@ -201,7 +201,7 @@ def test_a_project_waiting_for_its_text_to_be_read_says_so(dub, monkeypatch, cap
         def run(self, *_callbacks):
             return TaskResult(success=True, input_path=dub.source, output_files=[])
 
-    monkeypatch.setattr(cli_tasks, "create_task", Reviewed)
+    monkeypatch.setattr("ccgen.core.tasks.registry.create_task", Reviewed)
     code, events = ccgen(capsys, "projects", "run", dub.id)
     review = next(e for e in events if e["event"] == "review")
     assert code == cli.EXIT_OK and review["id"] == dub.id and events[-1]["event"] == "done"
@@ -267,7 +267,7 @@ def test_a_voice_is_saved_from_a_recording_or_a_project_s_speaker(dub, monkeypat
             VoiceLibrary().save("Ana", tone, 24000, [{"word": " Hi.", "start": 0.0, "end": 1.0}], "en", "project", True)
             return TaskResult(success=True, input_path=dub.source)
 
-    monkeypatch.setattr(cli_tasks, "create_task", Saving)
+    monkeypatch.setattr("ccgen.core.tasks.registry.create_task", Saving)
     code, events = ccgen(capsys, "voices", "save", "--project", dub.id, "--speaker", "2", "--name", "Ana", "--permission")
     assert code == cli.EXIT_OK and next(e for e in events if e["event"] == "voice")["name"] == "Ana"
     assert (made[0].project, made[0].speaker, made[0].source) == (dub.id, 1, "project")

@@ -166,7 +166,8 @@ def build_parser() -> argparse.ArgumentParser:
     transliterate.add_argument("--from", "--source", dest="source_scheme", metavar="SCRIPT",
                                choices=[TransliterationDefaults.SOURCE_AUTO, *_SCHEMES],
                                help="script the subtitles are written in; auto reads it from their language "
-                                    f"(default: the saved one): auto, {', '.join(_SCHEMES)}")
+                                    "(default: the saved one, or auto when that is the --to script): "
+                                    f"auto, {', '.join(_SCHEMES)}")
     transliterate.add_argument("--to", "--target", dest="target_scheme", choices=_SCHEMES, metavar="SCRIPT",
                                help="script to convert into (default: the saved one)")
     transliterate.add_argument("--engine", choices=[code for _, code in TransliterationDefaults.ENGINES],
@@ -503,8 +504,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     configure_from_settings(settings, console=False)
     try:
         if parsed.command in TASKS or parsed.command == "models":
-            # The tasks and the model catalog load torch, CTranslate2, and the download libraries,
-            # which take seconds; only these commands import them, so the others stay quick.
+            # Reads audio and download libraries the quick commands do without.
             from ccgen import cli_tasks
 
             if parsed.command == "models":

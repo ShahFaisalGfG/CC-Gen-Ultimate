@@ -16,7 +16,7 @@ AppWindow {
     minimumWidth: 820
     minimumHeight: 560
     visible: true
-    title: appController.appName + " " + appController.appVersion
+    title: appController.appName
 
     property var _prefsWindow: null
     property var _modelsWindow: null

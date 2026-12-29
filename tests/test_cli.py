@@ -80,7 +80,7 @@ def fake_tasks(monkeypatch, outcome: str = "ok") -> list[FakeTask]:
         made.append(FakeTask(config, outcome))
         return made[-1]
 
-    monkeypatch.setattr(cli_tasks, "create_task", create)
+    monkeypatch.setattr("ccgen.core.tasks.registry.create_task", create)
     return made
 
 
@@ -419,6 +419,24 @@ class TestImportGuard:
                 "print(','.join(bad))")
         out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
         assert out.stdout.strip() == ""
+
+    def test_listing_the_models_loads_no_engine(self):
+        """`ccgen models list` reads files only: the engines take seconds, or minutes on a busy PC."""
+        code = ("import sys; from ccgen import cli_tasks; assert cli_tasks.asset_registry.list_assets(); "
+                "bad = [m for m in ('torch', 'transformers', 'ctranslate2', 'faster_whisper', 'onnxruntime') "
+                "if m in sys.modules]; print(','.join(bad))")
+        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
+        assert out.stdout.strip() == ""
+
+
+def test_urdu_subtitles_become_roman_with_the_first_settings(monkeypatch, tmp_path, capsys):
+    """The saved script to convert from starts as Roman, so `--to roman` reads the file's own script."""
+    made = fake_tasks(monkeypatch)
+    assert cli.main(["transliterate", subtitle(tmp_path, "talk_ur.srt"), "--to", "roman"]) == cli.EXIT_OK
+    assert (made[-1].config.source_scheme, made[-1].config.target_scheme) == ("ur", "roman")
+    assert cli.main(["transliterate", subtitle(tmp_path, "song_ur.srt"), "--to", "ur"]) == cli.EXIT_OK
+    assert made[-1].config.source_scheme == "roman"
+    assert cli.main(["transliterate", subtitle(tmp_path, "talk_ur.srt"), "--from", "roman", "--to", "roman"]) == cli.EXIT_INVALID
 
 
 def test_a_full_drive_stops_a_model_download(monkeypatch, capsys):

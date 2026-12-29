@@ -1,4 +1,7 @@
 # translation - translation engine registry
+#
+# Engines are imported only when created: each brings a heavy runtime along (PyTorch for Argos,
+# CTranslate2, llama.cpp), which listing or deleting models has no use for.
 
 from typing import Callable, Optional
 
@@ -6,7 +9,6 @@ from ccgen.config.defaults import TranslationDefaults
 from ccgen.config.profiles import translation_engine
 from ccgen.config.translation_models import DEFAULT_ENGINE, ENGINE_ARGOS, ENGINE_AUTO, ENGINE_HYMT, ENGINE_KEYS
 from ccgen.core import Segment, TranslatedSegment
-from ccgen.engines.translation.argos_engine import ArgosEngine
 from ccgen.engines.translation.base import TranslationEngine
 from ccgen.engines.translation.fidelity import MeaningCheck
 
@@ -31,13 +33,13 @@ def create_engine(
     if name == ENGINE_AUTO:
         return AutoEngine(profile, source_lang, target_lang, meaning, for_speech)
     if name == ENGINE_ARGOS:
+        from ccgen.engines.translation.argos_engine import ArgosEngine
+
         return ArgosEngine(source_lang=source_lang, target_lang=target_lang)
     if name == ENGINE_HYMT:
-        # Imported here: llama.cpp is only loaded when Hy-MT2 is chosen.
         from ccgen.engines.translation.llama_engine import LlamaEngine
 
         return LlamaEngine(source_lang, target_lang)
-    # Imported here: CTranslate2 and its model loaders are only needed when one is chosen.
     from ccgen.engines.translation.ct2_engine import Ct2Engine
 
     return Ct2Engine(name, source_lang, target_lang, meaning, for_speech)
@@ -91,4 +93,4 @@ class AutoEngine(TranslationEngine):
         return self._engine.translate_segments(segments, progress_cb, progress_num_cb, segment_cb)
 
 
-__all__ = ["TranslationEngine", "ArgosEngine", "AutoEngine", "MeaningCheck", "create_engine"]
+__all__ = ["TranslationEngine", "AutoEngine", "MeaningCheck", "create_engine"]

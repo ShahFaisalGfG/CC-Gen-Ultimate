@@ -94,3 +94,11 @@ class TestSizes:
 
     def test_disk_full_says_how_much_is_needed(self):
         assert "about 3.7 GB free" in errors.disk_full_message(3_700_000_000, "D:\\Models")
+
+
+@pytest.mark.parametrize("name", ["silent.mp4", "2026 trip.mov", "\u0646\u0639\u062a.mkv"])
+def test_a_message_that_begins_with_the_file_s_name_is_kept(name):
+    """File names often begin with a small letter, a number, or Urdu; the app's own sentence still shows."""
+    problem = describe(RuntimeError(f"{name} has no audio track."), f"C:/Videos/{name}")
+    assert problem.message == f"{name} has no audio track."
+    assert describe(RuntimeError("expected scalar type Half."), f"C:/Videos/{name}").message == errors.unknown_message()

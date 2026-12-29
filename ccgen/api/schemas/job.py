@@ -8,8 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ccgen.core.tasks.configs import TaskConfigBase
-from ccgen.core.tasks.registry import TASK_CONFIG
+from ccgen.core.tasks.configs import TASK_CONFIG, TaskConfigBase
 
 _VALUE_ERROR_PREFIX = "Value error, "
 
