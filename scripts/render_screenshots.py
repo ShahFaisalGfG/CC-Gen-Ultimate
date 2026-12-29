@@ -15,6 +15,7 @@ ending in _dark is the dark theme, any other the light one.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import dataclasses
 import json
 import os
@@ -380,7 +381,10 @@ def main() -> None:
     else:
         render(args.out, args.size or [README_SIZE], args.theme or ["light"], args.only or [])
     sys.stdout.flush()
-    os._exit(0)  # the server's and the controllers' threads have nothing left to finish
+    # The server's and the controllers' threads have nothing left to finish.
+    if sys.platform == "win32":  # os._exit can hang there while Windows unloads the libraries
+        ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)
+    os._exit(0)
 
 
 if __name__ == "__main__":
