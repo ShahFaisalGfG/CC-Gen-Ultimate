@@ -2,7 +2,7 @@
 #
 # A dub's work files can be as large as the film, and they sit beside the finished file so the last
 # step is a rename. A run removes its own, but a crash or a power cut can't. So each one is noted in
-# the app's data folder while it is in use, and the next start deletes what the notes of ended
+# the app's data folder while it is in use, and the next start, of the window or of a command, deletes what the notes of ended
 # processes name. Nothing is searched for: only a noted path with the work files' own prefix is deleted.
 
 import logging

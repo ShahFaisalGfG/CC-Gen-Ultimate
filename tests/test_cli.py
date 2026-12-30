@@ -15,7 +15,8 @@ import pytest
 
 from ccgen import cli, cli_tasks
 from ccgen.core.tasks.base import TaskResult
-from ccgen.utils import settings as settings_module
+from ccgen.utils import leftovers, settings as settings_module
+from ccgen.utils.files import write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "ccgen"
@@ -437,6 +438,18 @@ def test_urdu_subtitles_become_roman_with_the_first_settings(monkeypatch, tmp_pa
     assert cli.main(["transliterate", subtitle(tmp_path, "song_ur.srt"), "--to", "ur"]) == cli.EXIT_OK
     assert made[-1].config.source_scheme == "roman"
     assert cli.main(["transliterate", subtitle(tmp_path, "talk_ur.srt"), "--from", "roman", "--to", "roman"]) == cli.EXIT_INVALID
+
+
+def test_a_command_clears_what_a_killed_one_left(monkeypatch, tmp_path, capsys):
+    fake_tasks(monkeypatch)
+    left = tmp_path / ".ccgen-dub-1"
+    left.mkdir()
+    (left / "speech.wav").write_bytes(b"0")
+    note = Path(leftovers.work_notes_dir()) / "killed.json"
+    write_json(str(note), {"path": str(left), "process": 0})
+    monkeypatch.setattr(leftovers, "_still_runs", lambda process, _note: process != 0)
+    code, _ = run_json(capsys, ["generate", media(tmp_path), "--json"])
+    assert code == 0 and not left.exists() and not note.exists()
 
 
 def test_a_full_drive_stops_a_model_download(monkeypatch, capsys):

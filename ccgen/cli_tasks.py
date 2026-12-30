@@ -40,6 +40,7 @@ from ccgen.services.power import awake
 from ccgen.utils import asset_registry, workflow_presets
 from ccgen.utils.app_mutex import hold_app_mutexes, release_app_mutexes
 from ccgen.utils.helpers import duration_text, plural
+from ccgen.utils.leftovers import clear_leftovers
 from ccgen.utils.logging import get_log_file
 
 _PROGRESS_EVERY_JSON = 0.5
@@ -234,6 +235,7 @@ def _run_bodies(
     args: argparse.Namespace, bodies: list[dict[str, Any]], console: Console, ended: Optional[Callable[[], None]],
 ) -> int:
     """Run each job in turn and report how it went; returns the exit status."""
+    clear_leftovers()  # someone who never opens the window has only these runs to do it
     done = failed = skipped = 0
     written: list[str] = []
     started = time.monotonic()

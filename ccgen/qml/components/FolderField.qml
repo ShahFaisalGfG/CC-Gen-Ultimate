@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-// Where results are saved, for a FormRow: the folder's path in a read-only box ("Same folder as
-// each source file" while none is set), Browse..., and a button that goes back to saving beside
+// Where results are saved, for a FormRow: the folder's path in a read-only box ("Beside each
+// file" while none is set), Browse..., and a button that goes back to saving beside
 // each source. `picked` gives the folder Browse chose as a file URL; `cleared` asks for no folder.
 RowLayout {
     id: field
@@ -40,7 +40,7 @@ RowLayout {
             anchors.leftMargin: Theme.spaceMd
             anchors.rightMargin: Theme.spaceMd
             verticalAlignment: Text.AlignVCenter
-            text: field.folder || "Same folder as each source file"
+            text: field.folder || "Beside each file"
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontBody
             color: field.folder ? Theme.text : Theme.textMuted

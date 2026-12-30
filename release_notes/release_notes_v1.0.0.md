@@ -56,6 +56,7 @@ The first Windows release of CC-Gen-Ultimate: a free, fully offline subtitle and
 - Fixed SRT cue numbers skipping values and WebVTT files breaking on `<` or `&` in the text.
 - The Hindi/Punjabi to Urdu neural engine no longer cuts off long lines and runs noticeably faster.
 - Fixed `ccgen transliterate file_ur.srt --to roman` refusing the file as already written in Roman until another script was saved in Preferences.
+- Fixed a command that was killed or cut off by a power failure leaving its hidden work folder beside the video until the app window was next opened. The next command clears it too.
 - Fixed the reason a file failed being lost when its name begins with a small letter, a number, or a letter of another script, such as "talk.mp4 has no audio track".
 - `ccgen models list`, and files `ccgen` skips because their results are there, answer in a sixth of the time: the speech and translation libraries load only when a file is worked on.
 - The app's processing engine answers only its own window: each start makes a new key, so other programs, other Windows accounts on the PC, and web pages can't give it work.
