@@ -1,19 +1,20 @@
-# Workflows — dev-build status
+# Workflows
 
-Both workflows here are **manual-trigger only** (`workflow_dispatch`) right now. The app isn't
-stable/usable yet, so nothing should auto-publish a release until it is.
-
-| Workflow | Current trigger | Trigger once stable |
+| Workflow | Starts | Does |
 |---|---|---|
-| `build-release.yml` | Manual — pick an existing tag to build/release | Uncomment `push: tags: v[0-9]*` |
-| `winget-release.yml` | Manual — pick a release tag to submit | Uncomment `release: types: [published]` |
+| `tests.yml` | On every push | The test suite, type checks, and QML linter on Windows, and the tests on Linux |
+| `installers.yml` | On a push to `dev` that changes the installers or packages, and by hand | Installs, updates, uses, and removes the app on clean Windows and Linux systems |
+| `build-release.yml` | By hand until the first stable release | Builds every edition, then signs and publishes the release |
+| `winget-release.yml` | By hand until the first stable release | Submits a published release to winget |
 
-To flip a workflow back to automatic, edit the commented-out `on:` block at the top of the file
-(the intended trigger is already written there, just commented) and remove the
-`workflow_dispatch`-only block, or keep both if you want manual + automatic triggers side by side.
+## Releasing
 
-Until then, `scripts/release.sh` still tags and pushes releases the normal way — you just trigger
-the two workflows by hand from the **Actions** tab afterward if you want to test the pipeline.
+1. Push the version tag from `main` (`v1.0.0`; it must match `version` in `pyproject.toml`), with its notes in `release_notes/release_notes_v1.0.0.md`.
+2. In the **Actions** tab choose **Build and Release** > **Run workflow**, enter the tag, and turn **Publish the release** on.
+
+With **Publish the release** off, the run is a rehearsal: it builds, checks, and signs everything as for a release, from a tag or a branch, publishes nothing, and keeps the files with the run for five days.
+
+After the first stable release, uncomment `push: tags:` in `build-release.yml`, and each version tag publishes itself. A release made with GitHub's own token starts no other workflow, so `winget-release.yml` can follow by itself (`release: types: [published]` at its top) only once the repository has a `RELEASE_PAT` secret.
 
 ## What `build-release.yml` checks
 
@@ -26,6 +27,8 @@ GPUs such as the GTX 900 series and GeForce 940MX, file names with a `_nvidia_le
 Libraries come from `requirements.txt` in the exact versions `constraints.txt` lists, as in `tests.yml`, so a library
 released overnight can't fail a run. The file's first lines say how to renew it. Steps that download something run
 through `.github/actions/retry`, which tries again after a network error.
+
+The first job, `check`, stops a release within a minute when the tag and the version differ, or the notes or the signing key are missing.
 
 Before anything is published, the `cuda` build runs the test suite and `pyright`, and every build
 bundles the app with the same PyInstaller options as the local scripts (`scripts/bundle.ps1`), then

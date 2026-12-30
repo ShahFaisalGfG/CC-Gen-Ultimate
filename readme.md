@@ -279,7 +279,7 @@ Open **Settings** (**Ctrl+,**) to set what new projects start from, in seven sec
 - ✅ Models are downloaded once, from their original open-source hosts (Hugging Face, GitHub, and Argos Translate), and cached locally forever after
 - ✅ The app's own connection is the update check: at most once a day, one request to GitHub carrying the app's name and version, never your media, subtitles, or settings. Turn it off in **Settings > Updates**, where **Update on metered connections** (off by default) decides whether an update downloads on mobile data or another metered connection
 - ✅ The [privacy policy](PRIVACY.md) lists every connection, including the checks two model libraries make while loading a model
-- ✅ An update installs only when its publisher signature (ECDSA P-256, checked with Windows' own crypto) and every file's SHA-256 checksum match
+- ✅ An update installs only when its publisher signature (ECDSA P-256) and every file's SHA-256 checksum match
 
 The app runs its models in a second process on the same PC and talks to it over `127.0.0.1` only, so your media and subtitles never leave your machine.
 
@@ -311,7 +311,7 @@ Still stuck? [Open an issue](https://github.com/ShahFaisalGfG/CC-Gen-Ultimate/is
 | **Later** | macOS package (`.dmg` / Homebrew) |
 | **Later** | Android release |
 
-Have a feature idea or a use case not covered above? [Start a discussion](https://github.com/ShahFaisalGfG/CC-Gen-Ultimate/discussions).
+Have a feature idea or a use case not covered above? [Open an issue](https://github.com/ShahFaisalGfG/CC-Gen-Ultimate/issues).
 
 ---
 

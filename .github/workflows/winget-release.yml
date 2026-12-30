@@ -1,21 +1,21 @@
 name: Publish to WinGet
 
-# DEV-BUILD STATUS: manual-dispatch only for now (see build-release.yml and
-# .github/workflows/README.md). Once the app is ready for its first stable
-# release, uncomment the `release: types: [published]` trigger below so this
-# fires automatically whenever build-release.yml publishes a GitHub Release.
-#
-# on:
-#   release:
-#     types: [published]
+# Started by hand until the app's first stable release. Uncomment `release:` below to submit every published release;
+# that needs the RELEASE_PAT secret (see build-release.yml), and winget must already have the package.
 on:
+  # release:
+  #   types: [published]
   workflow_dispatch:
     inputs:
       tag:
         description: 'Release tag to submit (e.g. v1.0.0)'
         required: true
 
+permissions:
+  contents: read
+
 env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
   # wingetcreate is pinned to one release and checked against its published SHA256
   WINGETCREATE_VERSION: 'v1.12.13.0'
   WINGETCREATE_SHA256: '24042bd37915805615e6cf969ac57c6439124c3fe85823327f5f3fb24bd9ffea'
@@ -33,7 +33,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag   = "${{ github.event.inputs.tag }}"
+          $tag   = $env:TAG
           $names = gh release view $tag --repo "${{ github.repository }}" --json assets --jq '.assets[].name'
           if ($LASTEXITCODE -ne 0) { throw "gh release view failed (exit $LASTEXITCODE)" }
           $parts = $names | Where-Object { $_ -match '^CC-Gen-Ultimate_[0-9.]+_(user|system)_installer-\d+\.bin$' }
@@ -62,7 +62,7 @@ jobs:
         env:
           WINGET_PAT: ${{ secrets.WINGET_PAT }}
         run: |
-          $tag     = "${{ github.event.inputs.tag }}"
+          $tag     = $env:TAG
           $version = $tag -replace '^v', ''
           $base    = "https://github.com/${{ github.repository }}/releases/download/$tag"
 

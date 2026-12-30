@@ -1,30 +1,62 @@
 name: Build and Release
 
-# DEV-BUILD STATUS: the app isn't stable/usable yet, so this workflow is
-# manual-trigger only for now. It will NOT fire on tag pushes. Once the app is
-# ready for its first stable release, uncomment the `push: tags:` trigger below
-# (and remove this comment block) to make releases automatic again.
+# Started by hand until the app's first stable release: it does NOT start on a tag yet. Uncomment `push: tags:` below
+# to publish every pushed version tag.
 #
-# on:
-#   push:
-#     tags:
-#       - 'v[0-9]*'
+# Without `publish` it is a rehearsal: everything is built, checked, and signed as for a release, from any branch or
+# tag, and nothing is published. The files stay with the run for five days.
 on:
+  # push:
+  #   tags:
+  #     - 'v[0-9]*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to build/release (e.g. v1.0.0) - must already exist'
+        description: 'Tag to release (e.g. v1.0.0, must already exist); a rehearsal takes a branch too'
         required: true
+      publish:
+        description: 'Publish the release. Off: a rehearsal that publishes nothing'
+        type: boolean
+        default: false
 
-# Needed so gh release create can upload assets
+# Only the last job, which publishes, may write.
 permissions:
-  contents: write
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # What would otherwise stop the release after hours of building.
+  check:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      # A local staging build points the updater at a test server and a test key
+      # (ccgen/config/update_staging.py); that file must never reach a release.
+      - name: Check the version, the release notes, and the signing key
+        env:
+          PUBLISH: ${{ inputs.publish || github.event_name == 'push' }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          version=$(python3 scripts/read_meta.py | python3 -c 'import json, sys; print(json.load(sys.stdin)["Version"])')
+          fail() { echo "::error::$1"; exit 1; }
+          [ ! -e ccgen/config/update_staging.py ] || fail "ccgen/config/update_staging.py is a local test file; delete it"
+          [ -f "release_notes/release_notes_v$version.md" ] || fail "release_notes/release_notes_v$version.md is missing"
+          [ -n "$UPDATE_SIGNING_KEY" ] || fail "The UPDATE_SIGNING_KEY secret is missing"
+          [ "$PUBLISH" != true ] || [ "$TAG" = "v$version" ] || fail "The tag is $TAG, but pyproject.toml says $version"
+
   # One build per GPU family: an installer can carry only one PyTorch build (see scripts/bundle.ps1).
   # "cuda" is the main release (NVIDIA); "legacy" is the edition for older NVIDIA GPUs, named with
   # "_nvidia_legacy"; "xpu" is the Intel GPU edition, named with "_intel_gpu".
   build:
+    needs: check
     runs-on: windows-2025
     strategy:
       fail-fast: true
@@ -35,7 +67,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ env.TAG }}
+          persist-credentials: false
 
       - name: Setup Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -57,16 +90,6 @@ jobs:
           "URL=$($m.Url)"                       | Out-File $env:GITHUB_OUTPUT -Append
           "EXE_NAME=$($m.ExeName)"              | Out-File $env:GITHUB_OUTPUT -Append
           "SUFFIX=$($GpuSuffix['${{ matrix.gpu }}'])" | Out-File $env:GITHUB_OUTPUT -Append
-
-      # A local staging build points the updater at a test server and a test key
-      # (ccgen/config/update_staging.py); that file must never reach a release.
-      - name: Check no staging update feed is present
-        shell: pwsh
-        run: |
-          if (Test-Path ccgen\config\update_staging.py) {
-            Write-Error "ccgen\config\update_staging.py is a local test file; delete it before releasing."
-            exit 1
-          }
 
       # PyInstaller is a dev-only dependency (pyproject's [dev] extra), so it is installed here.
       - name: Install Python dependencies
@@ -179,6 +202,7 @@ jobs:
           name: release-${{ matrix.gpu }}
           path: release\*
           if-no-files-found: error
+          retention-days: 5
 
       # The release job lists each edition's runtime fingerprint in the update manifest.
       - name: Upload build info
@@ -187,17 +211,20 @@ jobs:
           name: buildinfo-${{ matrix.gpu }}
           path: dist\${{ steps.meta.outputs.APP_NAME }}\build.ini
           if-no-files-found: error
+          retention-days: 5
 
   # The Linux packages for the processor, built and tested in a container whose Ubuntu 22.04 libraries are old enough
   # for every distribution the app supports (scripts/linux/Dockerfile). The build runs the programs' own checks.
   linux:
+    needs: check
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ env.TAG }}
+          persist-credentials: false
 
       - name: Build the container
         uses: ./.github/actions/retry
@@ -218,17 +245,21 @@ jobs:
             build/linux/*.AppImage
             build/linux/*.deb
           if-no-files-found: error
+          retention-days: 5
 
-  # Publishes one GitHub Release with every edition's files once every build has passed.
+  # Signs the update lists and publishes one GitHub Release with every edition's files, once every build has passed.
   release:
     needs: [build, linux]
     runs-on: windows-2025
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ env.TAG }}
+          persist-credentials: false
 
       - name: Setup Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -294,18 +325,26 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "sign_update.py failed for $manifest (exit $LASTEXITCODE)" }
           }
 
-      # Must use RELEASE_PAT (not GITHUB_TOKEN) - events fired by GITHUB_TOKEN
-      # do not cascade into other workflows, so winget-release.yml would never trigger.
+      # What an installed copy would download: the lists as signed. In a rehearsal this is the last step.
+      - name: Keep the update lists with the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-lists
+          path: release\update*.json*
+          if-no-files-found: error
+          retention-days: 5
+
+      # RELEASE_PAT, where there is one, lets the release start winget-release.yml: what GitHub's own token does
+      # starts no other workflow.
       - name: Create GitHub Release
+        if: inputs.publish || github.event_name == 'push'
         shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PAT }}
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
         run: |
-          $json    = python scripts/read_meta.py
-          $m       = $json | ConvertFrom-Json
-          $tag     = "${{ github.event.inputs.tag }}"
-          $files   = Get-ChildItem release -File | ForEach-Object { $_.FullName }
-          gh release create $tag `
+          $m     = python scripts/read_meta.py | ConvertFrom-Json
+          $files = Get-ChildItem release -File | ForEach-Object { $_.FullName }
+          gh release create $env:TAG --verify-tag `
             --title "$($m.AppName) v$($m.Version)" `
             --notes-file "release_notes/release_notes_v$($m.Version).md" `
             @files
