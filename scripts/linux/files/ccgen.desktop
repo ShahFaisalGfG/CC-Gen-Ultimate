@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=CC-Gen-Ultimate
+GenericName=Subtitles and dubbing
+Comment=Make subtitles, translate them, and dub videos on this PC
+Exec=CC-Gen-Ultimate %F
+Icon=ccgen
+Terminal=false
+Categories=AudioVideo;Audio;Video;
+Keywords=subtitles;captions;translate;dub;voice;transcribe;
+MimeType=video/mp4;video/x-matroska;video/x-msvideo;video/vnd.avi;video/quicktime;video/webm;video/x-flv;video/x-ms-wmv;video/mp2t;audio/mpeg;audio/x-wav;audio/vnd.wave;audio/mp4;audio/flac;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-ms-wma;application/x-subrip;text/vtt;text/x-ssa;
+StartupNotify=true
+StartupWMClass=CC-Gen-Ultimate

@@ -251,9 +251,15 @@ class Dubber:
         if any(cast.needs_check(n) for n in cast.roles):
             # Cloned voices are sampled, so their lines are heard back and retaken when garbled.
             checker = LineChecker(lambda: load_transcriber(CHECK_TRANSCRIBER), self.language)
+
+        def planned(new: int, lines: int, part: float) -> None:
+            ctx.shorten(part)
+            if new < lines:
+                ctx.status(f"Speaking {new} of {lines} lines..." if new else "Putting the lines together...")
+
         return synthesize_track(
             track.cues, speakers, cast, self.settings.max_speedup, wav_path,
-            progress=ctx.progress, cancelled=ctx.is_cancelled, checker=checker, language=self.language,
+            progress=ctx.progress, cancelled=ctx.is_cancelled, checker=checker, language=self.language, planned=planned,
             end=media_seconds(source.media_path) if source.media_path else None, takes=takes, tries=tries,
         )
 
@@ -296,7 +302,7 @@ class Dubber:
             replace=self.settings.output == DubbingDefaults.OUTPUT_REPLACE, make_default=self.settings.default_track,
         )
         try:
-            notes = write_media(source.media_path, audio, final, ctx.is_cancelled)
+            notes = write_media(source.media_path, audio, final, ctx.is_cancelled, ctx.progress)
         except av.FFmpegError as error:
             base, ext = os.path.splitext(final)
             if ext.lower() == FALLBACK_VIDEO_EXT or not has_video(source.media_path):
@@ -305,7 +311,7 @@ class Dubber:
             # The lines are spoken by now, so a file already there never means nothing is saved.
             keep = EXISTING_REPLACE if existing == EXISTING_REPLACE else EXISTING_KEEP_BOTH
             final = place(base + FALLBACK_VIDEO_EXT, keep, own) or final
-            notes = write_media(source.media_path, audio, final, ctx.is_cancelled)
+            notes = write_media(source.media_path, audio, final, ctx.is_cancelled, ctx.progress)
             notes.append(f"This video can't be saved as {ext[1:].upper()}, so it was saved as MKV.")
         for note in notes:
             ctx.warn(note)

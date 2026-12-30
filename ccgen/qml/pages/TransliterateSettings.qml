@@ -49,7 +49,7 @@ ColumnLayout {
             hint: root.automatic ? "On this PC: " + root.automatic
                 : root.options.engine === "neural" && root.neuralAsset.length === 0
                 ? "Neural converts Urdu and Roman Urdu, and Hindi or Punjabi to Urdu."
-                : "Neural is more natural, with a download."
+                : "Rule-based suits Urdu and Roman Urdu; Neural suits Hindi or Punjabi to Urdu."
             StyledComboBox {
                 Layout.fillWidth: true
                 accessibleName: "Transliteration engine"

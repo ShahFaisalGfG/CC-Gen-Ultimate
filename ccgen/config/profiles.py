@@ -17,6 +17,10 @@ from ccgen.config.defaults import AUTO, DubbingDefaults, TransliterationDefaults
 from ccgen.config.translation_models import ENGINE_HYMT, ENGINE_OPUS_MT, OPUS_MT_LEGS, PIVOT
 from ccgen.config.voices import CLONING_ENGINES, ENGINE_KOKORO, ENGINE_OMNIVOICE, voice_by_key
 
+# Where the built-in rules beat the neural model: on 100 sentences people had written out both ways, 22 % of the
+# words read differently against 29 % into Roman, and 15 % against 22 % into Urdu, in a second instead of minutes.
+_RULES_ARE_BETTER = frozenset({("ur", "roman"), ("roman", "ur")})
+
 PROFILE_QUALITY = "quality"
 PROFILE_BALANCED = "balanced"
 PROFILE_LIGHT = "light"
@@ -134,10 +138,11 @@ def translation_engine(choice: str, profile: str, source: str, target: str) -> s
 
 
 def transliteration_engine(choice: str, profile: str, source: str, target: str) -> str:
-    """The transliteration engine: neural where a model exists, except on the Light profile."""
+    """The transliteration engine: neural where its model is the better one, except on the Light profile."""
     if choice != AUTO:
         return choice
-    if normalize(profile) != PROFILE_LIGHT and neural_model_key(source, target) is not None:
+    better = neural_model_key(source, target) is not None and (source, target) not in _RULES_ARE_BETTER
+    if better and normalize(profile) != PROFILE_LIGHT:
         return TransliterationDefaults.ENGINE_NEURAL
     return TransliterationDefaults.ENGINE_RULE
 
@@ -181,13 +186,13 @@ def dub_engine(choice: str, profile: str, quality: str = AUTO) -> DubChoice:
 def describe(profile: str) -> list[tuple[str, str]]:
     """What Automatic means on each feature for a profile, for the Performance page."""
     profile = normalize(profile)
-    translit = "neural where available" if profile != PROFILE_LIGHT else "rule-based"
+    translit = "Rule-based, and neural from Hindi or Punjabi to Urdu" if profile != PROFILE_LIGHT else "Rule-based"
     speed = "full quality" if profile == PROFILE_QUALITY else "fast mode"
     dubbing = f"OmniVoice voice cloning, {speed}"
     return [
         ("Subtitle generation", f"Whisper {WHISPER_MODELS[profile]}"),
         ("Translation", "OPUS-MT, with Hy-MT2 into Japanese, Korean, and Chinese and from Japanese and Korean"),
-        ("Transliteration", translit.capitalize()),
+        ("Transliteration", translit),
         ("Dubbing", dubbing),
     ]
 

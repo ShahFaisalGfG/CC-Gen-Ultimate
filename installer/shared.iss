@@ -4,7 +4,7 @@
 ; their [Code] section (comment lines inside [Code] are Pascal).
 ; =======================================================
 
-; Held by CC-Gen-Ultimate while it runs (ccgen\utils\app_mutex.py APP_MUTEXES)
+; Held by CC-Gen-Ultimate while it runs (ccgen\system\windows.py APP_MUTEXES)
 #define AppMutexes "CCGenUltimateAppMutex,Global\CCGenUltimateAppMutex"
 
 [Setup]

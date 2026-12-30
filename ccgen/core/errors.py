@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional, Union
 
+from ccgen.system import SYSTEM_NAME
+
 KIND_CANCELLED = "cancelled"
 KIND_INVALID = "invalid"
 KIND_GPU_MEMORY = "gpu_memory"
@@ -222,7 +224,7 @@ def _os_problem(exc: OSError, path: str) -> Optional[Problem]:
         return Problem(KIND_FILE_MISSING, missing_file_message(target))
     if isinstance(exc, PermissionError) or winerror == _WIN_ACCESS_DENIED or exc.errno == errno.EACCES:
         return Problem(KIND_ACCESS_DENIED,
-                       f"Windows didn't allow access to {name}. Choose another output folder, or check that "
+                       f"{SYSTEM_NAME} didn't allow access to {name}. Choose another output folder, or check that "
                        "the file isn't read-only, then try again.")
     return None
 
@@ -241,7 +243,7 @@ def _from_text(text: str, path: str) -> Problem:
     if re.search(r"\[(?:WinError 5|Errno 13)\]", text):
         name = os.path.basename(path) if path else "the file"
         return Problem(KIND_ACCESS_DENIED,
-                       f"Windows didn't allow access to {name}. Choose another output folder, or check that the "
+                       f"{SYSTEM_NAME} didn't allow access to {name}. Choose another output folder, or check that the "
                        "file isn't read-only, then try again.", text)
     if _NETWORK_TEXT.search(text):
         return Problem(KIND_NETWORK, network_message(), text)

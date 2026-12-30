@@ -30,6 +30,7 @@ class _World:
         self.speaker = FakeEngine()
         self.listened = 0
         self.translated: list[str] = []
+        self.messages: list = []
         self.cues = [dict(cue, language="en") for cue in _SPOKEN]
 
     def transcribe(self, *args, **kwargs):
@@ -69,10 +70,11 @@ class _World:
         ):
             self.speaker.calls.clear()
             self.translated.clear()
+            self.messages.clear()
             task = create_task(StudioConfig(input_path=project.source, project=project.id, store=self.store.folder))
             if prepare:
                 prepare(task)
-            result = task.run()
+            result = task.run(self.messages.append)
         return result, self.store.load(project.id)
 
     def spoken(self):
@@ -262,6 +264,7 @@ class TestContinuing:
         world.store.save_lines(project, lines)
         result, _ = world.run(project)
         assert result.success and world.spoken() == ["otra cosa."] and world.translated == []
+        assert "Speaking 1 of 3 lines..." in world.messages
 
     def test_say_it_again(self, world):
         project = world.project("dub")
@@ -383,10 +386,10 @@ class TestFiles:
         other = world.tmp_path / "movie_dub_es.mkv"
         other.write_bytes(b"somebody else's")
 
-        def refuse_mp4(source, audio, final, cancelled):
+        def refuse_mp4(source, audio, final, *rest):
             if final.endswith(".mp4"):
                 raise av.error.InvalidDataError(1, "can't hold it")
-            return write_media(source, audio, final, cancelled)
+            return write_media(source, audio, final, *rest)
 
         with patch("ccgen.core.tasks.dubber.write_media", side_effect=refuse_mp4):
             result, _ = world.run(world.project("dub", existing="skip"))

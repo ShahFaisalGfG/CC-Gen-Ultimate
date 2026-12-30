@@ -46,8 +46,8 @@ Every model picker offers **Automatic**, which follows the performance profile u
 
 | Profile | Recommended for | Subtitles | Translation | Transliteration | Dubbing |
 |---|---|---|---|---|---|
-| **Maximum quality** | NVIDIA GPU with 8 GB or more | Whisper large-v3 | Best free model for each pair | Neural where available | OmniVoice, full quality |
-| **Balanced** | GPU with 4-8 GB, or 8+ CPU cores and 16 GB RAM | Whisper large-v3-turbo | Best free model for each pair | Neural where available | OmniVoice, fast mode |
+| **Maximum quality** | NVIDIA GPU with 8 GB or more | Whisper large-v3 | Best free model for each pair | Rule-based, and neural from Hindi or Punjabi to Urdu | OmniVoice, full quality |
+| **Balanced** | GPU with 4-8 GB, or 8+ CPU cores and 16 GB RAM | Whisper large-v3-turbo | Best free model for each pair | Rule-based, and neural from Hindi or Punjabi to Urdu | OmniVoice, fast mode |
 | **Light** | Any other PC | Whisper small | Best free model for each pair | Rule-based | OmniVoice, fast mode |
 
 Choosing a specific model under **Settings > Advanced** overrides the profile for that feature only, and the Performance page marks it as chosen by hand. The **Custom** profile keeps every model and the **Voice cloning quality** (full quality or fast mode) as you set them. Its Automatic choices follow the profile recommended for this PC, and it is kept when the hardware changes. **Use Automatic for every model** hands every choice back to the profile. The choices come from the quality benchmark in [`scripts/eval`](../scripts/eval/README.md), which scores each model on professional reference translations (FLORES-200) and on native speakers (FLEURS) in every supported language.
@@ -99,9 +99,11 @@ CC-Gen-Ultimate ships two engines so you can pick the right trade-off:
 
 | Engine | Speed | Download | Best For |
 |---|:---:|---|---|
-| **Automatic** *(default)* | Follows the profile | As below | Neural where a model exists, except on the Light profile |
-| **Rule-based** | Fast | None - built in | Offline-first use, older PCs, instant results |
-| **Neural** | Slower | ~50 MB - 2 GB on first use, per direction | Higher-quality, more natural output |
+| **Automatic** *(default)* | Follows the profile | As below | Rule-based, and neural from Hindi or Punjabi to Urdu except on the Light profile |
+| **Rule-based** | Fast | None - built in | Urdu and Roman Urdu, every other script, instant results |
+| **Neural** | Slower | ~50 MB - 2 GB on first use, per direction | Hindi or Punjabi to Urdu |
+
+Between Urdu and Roman Urdu the built-in rules are also the more accurate choice. On 100 of those sentences the neural model got 71 of 100 words right into Roman, where the rules get 78, and 78 into Urdu, where they get 85, and it took minutes instead of a fraction of a second. Neural converts those directions only when you choose it.
 
 > **Note:** the neural engine's Hindi→Urdu model is distributed under an unclear license (its upstream repository ships an empty `LICENSE` file). It's included because it's currently the only option for that direction, but if you have licensing concerns, stick to the rule-based engine - it's fully open-source (0BSD) and available offline by default.
 

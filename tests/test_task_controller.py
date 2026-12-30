@@ -3,6 +3,8 @@
 # The embedded API is replaced by a fake client that records requests and lets each test
 # play back job events, so the queue logic runs without a server, sockets, or models.
 
+import os
+
 import pytest
 
 from ccgen.controllers.task_ctrl import TaskController
@@ -144,7 +146,7 @@ class TestOptions:
         assert body["task"] == "generate"
         assert body["language"] == "ur"
         assert body["formats"] == ["srt", "vtt"]
-        assert body["output_dir"] == str(media[0]).rsplit("\\", 1)[0]
+        assert body["output_dir"] == os.path.dirname(media[0])
 
     def test_unknown_option_is_ignored(self, controller):
         controller.setOption("nope", 1)

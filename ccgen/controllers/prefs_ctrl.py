@@ -19,6 +19,7 @@ from ccgen.config.translation_models import ENGINES as TRANSLATION_ENGINES
 from ccgen.config.translation_models import engine_info as translation_engine_info
 from ccgen.config.voices import CLONING_ENGINES, ENGINE_LABELS
 from ccgen.controllers.api_client import ApiClient
+from ccgen.system import ON_WINDOWS, SYSTEM_NAME
 
 
 def _items(pairs: list) -> list[dict[str, str]]:
@@ -176,7 +177,7 @@ class PrefsController(QObject):
     @Property(list, constant=True)
     def themeOptions(self) -> list:
         """Theme choices."""
-        return _items([("System (follow Windows)", "system"), ("Light", "light"), ("Dark", "dark")])
+        return _items([(f"System (follow {SYSTEM_NAME if ON_WINDOWS else 'the desktop'})", "system"), ("Light", "light"), ("Dark", "dark")])
 
     @Property(list, constant=True)
     def modelOptions(self) -> list:

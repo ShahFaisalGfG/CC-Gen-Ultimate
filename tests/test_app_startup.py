@@ -131,6 +131,25 @@ def test_the_window_opens_while_the_engines_still_load(monkeypatch):
     assert order == ["start", "window", "wait"]
 
 
+def test_engines_no_window_will_use_are_ended(monkeypatch):
+    """A window that can't load leaves no engines behind, which would start again while the app ends."""
+    order: list[str] = []
+
+    class Engines:
+        def start(self) -> None:
+            order.append("start")
+
+        def stop(self) -> None:
+            order.append("stop")
+
+    monkeypatch.setattr(engine_process, "EngineProcess", Engines)
+    monkeypatch.setitem(sys.modules, "ccgen.controllers.voices_ctrl", None)  # importing it fails
+    boot = BootThread()
+    boot.boot_failed.connect(lambda _message: order.append("failed"))
+    boot.run()
+    assert order == ["start", "stop", "failed"]
+
+
 def test_the_engines_end_even_when_a_page_fails_to_close():
     ended: list[str] = []
 

@@ -1,34 +1,28 @@
 # single_instance.py - one CC-Gen-Ultimate window per user session; later launches hand their files to it
 #
-# The first launch listens on a local pipe. A later launch (Explorer's menu, "Open with", a
-# shortcut) connects, sends its request as one line of JSON, and exits once the window answers
-# "OK", so its files join the open window's queues instead of starting a second copy that loads its
-# own models. With no answer within _ANSWER_MS it opens its own window, so its files are never
-# lost. The window answers at once but holds the requests until it has loaded (attach()), and
-# drops a request whose sender stopped waiting, which has already opened the files itself.
-# On Windows two QLocalServers can listen on one pipe name, so a named mutex turns "try to send,
-# else listen" into one step: simultaneous launches (several files opened with Enter) end with one
-# window. The pipe name carries the user's SID and session id, only this user may connect, and a
-# sender writes only to a pipe served by its own account, so another account can't take the name
-# and read the paths.
-#
-# The installers' mutexes (app_mutex.py) are separate: the window holds them while it runs.
+# The first launch listens on a local channel (ccgen/system/channel.py: a named pipe, or a socket on
+# Linux). A later launch (Explorer's menu, "Open with", a shortcut) connects, sends its request as
+# one line of JSON, and exits once the window answers "OK", so its files join the open window's
+# queues instead of starting a second copy that loads its own models. With no answer within
+# _ANSWER_MS it opens its own window, so its files are never lost. The window answers at once but
+# holds the requests until it has loaded (attach()), and drops a request whose sender stopped
+# waiting, which has already opened the files itself.
+# Two launches can find nobody listening at the same time, so channel.alone turns "try to send, else
+# listen" into one step: simultaneous launches (several files opened with Enter) end with one window.
+# The channel is this user's own, only this user may connect, and a sender writes only to one served by
+# its own account, so another account can't take the name and read the paths.
 
 from __future__ import annotations
 
-import ctypes
 import logging
-import os
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
-from ctypes import wintypes
 from functools import partial
-from typing import Any
 
+import shiboken6
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from ccgen.system import channel
 from ccgen.utils.launch import LaunchRequest
 
 APP_PREFIX = "CC-Gen-Ultimate"
@@ -37,48 +31,10 @@ _ANSWER_MS = 10_000      # how long a later launch waits for the window to take 
 _LOCK_MS = 30_000        # longer than one sender holds the lock: connect + _ANSWER_MS
 _ACK_WRITE_MS = 1000
 _ACK = b"OK\n"
-_TOKEN_QUERY = 0x0008
-_TOKEN_USER = 1
-_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-_WAIT_OBJECT_0 = 0x0
-_WAIT_ABANDONED = 0x80
-_ASFW_ANY = 0xFFFFFFFF
+# The second is what a socket gives whose window ended by force.
+_NOBODY_LISTENS = (QLocalSocket.LocalSocketError.ServerNotFoundError, QLocalSocket.LocalSocketError.ConnectionRefusedError)
 
 _log = logging.getLogger(__name__)
-_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-_advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-
-
-def _api(dll: ctypes.WinDLL, name: str, restype: Any, *argtypes: Any) -> Any:
-    """A function of dll with its result and argument types declared."""
-    function = getattr(dll, name)
-    function.restype = restype
-    function.argtypes = argtypes
-    return function
-
-
-_GetCurrentProcess = _api(_kernel32, "GetCurrentProcess", wintypes.HANDLE)
-_GetCurrentProcessId = _api(_kernel32, "GetCurrentProcessId", wintypes.DWORD)
-_ProcessIdToSessionId = _api(_kernel32, "ProcessIdToSessionId", wintypes.BOOL,
-                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
-_OpenProcess = _api(_kernel32, "OpenProcess", wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-_CloseHandle = _api(_kernel32, "CloseHandle", wintypes.BOOL, wintypes.HANDLE)
-_LocalFree = _api(_kernel32, "LocalFree", wintypes.HLOCAL, wintypes.HLOCAL)
-_CreateMutexW = _api(_kernel32, "CreateMutexW", wintypes.HANDLE, wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
-_WaitForSingleObject = _api(_kernel32, "WaitForSingleObject", wintypes.DWORD, wintypes.HANDLE, wintypes.DWORD)
-_ReleaseMutex = _api(_kernel32, "ReleaseMutex", wintypes.BOOL, wintypes.HANDLE)
-_GetNamedPipeServerProcessId = _api(_kernel32, "GetNamedPipeServerProcessId", wintypes.BOOL,
-                                    wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG))
-_PeekNamedPipe = _api(_kernel32, "PeekNamedPipe", wintypes.BOOL, wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
-                      wintypes.LPVOID, wintypes.LPVOID, wintypes.LPVOID)
-_OpenProcessToken = _api(_advapi32, "OpenProcessToken", wintypes.BOOL,
-                         wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
-_GetTokenInformation = _api(_advapi32, "GetTokenInformation", wintypes.BOOL, wintypes.HANDLE, ctypes.c_int,
-                            wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
-_ConvertSidToStringSidW = _api(_advapi32, "ConvertSidToStringSidW", wintypes.BOOL,
-                               wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR))
-_AllowSetForegroundWindow = _api(_user32, "AllowSetForegroundWindow", wintypes.BOOL, wintypes.DWORD)
 
 
 class SingleInstance(QObject):
@@ -90,10 +46,9 @@ class SingleInstance(QObject):
 
     def __init__(self, prefix: str = APP_PREFIX, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._sid = _own_sid()
-        account = self._sid or os.environ.get("USERNAME", "user")
-        self._pipe_name = f"{prefix}-{account}-{_session_id()}"
-        self._mutex_name = f"Local\\{prefix}-instance-{account}"
+        self._account = _own_account()
+        self._address = channel.address(prefix)
+        self._launch_name = f"{prefix}-instance"
         self._server: QLocalServer | None = None
         self._inboxes: dict[QLocalSocket, bytearray] = {}
         self._pending: list[LaunchRequest] = []
@@ -104,11 +59,14 @@ class SingleInstance(QObject):
 
         With no window to hand it to, this process starts listening for later launches.
         """
-        with _named_mutex(self._mutex_name):
+        with channel.alone(self._launch_name, _LOCK_MS) as alone:
+            if not alone:
+                _log.warning("Another launch of CC-Gen-Ultimate takes long; going on without waiting for it")
             sock = QLocalSocket()
-            sock.connectToServer(self._pipe_name)
+            sock.connectToServer(self._address)
             if not sock.waitForConnected(_CONNECT_MS):
-                if sock.error() == QLocalSocket.LocalSocketError.ServerNotFoundError:
+                if sock.error() in _NOBODY_LISTENS:
+                    channel.clear_address(self._address)
                     self._listen()
                 else:
                     _log.warning("The open CC-Gen-Ultimate window can't be reached (%s); opening a new window",
@@ -143,10 +101,10 @@ class SingleInstance(QObject):
 
     def _send(self, sock: QLocalSocket, request: LaunchRequest) -> bool:
         """Write the request and wait for the window's answer; False when it doesn't come in time."""
-        if not self._sid or _pipe_owner(sock) != self._sid:
-            _log.warning("The CC-Gen-Ultimate pipe isn't served by this account; opening a new window")
+        if not self._account or channel.peer_account(int(sock.socketDescriptor())) != self._account:
+            _log.warning("The CC-Gen-Ultimate channel isn't served by this account; opening a new window")
             return False
-        _AllowSetForegroundWindow(_ASFW_ANY)  # lets the open window come to the front
+        channel.may_come_forward()  # lets the open window come to the front
         deadline = time.monotonic() + _ANSWER_MS / 1000
         sock.write(request.encode())
         while sock.bytesToWrite() > 0:
@@ -168,7 +126,7 @@ class SingleInstance(QObject):
         server = QLocalServer(self)
         server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         server.newConnection.connect(self._accept)
-        if server.listen(self._pipe_name):
+        if server.listen(self._address):
             self._server = server
         else:
             _log.warning("Could not listen for later CC-Gen-Ultimate launches: %s", server.errorString())
@@ -201,7 +159,7 @@ class SingleInstance(QObject):
             return
         # Asked before answering: a sender hangs up as soon as it has the answer, and the wait below
         # then fails just as it does for one that had stopped waiting, whose request must be dropped.
-        if not _sender_waits(sock):
+        if not channel.peer_waits(int(sock.socketDescriptor())):
             _log.info("A later CC-Gen-Ultimate launch stopped waiting and opened its own window")
             return
         sock.write(_ACK)
@@ -213,25 +171,14 @@ class SingleInstance(QObject):
 
     def _closed(self, sock: QLocalSocket) -> None:
         """Handle what a sender wrote just before hanging up, then free its socket."""
+        if not shiboken6.isValid(sock):
+            # The window is closing with this sender still connected, and the socket's own
+            # destructor reported the hang-up: there is nothing left to read or to free.
+            self._inboxes.pop(sock, None)
+            return
         self._read(sock)
         self._inboxes.pop(sock, None)
         sock.deleteLater()
-
-
-@contextmanager
-def _named_mutex(name: str) -> Iterator[None]:
-    """Hold the named mutex for a with-block, waiting up to _LOCK_MS for another launch to release it."""
-    handle = _CreateMutexW(None, False, name)
-    owned = bool(handle) and _WaitForSingleObject(handle, _LOCK_MS) in (_WAIT_OBJECT_0, _WAIT_ABANDONED)
-    if not owned:
-        _log.warning("Could not take the mutex %s; going on without it", name)
-    try:
-        yield
-    finally:
-        if owned:
-            _ReleaseMutex(handle)
-        if handle:
-            _CloseHandle(handle)
 
 
 def _left_ms(deadline: float) -> int:
@@ -246,63 +193,10 @@ def _gave_up(sock: QLocalSocket) -> bool:
     return False
 
 
-def _session_id() -> int:
-    """This process's Windows session id (0 if it can't be read)."""
-    session = wintypes.DWORD()
-    if _ProcessIdToSessionId(_GetCurrentProcessId(), ctypes.byref(session)):
-        return session.value
-    _log.warning("Could not read the session id: %s", ctypes.WinError(ctypes.get_last_error()))
-    return 0
-
-
-def _own_sid() -> str:
-    """The SID of the account this process runs as, or "" (logged) if it can't be read."""
+def _own_account() -> str:
+    """The account this process runs as, or "" (logged) if it can't be read."""
     try:
-        return _process_sid(_GetCurrentProcess())
+        return channel.own_account()
     except OSError as error:
-        _log.warning("Could not read this account's SID: %s", error)
+        _log.warning("Could not read this account's name: %s", error)
         return ""
-
-
-def _sender_waits(sock: QLocalSocket) -> bool:
-    """True while the launch at the other end of sock, whose data has all been read, is still connected."""
-    return bool(_PeekNamedPipe(int(sock.socketDescriptor()), None, 0, None, None, None))
-
-
-def _pipe_owner(sock: QLocalSocket) -> str:
-    """The SID of the account whose process serves the pipe sock is connected to, or "" if unknown."""
-    pid = wintypes.ULONG()
-    if not _GetNamedPipeServerProcessId(int(sock.socketDescriptor()), ctypes.byref(pid)):
-        return ""
-    process = _OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-    if not process:
-        return ""
-    try:
-        return _process_sid(process)
-    except OSError:
-        return ""
-    finally:
-        _CloseHandle(process)
-
-
-def _process_sid(process: int) -> str:
-    """The string SID ("S-1-5-21-...") of the account a process runs as; raises OSError on failure."""
-    token = wintypes.HANDLE()
-    if not _OpenProcessToken(process, _TOKEN_QUERY, ctypes.byref(token)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        size = wintypes.DWORD()
-        _GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
-        buffer = ctypes.create_string_buffer(size.value)
-        if not _GetTokenInformation(token, _TOKEN_USER, buffer, size, ctypes.byref(size)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        sid = ctypes.cast(buffer, ctypes.POINTER(wintypes.LPVOID))[0]  # TOKEN_USER starts with the SID pointer
-        text = wintypes.LPWSTR()
-        if not _ConvertSidToStringSidW(sid, ctypes.byref(text)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            return text.value or ""
-        finally:
-            _LocalFree(ctypes.cast(text, wintypes.HLOCAL))
-    finally:
-        _CloseHandle(token)

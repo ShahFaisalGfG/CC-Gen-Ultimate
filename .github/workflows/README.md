@@ -43,9 +43,12 @@ Each edition publishes these files, where `<base>` is `CC-Gen-Ultimate_<version>
 | `<base>_patch_installer.exe` | The app layer only (the exe, QML, assets, licence texts). The in-app updater uses it when an installed copy's bundled runtime matches this release's (`scripts/runtime_id.py`), so most updates are tens of megabytes |
 | `<base>_portable.7z` | The unpacked app, for running without installing; over the limit it becomes volumes (`.7z.001`, `.7z.002`, ...) that 7-Zip opens from the `.001` |
 
+The `linux` job builds `CC-Gen-Ultimate_<version>_cpu_x86_64.AppImage` and `ccgen_<version>_cpu_amd64.deb` for the
+processor in the container of `scripts/linux/Dockerfile`, and runs the tests in it.
+
 The release job also publishes `update.json`, written by `scripts/make_update_manifest.py` with
 every edition's installers, their parts, and patch, with sizes and SHA-256 hashes, and
-`update.json.sig`, its signature. The job stops before publishing if any file is 2 GiB or larger.
+`update.json.sig`, its signature; the AppImage has its own list, `update-linux.json`, signed the same way. The job stops before publishing if any file is 2 GiB or larger.
 winget installs a single file, so `winget-release.yml` skips a release whose main installers are
 split, with a warning.
 

@@ -19,6 +19,7 @@ metadata:
    - `%LOCALAPPDATA%\Programs\CC-Gen-Ultimate\ccgen.exe` (installed for one user)
    - `%ProgramFiles%\CC-Gen-Ultimate\ccgen.exe` (installed for all users)
    - `ccgen.exe` in the folder unpacked from the portable `.7z`
+   - Linux: `/opt/CC-Gen-Ultimate/ccgen` (from the `.deb`), or the AppImage with `cli` first: `./CC-Gen-Ultimate_<version>_cpu_x86_64.AppImage cli --version`
 3. From a clone of the repository: `python -m ccgen` (Python 3.12, with `pip install -r requirements.txt`).
 
 A one-file `CC-Gen-Ultimate.exe` built from source has no command line. If none of these is there, tell the user to install CC-Gen-Ultimate from https://github.com/ShahFaisalGfG/CC-Gen-Ultimate/releases.

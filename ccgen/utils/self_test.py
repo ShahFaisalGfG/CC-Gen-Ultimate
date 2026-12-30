@@ -122,7 +122,7 @@ def _check_speech_engines() -> None:
     import pypinyin
     from ko_speech_tools import hangul_romanize  # noqa: F401
     from kokoro_onnx.tokenizer import Tokenizer
-    from piper.phonemize_espeak import EspeakPhonemizer
+    from piper_tts.phonemize_espeak import EspeakPhonemizer
     from TTS.tts.models.xtts import Xtts  # noqa: F401
 
     from ccgen.engines.devices import EDITION_LABELS, built_architectures, describe_accelerators, torch_edition

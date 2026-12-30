@@ -1,7 +1,7 @@
 name: Tests
 
-# Runs on every push and pull request: the tests (Qt offscreen, every model download mocked),
-# pyright, the QML linter, and the command line's quick commands from source.
+# Runs on every push and pull request: the tests on Windows and Linux (Qt offscreen, every model download
+# mocked), pyright, the QML linter, and the command line's quick commands from source.
 on:
   push:
     branches: ['**']
@@ -63,3 +63,23 @@ jobs:
           if (-not (Test-Path "$env:RUNNER_TEMP\skills\ccgen\SKILL.md")) { throw "The skill wasn't installed" }
           python -m ccgen options --json | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  linux:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    # The app for Linux, tested in the container it is built in, whose Ubuntu 22.04 libraries are old enough for every
+    # distribution the app supports (scripts/linux/Dockerfile).
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the container
+        uses: ./.github/actions/retry
+        with:
+          run: docker build -f scripts/linux/Dockerfile -t ccgen-linux .
+
+      - name: Run tests
+        run: docker run --rm --init -v "$PWD:/src" ccgen-linux sh scripts/linux/test.sh

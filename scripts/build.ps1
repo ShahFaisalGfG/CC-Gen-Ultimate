@@ -81,7 +81,7 @@ if ($LegacyNvidia -and $Gpu -ne "legacy") {
 
 # ── App metadata ──────────────────────────────────────────────────────────────
 
-. "$ScriptDir\app_meta.ps1"
+. "$ScriptDir\common.ps1"
 . "$ScriptDir\bundle.ps1"
 $Meta    = Get-AppMeta
 $AppName = $Meta.AppName

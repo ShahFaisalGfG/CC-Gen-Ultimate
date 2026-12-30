@@ -1,6 +1,6 @@
 """Write build.ini into a CC-Gen-Ultimate onedir bundle: its GPU edition and runtime fingerprint.
 
-Usage: python scripts/runtime_id.py BUNDLE_DIR --edition cuda|legacy|xpu [--exe CC-Gen-Ultimate.exe]
+Usage: python scripts/runtime_id.py BUNDLE_DIR --edition cuda|legacy|xpu|cpu [--exe CC-Gen-Ultimate.exe]
 
 An installed copy is two layers. The app layer is what changes in most releases: the exe and
 ccgen.exe (each holds every Python module, PyInstaller's PYZ), the QML and assets in
@@ -21,7 +21,7 @@ import os
 import sys
 
 BUILD_INFO = "build.ini"
-EDITIONS = ("cuda", "legacy", "xpu")
+EDITIONS = ("cuda", "legacy", "xpu", "cpu")  # cpu: the installer test's build
 # Paths relative to the bundle, lowercase, with "/" separators. A folder ends with "/".
 # ccgen.exe, the command line, holds the Python modules as the app's exe does.
 APP_LAYER_FILES = frozenset({BUILD_INFO, "ccgen.exe", "_internal/license", "_internal/third_party_notices.md"})

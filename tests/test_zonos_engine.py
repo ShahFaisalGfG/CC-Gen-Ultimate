@@ -4,6 +4,7 @@ import io
 import os
 import subprocess
 import sys
+import tarfile
 import wave
 import zipfile
 
@@ -185,7 +186,6 @@ class TestSpeechServer:
         server.close()
         assert started[0].poll() is not None
 
-    @pytest.mark.skipif(os.name != "nt", reason="Windows job objects")
     def test_a_helper_ends_with_the_program_that_started_it(self):
         code = ("import sys, tempfile, time; from ccgen.utils.child_process import start_beside; "
                 "p = start_beside([sys.executable, '-c', 'import time; time.sleep(60)'], tempfile.TemporaryFile()); "
@@ -196,6 +196,27 @@ class TestSpeechServer:
         parent.kill()
         parent.communicate()
         helper.wait(20)
+
+
+_SERVER = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+_KEPT = ("LICENSE", "ggml.dll", "LICENSE-curl", _SERVER) if sys.platform == "win32" else (
+    "LICENSE", "libggml.so", "libggml.so.1", "libggml.so.1.3.0", _SERVER)
+
+
+def _write_build(path: str) -> None:
+    """A llama.cpp build as its releases pack it for this system, with a program nothing here needs."""
+    if path.endswith(".zip"):
+        with zipfile.ZipFile(path, "w") as build:
+            for name in (*_KEPT, "llama-cli.exe"):
+                build.writestr(name, name)
+        return
+    with tarfile.open(path, "w:gz") as build:
+        for name, link in (("LICENSE", ""), ("libggml.so", "libggml.so.1"), ("libggml.so.1", "libggml.so.1.3.0"),
+                           ("libggml.so.1.3.0", ""), (_SERVER, ""), ("llama-cli", "")):
+            member = tarfile.TarInfo(f"llama-b1/{name}")
+            member.mode = 0o755
+            member.type, member.linkname = (tarfile.SYMTYPE, link) if link else (tarfile.REGTYPE, "")
+            build.addfile(member)
 
 
 class TestFiles:
@@ -211,17 +232,15 @@ class TestFiles:
         def download(url, path, size, sha256):
             fetched.append((url, size, sha256))
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with zipfile.ZipFile(path, "w") as build:
-                for name in ("llama-server.exe", "llama-cli.exe", "ggml.dll", "LICENSE", "LICENSE-curl"):
-                    build.writestr(name, name)
+            _write_build(path)
 
         monkeypatch.setattr(voice_files, "download_file", download)
         assert not voice_files.engine_files_cached(ENGINE_ZONOS)
         program, model, audio = voice_files.ensure_zonos()
         assert voice_files.ensure_zonos()[0] == program
-        assert [os.path.basename(p) for p in (program, model, audio)] == ["llama-server.exe", *ModelRepos.ZONOS_FILES]
+        assert [os.path.basename(p) for p in (program, model, audio)] == [_SERVER, *ModelRepos.ZONOS_FILES]
         assert len(fetched) == 1 and fetched[0][1:] == ModelRepos.LLAMA_FILE[1:]
-        assert sorted(os.listdir(os.path.dirname(program))) == ["LICENSE", "LICENSE-curl", "ggml.dll", "llama-server.exe"]
+        assert sorted(os.listdir(os.path.dirname(program))) == sorted(_KEPT)
         assert os.listdir(os.path.dirname(os.path.dirname(program))) == [os.path.basename(os.path.dirname(program))]
         assert voice_files.engine_files_cached(ENGINE_ZONOS)
 

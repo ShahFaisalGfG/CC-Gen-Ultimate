@@ -1,6 +1,8 @@
 # test_errors.py - raw exceptions become one plain sentence with a next step (ccgen/core/errors.py)
 
 import errno
+import os
+import sys
 
 import pytest
 
@@ -104,6 +106,7 @@ def test_a_message_that_begins_with_the_file_s_name_is_kept(name):
     assert describe(RuntimeError("expected scalar type Half."), f"C:/Videos/{name}").message == errors.unknown_message()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' drives")
 def test_a_pulled_out_drive_is_named_instead_of_the_file(monkeypatch):
     """Windows names only the drive then, which has no file name to show."""
     monkeypatch.setattr(errors.os.path, "exists", lambda _path: False)
@@ -117,5 +120,6 @@ def test_a_pulled_out_drive_is_named_instead_of_the_file(monkeypatch):
 
 
 def test_a_missing_folder_is_named(monkeypatch):
-    monkeypatch.setattr(errors.os.path, "exists", lambda path: path == "D:\\")
-    assert errors.missing_file_message("D:\\films\\").startswith("films isn't there any more.")
+    root = os.path.abspath(os.sep)
+    monkeypatch.setattr(errors.os.path, "exists", lambda path: path == root)
+    assert errors.missing_file_message(os.path.join(root, "films", "")).startswith("films isn't there any more.")

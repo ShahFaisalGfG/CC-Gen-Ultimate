@@ -6,7 +6,7 @@ This page covers where to find `ccgen`, what it prints, its exit status, and the
 
 ## Where to Find It
 
-`ccgen` does what the app does, from a terminal or a script: it starts from the options saved in **Settings** and writes the same files. Its `projects` and `voices` commands work on the projects and voices the app shows. It sits beside `CC-Gen-Ultimate.exe` in the installed folder and in the portable folder; the installers can add it to PATH (**Add the ccgen command to PATH**, off by default). From source, run `python -m ccgen`.
+`ccgen` does what the app does, from a terminal or a script: it starts from the options saved in **Settings** and writes the same files. Its `projects` and `voices` commands work on the projects and voices the app shows. It sits beside `CC-Gen-Ultimate.exe` in the installed folder and in the portable folder; the installers can add it to PATH (**Add the ccgen command to PATH**, off by default). On Linux the `.deb` adds the command, and [the AppImage carries it](linux.md#the-command-line). From source, run `python -m ccgen`.
 
 A one-file `CC-Gen-Ultimate.exe` built from source with `scripts\build_portable.ps1` has no `ccgen`: a second one-file exe would carry the whole speech and translation stack again.
 

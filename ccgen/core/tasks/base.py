@@ -105,7 +105,11 @@ class RunContext:
 
     def skip(self) -> None:
         """Say that this stage has nothing to do, because its result is kept from an earlier run."""
-        self._task.skip_stage()
+        self._task.shorten_stage(0.0)
+
+    def shorten(self, part: float) -> None:
+        """Say that this stage has only a part of its work to do, from 0 to 1; the rest is kept."""
+        self._task.shorten_stage(part)
 
     def segment(self, segment: AnySegment) -> None:
         """Stream one finished cue to the caller."""
@@ -138,7 +142,8 @@ class Task(ABC, Generic[_C]):
         self._cancel_event = threading.Event()
         self._stage = ""
         self._step = -1
-        self._skipped: set[int] = set()
+        # The stages with less to do than usual, as the part that is left of their work.
+        self._parts: dict[int, float] = {}
         self._ctx: Optional[RunContext] = None
         # How many times STAGE_SECONDS' half minute the input holds.
         self._length = 1.0
@@ -163,9 +168,9 @@ class Task(ABC, Generic[_C]):
         self._stage = stage
         self._step = min(self._step + 1, len(self.stages) - 1)
 
-    def skip_stage(self) -> None:
-        """Leave the current stage out of overall progress: this run has nothing to do in it."""
-        self._skipped.add(self.step)
+    def shorten_stage(self, part: float) -> None:
+        """Count only a part of the current stage in overall progress: this run has less to do in it."""
+        self._parts[self.step] = part
 
     def stage_seconds(self, stage: str) -> float:
         """About how long a stage takes, compared with the others."""
@@ -175,7 +180,7 @@ class Task(ABC, Generic[_C]):
     def span(self) -> tuple[float, float]:
         """Where the current stage starts in the whole run and its share of it, both from 0 to 1."""
         seconds = [
-            0.0 if i in self._skipped else self.stage_seconds(s) * (1.0 if s == _FIXED_STAGE else self._length)
+            self._parts.get(i, 1.0) * self.stage_seconds(s) * (1.0 if s == _FIXED_STAGE else self._length)
             for i, s in enumerate(self.stages)
         ]
         total = sum(seconds) or 1.0

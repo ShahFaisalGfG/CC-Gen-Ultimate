@@ -11,7 +11,7 @@ This page lists every section of **Settings**, every setting with its key and de
 | **General** | App theme; what new projects start from: spoken language, language to translate into, script to transliterate into, and the folder to save to |
 | **Dubbing** | Replace the original audio, add a second track, or save only the audio; whether the dub plays by default; music and effects; speakers; fastest speech |
 | **Subtitles** | Formats, characters per line, lines per subtitle |
-| **Performance** | This PC's hardware (with **Detect again**), **Keep the PC responsive** (on by default: models on the processor leave one thread free for Windows), the performance profile, and what each feature uses on it |
+| **Performance** | This PC's hardware (with **Detect again**), **Keep the PC responsive** (on by default: models on the processor leave one thread free for everything else), the performance profile, and what each feature uses on it |
 | **Advanced** | The model for captions, translation, transliteration, and speech; voice cloning quality; where captions and speech run; **Skip silence and music**; and **Open Workflow**, with the languages and scripts its new steps start from |
 | **Updates** | Check for updates once a day, install them automatically when the app closes (both on by default), update on metered connections (off by default), and when the last check ran. One button takes each step: **Check for updates**, **Update to** the new version, **Cancel download**, and **Restart to install** |
 | **Logs** | What to log (nothing, warnings and errors, or everything), and buttons to open or clear the log files |
@@ -29,6 +29,8 @@ Each change is saved as you make it and applies to new projects; a project keeps
 | Stock voices and their samples | `%LOCALAPPDATA%\CC-Gen-Ultimate\voices` and `voice-samples` |
 | Translation models | `%LOCALAPPDATA%\CC-Gen-Ultimate\translation` |
 | Every other model | The Hugging Face and Argos caches in your user folder, which other programs can share |
+
+On Linux, `%APPDATA%\CC-Gen-Ultimate` is `~/.config/CC-Gen-Ultimate` and `%LOCALAPPDATA%\CC-Gen-Ultimate` is `~/.local/share/CC-Gen-Ultimate`; see [CC-Gen-Ultimate on Linux](linux.md#where-things-are).
 
 ## Every Setting
 

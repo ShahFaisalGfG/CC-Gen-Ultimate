@@ -8,7 +8,9 @@
 
 import logging
 import os
+import re
 import shutil
+import tarfile
 import zipfile
 from typing import Callable, Optional
 
@@ -16,6 +18,7 @@ from huggingface_hub import hf_hub_download
 
 from ccgen.config.defaults import AppInfo, ModelRepos
 from ccgen.config.voices import ENGINE_KOKORO, ENGINE_OMNIVOICE, ENGINE_PIPER, ENGINE_XTTS, ENGINE_ZONOS, VoiceOption
+from ccgen.system import PROGRAM_ENDING, local_folder
 from ccgen.utils.download_progress import download_file, download_progress, retry_hf_load
 
 _log = logging.getLogger(__name__)
@@ -29,13 +32,13 @@ _ZONOS = (ModelRepos.ZONOS, ModelRepos.ZONOS_REVISION, ModelRepos.ZONOS_FILES)
 _SPEAKER_VECTORS = (ModelRepos.SPEAKER_VECTORS, ModelRepos.SPEAKER_VECTORS_REVISION, ModelRepos.SPEAKER_VECTORS_FILES)
 _SEPARATOR = (ModelRepos.SEPARATOR, ModelRepos.SEPARATOR_REVISION, ModelRepos.SEPARATOR_FILES)
 # The one program of the llama.cpp build that is needed, beside its libraries and licences.
-_SPEECH_SERVER = "llama-server.exe"
+_SPEECH_SERVER = f"llama-server{PROGRAM_ENDING}"
+_SPEECH_SERVER_PART = re.compile(rf"{re.escape(_SPEECH_SERVER)}|.+\.dll|lib.+\.so[.\d]*|LICENSE.*")
 
 
 def voices_root() -> str:
     """Folder holding downloaded Piper voices, the Kokoro model, and ZONOS3-Mini's program."""
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, AppInfo.APP_NAME, "voices")
+    return os.path.join(local_folder(AppInfo.APP_NAME), "voices")
 
 
 def voice_dir(voice: VoiceOption) -> str:
@@ -88,7 +91,7 @@ def ensure_omnivoice(progress_num_cb: ProgressCb = None) -> str:
 
 def speech_server_path() -> str:
     """Where the program that runs ZONOS3-Mini is kept."""
-    build = os.path.splitext(ModelRepos.LLAMA_FILE[0])[0]
+    build = re.sub(r"\.zip$|\.tar\.gz$", "", ModelRepos.LLAMA_FILE[0])
     return os.path.join(voices_root(), ENGINE_ZONOS, build, _SPEECH_SERVER)
 
 
@@ -111,12 +114,26 @@ def _download_speech_server(folder: str) -> None:
     download_file(f"{ModelRepos.LLAMA_RELEASE}/{name}", archive, size, sha256)
     unpacked = f"{folder}.part"
     shutil.rmtree(unpacked, ignore_errors=True)
-    with zipfile.ZipFile(archive) as build:
-        build.extractall(unpacked, [n for n in build.namelist()
-                                    if n == _SPEECH_SERVER or n.endswith(".dll") or n.startswith("LICENSE")])
+    _unpack_speech_server(archive, unpacked)
     shutil.rmtree(folder, ignore_errors=True)
     os.replace(unpacked, folder)
     os.unlink(archive)
+
+
+def _unpack_speech_server(archive: str, folder: str) -> None:
+    """Take the server, its libraries, and its licences out of a build: a flat .zip for Windows, and for
+    Linux a .tar.gz with everything in one folder."""
+    if archive.endswith(".zip"):
+        with zipfile.ZipFile(archive) as build:
+            build.extractall(folder, [name for name in build.namelist() if _SPEECH_SERVER_PART.fullmatch(name)])
+        return
+    with tarfile.open(archive) as build:
+        parts = []
+        for member in build:
+            member.name = member.name.partition("/")[2]
+            if _SPEECH_SERVER_PART.fullmatch(member.name):
+                parts.append(member)
+        build.extractall(folder, parts, filter="data")
 
 
 def ensure_speaker_vectors(progress_num_cb: ProgressCb = None) -> str:

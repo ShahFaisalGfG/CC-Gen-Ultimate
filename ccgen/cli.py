@@ -42,11 +42,12 @@ from ccgen.config.options import option_lists
 from ccgen.config.profiles import PROFILE_KEYS
 from ccgen.config.translation_models import ENGINE_KEYS as TRANSLATION_ENGINES
 from ccgen.core.projects import GOALS
+from ccgen.system import restore_environment
 from ccgen.utils import agent_skills
 from ccgen.utils.logging import configure_from_settings
 from ccgen.utils.settings import load_settings
 
-PROG = "ccgen"
+PROG = AppInfo.CLI_NAME
 EXIT_OK, EXIT_FAILED, EXIT_INVALID, EXIT_UNAVAILABLE, EXIT_STOPPED = 0, 1, 2, 3, 130
 TASKS = ("generate", "translate", "transliterate", "dub", "workflow")
 # What --existing takes, and the value the task configs use for it.
@@ -171,7 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     transliterate.add_argument("--to", "--target", dest="target_scheme", choices=_SCHEMES, metavar="SCRIPT",
                                help="script to convert into (default: the saved one)")
     transliterate.add_argument("--engine", choices=[code for _, code in TransliterationDefaults.ENGINES],
-                               help="auto, rule (fast), or neural (higher quality) (default: the saved one)")
+                               help="auto, rule (fast), or neural (slower, for Hindi or Punjabi to Urdu) (default: the saved one)")
     _text_language_option(transliterate)
     _transcription_options(transliterate)
     _subtitle_options(transliterate)
@@ -493,6 +494,7 @@ def _formats(text: str) -> list[str]:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run one command; returns its exit status."""
+    restore_environment()
     console_safe()
     args = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()

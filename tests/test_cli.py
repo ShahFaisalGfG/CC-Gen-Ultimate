@@ -32,8 +32,8 @@ def private_settings(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_mutexes(monkeypatch):
-    monkeypatch.setattr(cli_tasks, "hold_app_mutexes", lambda: None)
-    monkeypatch.setattr(cli_tasks, "release_app_mutexes", lambda: None)
+    monkeypatch.setattr(cli_tasks, "hold_app_marks", lambda: None)
+    monkeypatch.setattr(cli_tasks, "release_app_marks", lambda: None)
 
 
 class FakeTask:

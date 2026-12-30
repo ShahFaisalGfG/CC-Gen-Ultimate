@@ -21,7 +21,7 @@ CC-Gen-Ultimate has no accounts, no cloud, no telemetry, and no ads. Your videos
 
 ## Inside the app
 
-The window talks to the app's processing engine, a second process on the same PC, through a small server that listens only on the loopback address (127.0.0.1), which other computers can't reach. It answers only the window, which makes a new key for it at each start, so other programs, other Windows accounts, and web pages can't use it. A second launch, such as Explorer's **Generate Subtitles with CC-Gen-Ultimate**, hands its files to the open window through a pipe that only your Windows account can use. Nothing goes over the network.
+The window talks to the app's processing engine, a second process on the same PC, through a small server that listens only on the loopback address (127.0.0.1), which other computers can't reach. It answers only the window, which makes a new key for it at each start, so other programs, other Windows accounts, and web pages can't use it. A second launch, such as Explorer's **Generate Subtitles with CC-Gen-Ultimate**, hands its files to the open window through a pipe (a socket on Linux) that only your account can use. Nothing goes over the network.
 
 ## What stays on your PC
 
@@ -30,6 +30,8 @@ The window talks to the app's processing engine, a second process on the same PC
 - The voices you save, in `%LOCALAPPDATA%\CC-Gen-Ultimate\my-voices`: a short recording, its words, the name you gave it, and when you confirmed permission to use it. The microphone is used only while you record a voice. A recording you cancel is deleted at once, and removing a voice deletes its recording.
 - The models and voices you downloaded, and your settings, including which model licences you accepted.
 - Logs, which record warnings and errors by default and can be turned off in **Settings > Logs**, stay on your PC.
+
+On Linux, `%LOCALAPPDATA%\CC-Gen-Ultimate` is `~/.local/share/CC-Gen-Ultimate`.
 
 ## Contact
 

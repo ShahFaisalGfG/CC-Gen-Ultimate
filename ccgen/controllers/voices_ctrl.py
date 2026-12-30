@@ -29,10 +29,13 @@ from ccgen.core.errors import describe
 from ccgen.core.jobs import MEDIA_EXTS, ext_of
 from ccgen.core.projects import GOAL_DUB
 from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
+from ccgen.system import ON_WINDOWS
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.helpers import DOT, to_local_path
 
 _log = logging.getLogger(__name__)
+_MICROPHONE_HINT = ("Check that Windows lets desktop apps use it." if ON_WINDOWS
+                    else "Check that it is connected and chosen in the sound settings.")
 
 _RECORDING_FILE = "recording.wav"
 
@@ -240,7 +243,7 @@ class VoicesController(QObject):
 
     def _on_recorder_error(self, _error: QMediaRecorder.Error, text: str) -> None:
         _log.warning("Recording failed: %s", text)
-        self.notice.emit("The microphone couldn't be recorded. Check that Windows lets desktop apps use it.")
+        self.notice.emit("The microphone couldn't be recorded. " + _MICROPHONE_HINT)
         self._end_recording()
 
     def _end_recording(self) -> None:

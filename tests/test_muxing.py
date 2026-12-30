@@ -97,6 +97,15 @@ class TestAdd:
         assert output_ext(str(tmp_path / "in.m4a"), False) == ".mka"
 
 
+@pytest.mark.parametrize("name", ["in.mp4", "in.m4a"])
+def test_writing_tells_how_far_it_is(tmp_path, new_audio, name):
+    _write_media(tmp_path / name, video=name.endswith(".mp4"))
+    seen: list = []
+    write_media(str(tmp_path / name), _audio(new_audio), str(tmp_path / f"out{name[2:]}"),
+                progress=lambda done, total: seen.append(done / total))
+    assert seen == sorted(set(seen)) and len(seen) > 20 and seen[-1] == 1.0
+
+
 def test_cancel_leaves_no_output(tmp_path, new_audio):
     _write_media(tmp_path / "in.mp4")
     with pytest.raises(JobCancelled):

@@ -4,6 +4,8 @@ import os
 import sys
 from typing import Any
 
+import pytest
+
 import ccgen.utils.helpers as helpers_module
 from ccgen.utils.helpers import (
     ensure_dir,
@@ -91,6 +93,7 @@ class TestSafeStem:
     def test_multiple_dots_keeps_last_stripped(self):
         assert safe_stem("archive.tar.gz") == "archive.tar"
 
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows' paths")
     def test_windows_style_path(self):
         assert safe_stem("C:\\videos\\clip.mov") == "clip"
 

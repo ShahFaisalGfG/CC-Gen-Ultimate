@@ -220,6 +220,16 @@ class TestSavedLines:
         cues = [self.CUES[0], {**self.CUES[1], "text": "new."}, self.CUES[2]]
         assert self._speak(tmp_path, cues)[0] == ["new."]
 
+    def test_progress_counts_mostly_the_lines_that_are_spoken(self, tmp_path):
+        seen, parts = [], []
+        note = {"progress": lambda done, total: seen.append(done / total), "planned": lambda *plan: parts.append(plan)}
+        self._speak(tmp_path, **note)
+        assert parts == [(3, 3, 1.0)] and seen == pytest.approx([1 / 3, 2 / 3, 1.0])
+        seen.clear()
+        self._speak(tmp_path, [self.CUES[0], {**self.CUES[1], "text": "new."}, self.CUES[2]], **note)
+        assert parts[1][:2] == (1, 3) and 0.33 < parts[1][2] < 0.35
+        assert seen[0] < 0.05 and seen[1] > 0.95 and seen[2] == 1.0
+
     def test_another_try_speaks_that_line_again(self, tmp_path):
         self._speak(tmp_path)
         assert self._speak(tmp_path, tries=[0, 0, 1])[0] == ["three."]

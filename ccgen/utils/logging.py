@@ -16,6 +16,7 @@ from logging.handlers import QueueHandler, RotatingFileHandler
 from typing import Any, Callable, Optional
 
 from ccgen.config.defaults import AppInfo, LoggingDefaults
+from ccgen.system import settings_folder
 
 _FORMAT = "%(asctime)s [%(levelname)-8s] %(name)s: %(message)s"
 _LEVELS = {"critical": logging.WARNING, "all": logging.DEBUG}
@@ -62,8 +63,7 @@ def write_forwarded(values: dict[str, Any]) -> None:
 def get_logs_dir() -> str:
     """Return the logs directory path, creating it if needed."""
     if getattr(sys, "frozen", False):
-        appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-        logs_dir = os.path.join(appdata, AppInfo.APP_NAME, "logs")
+        logs_dir = os.path.join(settings_folder(AppInfo.APP_NAME), "logs")
     else:
         here = os.path.dirname(os.path.abspath(__file__))
         logs_dir = os.path.join(os.path.dirname(os.path.dirname(here)), "logs")

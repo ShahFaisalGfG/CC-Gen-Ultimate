@@ -73,10 +73,13 @@ class TestResolution:
         # A model chosen by hand runs whatever the pair, so its licence is always checked.
         assert profiles.translation_engines("nllb", "", "auto", "en") == {"nllb"}
 
-    def test_transliteration_is_neural_only_off_the_light_profile_and_where_a_model_exists(self):
+    def test_transliteration_is_neural_only_off_the_light_profile_and_where_its_model_is_better(self):
         assert profiles.transliteration_engine("auto", "light", "hi", "ur") == "rule"
         assert profiles.transliteration_engine("auto", "balanced", "hi", "ur") == "neural"
         assert profiles.transliteration_engine("auto", "quality", "roman", "hi") == "rule"
+        assert profiles.transliteration_engine("auto", "quality", "ur", "roman") == "rule"
+        assert profiles.transliteration_engine("auto", "quality", "roman", "ur") == "rule"
+        assert profiles.transliteration_engine("neural", "quality", "ur", "roman") == "neural"
         assert profiles.transliteration_engine("neural", "light", "hi", "ur") == "neural"
 
     def test_dubbing_clones_with_omnivoice_fast_except_on_maximum_quality(self):
@@ -95,6 +98,7 @@ class TestResolution:
             assert [feature for feature, _ in profiles.describe(profile)] == [
                 "Subtitle generation", "Translation", "Transliteration", "Dubbing",
             ]
+        assert dict(profiles.describe("quality"))["Transliteration"] == "Rule-based, and neural from Hindi or Punjabi to Urdu"
 
 
 class TestCustomProfile:

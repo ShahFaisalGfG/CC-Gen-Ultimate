@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from ccgen.api.app import app
 from ccgen.core.errors import disk_full_message
+from ccgen.system import SYSTEM_NAME
 
 _CATALOG = [
     {
@@ -180,7 +181,7 @@ class TestRemoveAsset:
         with patch("ccgen.api.services.asset_manager.asset_registry.delete_asset", side_effect=error):
             resp = client.delete("/assets/test:remove-fails")
         assert resp.status_code == 400
-        assert resp.json()["detail"].startswith("Windows didn't allow access to model.bin.")
+        assert resp.json()["detail"].startswith(f"{SYSTEM_NAME} didn't allow access to model.bin.")
 
     def test_an_unexplained_removal_failure_says_what_to_do(self, client):
         with patch(

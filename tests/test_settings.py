@@ -26,12 +26,11 @@ class TestGetSettingsFile:
         result = get_settings_file()
         assert result.endswith("settings.json")
 
-    def test_frozen_mode_uses_appdata(self, monkeypatch, tmp_path):
+    def test_the_installed_app_uses_the_user_s_folder(self, monkeypatch, user_folders):
         monkeypatch.setattr(settings_module.sys, "frozen", True, raising=False)
-        monkeypatch.setenv("APPDATA", str(tmp_path))
         result = get_settings_file()
-        assert result == str(tmp_path / "CC-Gen-Ultimate" / "settings.json")
-        assert (tmp_path / "CC-Gen-Ultimate").is_dir()
+        assert result == str(user_folders / "CC-Gen-Ultimate" / "settings.json")
+        assert (user_folders / "CC-Gen-Ultimate").is_dir()
 
 
 class TestLoadSettings:

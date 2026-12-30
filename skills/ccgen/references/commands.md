@@ -70,7 +70,7 @@ Writes `talk_ur.srt`. Videos and audio are transcribed first.
 |---|---|
 | `--from SCRIPT` | The script of the subtitles, or `auto` to take it from their language (without it, the saved one, or `auto` when that is the `--to` script): `roman`, `ur`, `hi`, `bn`, `gu`, `pa`, `ta`, `te`, `kn`, `ml`, `or`, `si`, `th`, `my` |
 | `--to SCRIPT` | The script to write in |
-| `--engine auto\|rule\|neural` | `rule` is fast; `neural` is better for Urdu, Roman Urdu, and Hindi |
+| `--engine auto\|rule\|neural` | `rule` is fast, and closest to how people write Urdu and Roman Urdu; `neural` is for Hindi or Punjabi to Urdu, slower, with a download |
 | `--subtitle-language LANG` | The language of subtitle files, when their names and text don't tell it (used with `--from auto`) |
 
 Writes `talk_tr_ur_roman.srt`. Speech is transcribed in its own script and converted from it; when it is already in the `--to` script, it is converted to the `--from` script instead.

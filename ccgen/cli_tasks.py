@@ -37,8 +37,8 @@ from ccgen.core.errors import describe, format_size
 from ccgen.core.jobs import step_title
 from ccgen.core.tasks.base import TaskResult, cancelled_result, failed_result, segment_event
 from ccgen.services.power import awake
+from ccgen.system import hold_app_marks, release_app_marks
 from ccgen.utils import asset_registry, workflow_presets
-from ccgen.utils.app_mutex import hold_app_mutexes, release_app_mutexes
 from ccgen.utils.helpers import duration_text, plural
 from ccgen.utils.leftovers import clear_leftovers
 from ccgen.utils.logging import get_log_file
@@ -76,12 +76,12 @@ def run_bodies(
     """Run job bodies one after another and report them; returns the exit status. `ended` adds its own
     words after the last one."""
     console_start(console, command, len(bodies))
-    hold_app_mutexes()  # the installers wait while ccgen works, as they do for the app
+    hold_app_marks()  # the installers wait while ccgen works, as they do for the app
     try:
         with awake():
             return _run_bodies(args, bodies, console, ended)
     finally:
-        release_app_mutexes()
+        release_app_marks()
 
 
 def task_options(args: argparse.Namespace, settings: dict[str, Any]) -> dict[str, Any]:
@@ -481,7 +481,7 @@ def _delete_models(ids: list[str], console: Console) -> int:
 
 def _download_models(ids: list[str], console: Console) -> int:
     done, failed = 0, 0
-    hold_app_mutexes()
+    hold_app_marks()
     try:
         for asset in ids:
             if _download_one(asset, console):
@@ -491,7 +491,7 @@ def _download_models(ids: list[str], console: Console) -> int:
     except KeyboardInterrupt:
         return _models_done(console, EXIT_STOPPED, done, failed, "Stopped. Run the command again to finish.")
     finally:
-        release_app_mutexes()
+        release_app_marks()
     return _models_done(console, EXIT_FAILED if failed else EXIT_OK, done, failed,
                         f"{done} downloaded" + (f", {failed} failed." if failed else "."))
 

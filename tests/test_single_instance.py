@@ -1,7 +1,6 @@
 # test_single_instance.py - a later launch hands its files to the open window
 
 import json
-import msvcrt
 import os
 import subprocess
 import sys
@@ -12,6 +11,7 @@ import shiboken6
 from PySide6.QtCore import QByteArray, QCoreApplication, QMetaMethod
 from PySide6.QtNetwork import QLocalSocket
 
+from ccgen.system import channel
 from ccgen.utils import single_instance
 from ccgen.utils.launch import LaunchRequest, parse_arguments
 from ccgen.utils.single_instance import SingleInstance
@@ -134,7 +134,7 @@ class TestParseArguments:
         assert parse_arguments([str(tmp_path)]).paths == (str(tmp_path),)
 
 
-# ── The pipe between launches ────────────────────────────────────────────────
+# ── The channel between launches ────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -205,6 +205,15 @@ def _delivered(window: subprocess.Popen) -> dict:
     return json.loads(out.strip().splitlines()[-1])
 
 
+def _system_handle(fd: int) -> int:
+    """What Qt gives for a connection: a handle on Windows, elsewhere the descriptor itself."""
+    if sys.platform != "win32":
+        return fd
+    import msvcrt
+
+    return msvcrt.get_osfhandle(fd)
+
+
 class _FakeSocket:
     """A later launch's connection holding one request, whose answer can't be seen going out."""
 
@@ -225,13 +234,15 @@ class _FakeSocket:
         return False
 
 
-class TestNames:
-    def test_pipe_and_mutex_names_belong_to_this_user_and_session(self, qapp):
-        sid = single_instance._own_sid()
+class TestAddress:
+    def test_the_channel_belongs_to_this_user(self, qapp):
         instance = SingleInstance()
-        assert sid.startswith("S-1-")
-        assert instance._pipe_name == f"CC-Gen-Ultimate-{sid}-{single_instance._session_id()}"
-        assert instance._mutex_name == f"Local\\CC-Gen-Ultimate-instance-{sid}"
+        account = channel.own_account()
+        assert account and instance._account == account
+        if sys.platform == "win32":
+            assert account.startswith("S-1-") and instance._address.startswith(f"CC-Gen-Ultimate-{account}-")
+        else:
+            assert os.stat(os.path.dirname(instance._address)).st_mode & 0o077 == 0
 
 
 class TestDelivery:
@@ -258,7 +269,7 @@ class TestDelivery:
         window.attach()
         request = LaunchRequest("translate", ("C:\\one.srt",))
         reading, writing = os.pipe()
-        sock = _FakeSocket(request.encode(), msvcrt.get_osfhandle(reading))
+        sock = _FakeSocket(request.encode(), _system_handle(reading))
         if not connected:
             os.close(writing)
         window._inboxes[sock] = bytearray()
@@ -278,7 +289,7 @@ class TestFallbacks:
 
     def test_an_unanswered_launch_opens_its_own_window(self, make_instance, run_script, monkeypatch):
         sender = make_instance()
-        silent = run_script(_SILENT_WINDOW, sender._pipe_name)
+        silent = run_script(_SILENT_WINDOW, sender._address)
         assert silent.stdout is not None and silent.stdout.readline().strip() == "listening"
         monkeypatch.setattr(single_instance, "_ANSWER_MS", 300)
         assert sender.try_forward(LaunchRequest("", ("C:\\a.mp4",))) is False
@@ -289,7 +300,7 @@ class TestFallbacks:
         window = make_instance()
         assert window.try_forward(LaunchRequest()) is False and window._server is not None
         sender = QLocalSocket()
-        sender.connectToServer(window._pipe_name)
+        sender.connectToServer(window._address)
         assert sender.waitForConnected(2000)
         window._server.waitForNewConnection(2000)
         (accepted,) = window._server.findChildren(QLocalSocket)
@@ -308,7 +319,7 @@ class TestFallbacks:
         window = SingleInstance(prefix)
         assert window.try_forward(LaunchRequest()) is False and window._server is not None
         sender = QLocalSocket()
-        sender.connectToServer(window._pipe_name)
+        sender.connectToServer(window._address)
         assert sender.waitForConnected(2000)
         window._server.waitForNewConnection(2000)
         (accepted,) = window._server.findChildren(QLocalSocket)
@@ -328,3 +339,14 @@ class TestFallbacks:
         second = make_instance()
         assert second.try_forward(LaunchRequest()) is False
         assert second._server is not None and second._server.isListening()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a pipe goes with its window")
+def test_a_window_that_ended_by_force_leaves_the_name_free(make_instance, run_script, prefix):
+    window = _open_window(run_script, prefix, 1)
+    window.kill()
+    window.wait()
+    instance = make_instance()
+    assert os.path.exists(instance._address)
+    assert instance.try_forward(LaunchRequest()) is False
+    assert instance._server is not None and instance._server.isListening()

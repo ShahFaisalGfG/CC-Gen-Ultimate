@@ -1,11 +1,8 @@
-# app_ctrl.py - main window controller (theme and Windows' animation setting, app info, desktop
+# app_ctrl.py - main window controller (theme and the system's animation setting, app info, desktop
 # shell actions, logs, taskbar, notifications)
 
-import ctypes
 import logging
 import os
-import winreg
-from ctypes import wintypes
 from typing import Optional
 
 from PySide6.QtCore import Property, QObject, QPoint, QRect, Qt, QUrl, Signal, Slot
@@ -15,6 +12,7 @@ from ccgen.config.defaults import AppInfo, UpdateInfo
 from ccgen.core.errors import missing_file_message
 from ccgen.services.power import keep_awake
 from ccgen.services.taskbar import ERROR, INDETERMINATE, NORMAL, PAUSED, TaskbarProgress
+from ccgen.system.desktop import animations_on, show_in_folder, system_theme
 from ccgen.utils.helpers import to_local_path
 from ccgen.utils.logging import clear_logs, get_log_file, get_logs_dir
 from ccgen.utils.settings import load_settings, save_settings
@@ -23,58 +21,6 @@ _log = logging.getLogger(__name__)
 
 # setTaskbarProgress's states, as the taskbar button shows them; "none" clears the button.
 _TASKBAR_STATES = {"normal": NORMAL, "paused": PAUSED, "error": ERROR, "indeterminate": INDETERMINATE}
-
-# "Show in folder" goes through the shell. Starting explorer.exe by name would let Windows find an
-# explorer.exe in the app's folder or the current folder first, and "/select," breaks on commas.
-_shell32 = ctypes.WinDLL("shell32")
-_shell32.ILCreateFromPathW.argtypes = [wintypes.LPCWSTR]
-_shell32.ILCreateFromPathW.restype = ctypes.c_void_p
-_shell32.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, wintypes.DWORD]
-_shell32.SHOpenFolderAndSelectItems.restype = ctypes.HRESULT  # raises OSError for a failure code
-_shell32.ILFree.argtypes = [ctypes.c_void_p]
-_shell32.ILFree.restype = None
-
-# SystemParametersInfoW: whether Windows animates (Settings > Accessibility > Visual effects >
-# Animation effects).
-_SPI_GETCLIENTAREAANIMATION = 0x1042
-_user32 = ctypes.WinDLL("user32")
-_user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
-_user32.SystemParametersInfoW.restype = wintypes.BOOL
-
-
-def _detect_system_theme() -> str:
-    """Read the Windows registry to determine the current light or dark app mode."""
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        ) as key:
-            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-        return "light" if value == 1 else "dark"
-    except OSError:
-        return "light"
-
-
-def _system_animations() -> bool:
-    """False while Windows' Animation effects setting is off; the app's controls then don't move."""
-    enabled = wintypes.BOOL(1)
-    if not _user32.SystemParametersInfoW(_SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(enabled), 0):
-        return True
-    return bool(enabled.value)
-
-
-def _select_in_explorer(path: str) -> None:
-    """Open File Explorer at the file's folder with the file selected; raises OSError on failure.
-
-    The shell call needs COM, which Qt has already initialised on the GUI thread.
-    """
-    item = _shell32.ILCreateFromPathW(path)
-    if not item:
-        raise OSError(f"File Explorer can't find {path}")
-    try:
-        _shell32.SHOpenFolderAndSelectItems(item, 0, None, 0)
-    finally:
-        _shell32.ILFree(item)
 
 
 class AppController(QObject):
@@ -94,7 +40,7 @@ class AppController(QObject):
         super().__init__(parent)
         self._preference = str(load_settings().get("ui", {}).get("theme", "system"))
         self._theme = self._resolve(self._preference)
-        self._animations = _system_animations()
+        self._animations = animations_on()
         self._window: Optional[QWindow] = None
         self._taskbar: Optional[TaskbarProgress] = None
 
@@ -107,7 +53,7 @@ class AppController(QObject):
 
     @Property(bool, notify=animationsChanged)
     def animations(self) -> bool:
-        """False while Windows' Animation effects setting is off (Theme.motion follows it)."""
+        """False while the system's animations are turned off (Theme.motion follows it)."""
         return self._animations
 
     @Property(str, constant=True)
@@ -149,10 +95,10 @@ class AppController(QObject):
 
     @Slot()
     def detectTheme(self) -> None:
-        """Follow a Windows light/dark switch while the theme preference is 'system', and Windows'
-        Animation effects setting (read again when a window regains focus)."""
+        """Follow the system's light/dark switch while the theme preference is 'system', and its animation
+        setting (read again when a window regains focus)."""
         self._set_theme(self._resolve(self._preference))
-        animations = _system_animations()
+        animations = animations_on()
         if animations != self._animations:
             self._animations = animations
             self.animationsChanged.emit()
@@ -236,7 +182,7 @@ class AppController(QObject):
 
     @Slot(str)
     def openFolder(self, path: str) -> None:
-        """Open a folder in File Explorer, or say (notice) that it isn't there any more."""
+        """Open a folder in the file manager, or say (notice) that it isn't there any more."""
         if not path:
             return
         if not os.path.isdir(path):
@@ -246,21 +192,21 @@ class AppController(QObject):
 
     @Slot(str)
     def revealFile(self, path: str) -> None:
-        """Open File Explorer with the given file selected, or say (notice) that it isn't there any more."""
+        """Open the file manager with the given file selected, or say (notice) that it isn't there any more."""
         if not path:
             return
         if not os.path.exists(path):
             self.notice.emit(missing_file_message(path, queued=False))
             return
         try:
-            _select_in_explorer(os.path.normpath(path))
+            show_in_folder(os.path.normpath(path))
         except OSError:
-            _log.warning("Could not reveal %s in Explorer", path, exc_info=True)
+            _log.warning("Could not show %s in its folder", path, exc_info=True)
             self.openFolder(os.path.dirname(path))
 
     @Slot(str, result=str)
     def localPath(self, url: str) -> str:
-        """Convert a file:// URL from a QML dialog into a local Windows path."""
+        """Convert a file:// URL from a QML dialog into a local path."""
         return to_local_path(url)
 
     @Slot(str)
@@ -291,7 +237,7 @@ class AppController(QObject):
     @staticmethod
     def _resolve(preference: str) -> str:
         """Map a theme preference to the concrete 'light' or 'dark' theme."""
-        return _detect_system_theme() if preference not in ("light", "dark") else preference
+        return system_theme() if preference not in ("light", "dark") else preference
 
     def _set_theme(self, theme: str) -> None:
         """Store the resolved theme and notify QML when it changed."""

@@ -1,6 +1,6 @@
 # model_files.py - download, prepare, and remove CTranslate2 translation models
 #
-# Each model lives in its own folder under %LOCALAPPDATA%\CC-Gen-Ultimate\translation. Repos
+# Each model lives in its own folder in "translation" in the app's local folder. Repos
 # that already hold a CTranslate2 model (NLLB, MADLAD) are downloaded as they are, and Hy-MT2 is
 # a single GGUF file for llama.cpp. OPUS-MT
 # publishes Transformers checkpoints, so after downloading one it is converted once to an 8-bit
@@ -18,6 +18,7 @@ from huggingface_hub import hf_hub_download, list_repo_files, snapshot_download
 
 from ccgen.config.defaults import AppInfo
 from ccgen.config.translation_models import MEANING_MODEL, Ct2Model, GgufModel
+from ccgen.system import local_folder
 from ccgen.utils.callbacks import emit_status
 from ccgen.utils.download_progress import download_progress, retry_hf_load
 from ccgen.utils.files import write_json
@@ -35,8 +36,7 @@ _WEIGHTS = ("model.safetensors", "pytorch_model.bin")
 
 def translation_root() -> str:
     """Folder holding every downloaded CTranslate2 translation model and the meaning check."""
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return os.path.join(base, AppInfo.APP_NAME, "translation")
+    return os.path.join(local_folder(AppInfo.APP_NAME), "translation")
 
 
 def model_folder(key: str) -> str:
@@ -131,7 +131,8 @@ def folder_size(key: str) -> int:
 
 def _download_and_convert(model: Ct2Model, status_cb: StatusCb, progress_cb: ProgressCb) -> None:
     """Fetch an OPUS-MT checkpoint, convert it to an 8-bit CTranslate2 model, drop the weights."""
-    import ctranslate2  # the converter pulls in torch and transformers, only needed here
+    # It pulls in torch and transformers, only needed here; named in full, so that a build takes it along.
+    from ctranslate2.converters import TransformersConverter
 
     source = os.path.join(model_folder(model.key), _SOURCE)
     files = retry_hf_load(lambda: list_repo_files(model.repo, revision=model.revision))
@@ -144,7 +145,7 @@ def _download_and_convert(model: Ct2Model, status_cb: StatusCb, progress_cb: Pro
         ))
     emit_status(status_cb, f"Preparing translation model ({model.label}), once only...")
     target = os.path.join(model_folder(model.key), _CT2)
-    ctranslate2.converters.TransformersConverter(source).convert(target, quantization="int8", force=True)
+    TransformersConverter(source).convert(target, quantization="int8", force=True)
     os.remove(os.path.join(source, weights))
     shutil.rmtree(os.path.join(source, ".cache"), ignore_errors=True)
 

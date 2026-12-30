@@ -1,5 +1,6 @@
 # defaults.py - application defaults and supported options for CC-Gen-Ultimate
 
+import sys
 from typing import Any
 
 
@@ -7,6 +8,7 @@ class AppInfo:
     """Application metadata."""
 
     APP_NAME = "CC-Gen-Ultimate"
+    CLI_NAME = "ccgen"
     APP_VERSION = "1.0.0"
     APP_AUTHOR = "Shah Faisal"
     APP_DESCRIPTION = "Offline subtitle generation, translation, transliteration, and dubbing"
@@ -122,7 +124,9 @@ class ModelRepos:
     ZONOS_SIZE_BYTES = 1_997_229_088
     LLAMA_RELEASE = "https://github.com/ggml-org/llama.cpp/releases/download/b13689"
     LLAMA_FILE = ("llama-b13689-bin-win-cpu-x64.zip", 27_771_354,
-                  "31a6fbf02585597785f319d1b2a2a28e23af658fb9e9bd67637d7ce36463ed03")
+                  "31a6fbf02585597785f319d1b2a2a28e23af658fb9e9bd67637d7ce36463ed03") if sys.platform == "win32" else (
+                  "llama-b13689-bin-ubuntu-x64.tar.gz", 24_821_379,
+                  "f84fd92b0566fde76df8951272fa713927506731fb66cfcd00d5c975467a668f")
     # Speaker vectors that tell voices apart for the engines without a speaker encoder of their own.
     SPEAKER_VECTORS = "microsoft/wavlm-base-plus-sv"
     SPEAKER_VECTORS_REVISION = "feb593a6c23c1cc3d9510425c29b0a14d2b07b1e"
@@ -286,7 +290,7 @@ class TransliterationDefaults:
     ENGINES: list[tuple[str, str]] = [
         ("Automatic (recommended)", AUTO),
         ("Rule-based (fast, offline)", ENGINE_RULE),
-        ("Neural (higher quality)", ENGINE_NEURAL),
+        ("Neural (slower, with a download)", ENGINE_NEURAL),
     ]
 
     SCHEMES: list[tuple[str, str]] = [

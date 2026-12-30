@@ -147,7 +147,7 @@ jobs:
         shell: pwsh
         run: |
           . .\scripts\bundle.ps1
-          . .\scripts\app_meta.ps1
+          . .\scripts\common.ps1
           $meta = Get-AppMeta
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           New-Item -ItemType Directory -Path release -Force | Out-Null
@@ -188,9 +188,40 @@ jobs:
           path: dist\${{ steps.meta.outputs.APP_NAME }}\build.ini
           if-no-files-found: error
 
+  # The Linux packages for the processor, built and tested in a container whose Ubuntu 22.04 libraries are old enough
+  # for every distribution the app supports (scripts/linux/Dockerfile). The build runs the programs' own checks.
+  linux:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.inputs.tag }}
+
+      - name: Build the container
+        uses: ./.github/actions/retry
+        with:
+          run: docker build -f scripts/linux/Dockerfile -t ccgen-linux .
+
+      - name: Build the AppImage and the .deb
+        run: docker run --rm --init -v "$PWD:/src" ccgen-linux sh scripts/linux/build.sh
+
+      - name: Run tests
+        run: docker run --rm --init -v "$PWD:/src" ccgen-linux sh scripts/linux/test.sh
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: |
+            build/linux/*.AppImage
+            build/linux/*.deb
+          if-no-files-found: error
+
   # Publishes one GitHub Release with every edition's files once every build has passed.
   release:
-    needs: build
+    needs: [build, linux]
     runs-on: windows-2025
 
     steps:
@@ -253,8 +284,15 @@ jobs:
           python scripts/make_update_manifest.py --app $m.AppName --version $m.Version `
             --repo $env:GITHUB_REPOSITORY --out release\update.json @specs
           if ($LASTEXITCODE -ne 0) { throw "make_update_manifest.py failed (exit $LASTEXITCODE)" }
-          python scripts/sign_update.py release\update.json --expect ccgen\config\defaults.py
-          if ($LASTEXITCODE -ne 0) { throw "sign_update.py failed (exit $LASTEXITCODE)" }
+          # Linux has its own list: versions on Windows refuse one with a file they don't know.
+          python scripts/make_update_manifest.py --app $m.AppName --version $m.Version `
+            --repo $env:GITHUB_REPOSITORY --out release\update-linux.json `
+            --package "kind=portable-exe;edition=cpu;files=release\$($m.AppName)_$($m.Version)_cpu_x86_64.AppImage"
+          if ($LASTEXITCODE -ne 0) { throw "make_update_manifest.py failed for Linux (exit $LASTEXITCODE)" }
+          foreach ($manifest in "update.json", "update-linux.json") {
+            python scripts/sign_update.py release\$manifest --expect ccgen\config\defaults.py
+            if ($LASTEXITCODE -ne 0) { throw "sign_update.py failed for $manifest (exit $LASTEXITCODE)" }
+          }
 
       # Must use RELEASE_PAT (not GITHUB_TOKEN) - events fired by GITHUB_TOKEN
       # do not cascade into other workflows, so winget-release.yml would never trigger.

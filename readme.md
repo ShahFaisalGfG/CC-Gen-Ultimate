@@ -19,7 +19,7 @@ CC-Gen-Ultimate is a **free, open-source** desktop app that captions, translates
 
 > *Your media. Your machine. Your subtitles.*
 
-> **Status:** version 1.0.0 is the first Windows release (installers on GitHub Releases), with a [winget](#download--install) package to follow. See the [Roadmap](#roadmap) for what's next, including Linux, macOS, and Android.
+> **Status:** version 1.0.0 is the first release, for Windows and Linux (on GitHub Releases), with a [winget](#download--install) package to follow. See the [Roadmap](#roadmap) for what's next, including macOS and Android.
 
 ---
 
@@ -34,6 +34,7 @@ CC-Gen-Ultimate is a **free, open-source** desktop app that captions, translates
   - [Download \& Install](#download--install)
     - [Option 1 - Windows Package Manager (Coming Soon)](#option-1---windows-package-manager-coming-soon)
     - [Option 2 - Installers](#option-2---installers)
+    - [Option 3 - Linux](#option-3---linux)
     - [Updating](#updating)
   - [Quick Start](#quick-start)
     - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -185,6 +186,15 @@ Every edition runs Piper and Kokoro voices on any DirectX 12 GPU (NVIDIA, AMD, o
 
 Models download automatically on first use and stay on the PC, so nothing needs the internet afterwards. **Models** in the title bar lists them all with their sizes, download and remove buttons, and **Try again** for a download that failed; an interrupted download continues where it stopped.
 
+### Option 3 - Linux
+
+| Package | Best For |
+| --- | --- |
+| `ccgen_<version>_cpu_amd64.deb` | Ubuntu, Debian, Linux Mint, and others that use `apt` |
+| `CC-Gen-Ultimate_<version>_cpu_x86_64.AppImage` | Every other distribution, without installing |
+
+Both need a 64-bit distribution from 2022 or later and run every model on the processor. [CC-Gen-Ultimate on Linux](docs/linux.md) has the details.
+
 ### Updating
 
 CC-Gen-Ultimate updates itself. Once a day it asks GitHub whether a newer version is out; an installed copy downloads the update for its own edition in the background and installs it when you close the app (an all-users install asks for administrator approval first). When the release's bundled runtime (PyTorch, CUDA, and the other libraries) matches the installed one, the update is a patch of tens of megabytes instead of the whole installer. Before anything runs, the update's publisher signature and the SHA-256 checksum of every file are checked. **Restart now** in the notice installs at once; a running job is never cut short. On mobile data or another metered connection, the download waits until you're off it, unless **Update on metered connections** is on; **Update** in the notice still downloads it there. The portable folder shows a link to the new release instead. Checking and installing can each be turned off in **Settings > Updates**.
@@ -295,9 +305,9 @@ Still stuck? [Open an issue](https://github.com/ShahFaisalGfG/CC-Gen-Ultimate/is
 
 | Target | Plan |
 |---|---|
-| **v1.0.0** | Initial Windows release - system & user Inno Setup installers on GitHub Releases |
+| **v1.0.0** | Initial release on GitHub Releases - system & user installers for Windows, and an AppImage and a `.deb` for Linux |
 | **Shortly after** | `winget` package submission, once the standard installer fits in one file under GitHub's 2 GiB limit |
-| **Later** | Linux packages (Flatpak / AppImage) |
+| **Later** | A Linux package for NVIDIA GPUs |
 | **Later** | macOS package (`.dmg` / Homebrew) |
 | **Later** | Android release |
 
@@ -312,6 +322,7 @@ CC-Gen-Ultimate is a Python 3.12 app with a PySide6 + QML interface. Contributio
 - [How It Works](docs/how-it-works.md) - the steps of each goal, the performance profiles, and every model, language, and voice
 - [Settings](docs/settings.md) - every setting, its key, and its default
 - [Command Line](docs/command-line.md) - `ccgen` examples, output, and the Agent Skill; the full reference is [commands.md](skills/ccgen/references/commands.md)
+- [CC-Gen-Ultimate on Linux](docs/linux.md) - packages, the command, and where the files are
 - [Development](docs/development.md) - running from source, tests and checks, building installers, and contributing
 - [Troubleshooting](docs/troubleshooting.md) - every known problem and its fix
 

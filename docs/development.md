@@ -59,6 +59,20 @@ An installer that would pass GitHub's 2 GiB limit is compiled as a small exe wit
 
 The PyInstaller options live in `scripts/bundle.ps1`, shared by every build script and the release workflow. The installers' folder holds two executables sharing one `_internal` folder: `CC-Gen-Ultimate.exe` and the console `ccgen.exe` (`scripts/add_cli_exe.py` adds it to the spec), and each build checks that `ccgen --version` and `ccgen skill show` run. Every exe the build makes, the installers, and the Explorer extension `ccgen_shell.dll` carry CC-Gen-Ultimate's name as their product name and the version from `pyproject.toml`, as code signing requires. After bundling, each build runs the app with `--self-test`, which imports every engine, loads the native libraries, decodes a short audio clip, loads the dubbing voices' pronunciation data and dictionaries, starts the local API and the engine process, and compiles every QML screen. It also lists the GPUs each runtime can use. A module or DLL missing from the bundle stops the build with a report instead of reaching users. You can run the same check on any build yourself: `CC-Gen-Ultimate.exe --self-test report.txt`.
 
+## Building for Linux
+
+The Linux packages are built and tested in a container with Ubuntu 22.04's libraries, so they run on every distribution the app supports. With Docker, from the project's folder:
+
+```bash
+docker build -f scripts/linux/Dockerfile -t ccgen-linux .
+docker run --rm --init -v "$PWD:/src" ccgen-linux sh scripts/linux/build.sh   # the AppImage and the .deb, in build/linux
+docker run --rm --init -v "$PWD:/src" ccgen-linux sh scripts/linux/test.sh    # the tests, as an ordinary user
+```
+
+What differs between the systems is in `ccgen/system/` and in the services named `*_windows.py` and `*_linux.py`. `scripts/linux/CC-Gen-Ultimate.spec` lists what the Linux build collects and `scripts/bundle.ps1` what the Windows build does; `tests/test_build_lists.py` keeps them the same.
+
+## Icons
+
 Every icon size and `CCGenUltimate.ico` are drawn by `scripts/make_icons.py`; after changing it, run `python scripts/make_icons.py` to regenerate them.
 
 ## Contributing

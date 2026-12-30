@@ -6,7 +6,8 @@ import os
 import sys
 from typing import Any
 
-from ccgen.config.defaults import AUTO, SETTINGS_VERSION, DubbingDefaults, get_default_settings
+from ccgen.config.defaults import AUTO, SETTINGS_VERSION, AppInfo, DubbingDefaults, get_default_settings
+from ccgen.system import local_folder, settings_folder
 from ccgen.utils.files import read_json, replace_file
 
 _log = logging.getLogger(__name__)
@@ -26,8 +27,7 @@ def get_settings_file() -> str:
     """Return path to settings.json, creating the app data dir if needed."""
     try:
         if getattr(sys, "frozen", False):
-            appdata = os.environ.get("APPDATA") or os.path.expanduser("~")
-            data_dir = os.path.join(appdata, "CC-Gen-Ultimate")
+            data_dir = settings_folder(AppInfo.APP_NAME)
             os.makedirs(data_dir, exist_ok=True)
             return os.path.join(data_dir, "settings.json")
     except Exception:
@@ -39,12 +39,11 @@ def get_settings_file() -> str:
 def get_updates_dir() -> str:
     """Where downloaded updates wait to be installed.
 
-    %LOCALAPPDATA%\\CC-Gen-Ultimate\\updates, which stays on this PC instead of roaming with the
-    profile (an update can be gigabytes); from source, the project's build folder.
+    In the app's local folder, which stays on this PC instead of roaming with the profile (an update can
+    be gigabytes); from source, the project's build folder.
     """
     if getattr(sys, "frozen", False):
-        local = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-        return os.path.join(local, "CC-Gen-Ultimate", "updates")
+        return os.path.join(local_folder(AppInfo.APP_NAME), "updates")
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(os.path.dirname(os.path.dirname(here)), "build", "updates")
 

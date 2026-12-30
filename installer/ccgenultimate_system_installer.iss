@@ -20,6 +20,10 @@
   ; Set by the build scripts for GPU-specific builds (e.g. "_intel_gpu"); empty for the main build.
   #define MyGpuSuffix ""
 #endif
+#ifndef MyCompression
+  ; The installer test packs faster (.github/workflows/installers.yml).
+  #define MyCompression "lzma2/ultra64"
+#endif
 #ifndef MyAppExeName
   #define MyAppExeName "CC-Gen-Ultimate.exe"
 #endif
@@ -48,7 +52,7 @@ OutputDir=..\build\installer
 OutputBaseFilename={#MyAppName}_{#MyAppVersion}{#MyGpuSuffix}_system_installer
 SetupIconFile={#IconsDir}\CCGenUltimate.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-Compression=lzma2/ultra64
+Compression={#MyCompression}
 SolidCompression=yes
 WizardStyle=modern
 WizardSizePercent=110,120

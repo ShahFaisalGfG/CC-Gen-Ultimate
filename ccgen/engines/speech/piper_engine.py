@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 
 import numpy as np
-from piper import PiperVoice, SynthesisConfig
-from piper.config import PiperConfig
+from piper_tts import PiperVoice, SynthesisConfig
+from piper_tts.config import PiperConfig
 
 from ccgen.engines.devices import onnx_session
 from ccgen.engines.model_cache import ModelCache

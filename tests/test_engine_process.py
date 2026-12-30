@@ -48,18 +48,19 @@ def test_a_crash_starts_the_engines_again_at_the_same_address(start, caplog):
     address, first = engines.base_url, _pid(engines)
     with pytest.raises(OSError):
         urllib.request.urlopen(address + "/crash", timeout=5)
-    _wait(lambda: not psutil.pid_exists(first))
+    _wait(lambda: "stopped unexpectedly (exit code 3)" in caplog.text)
+    assert not psutil.pid_exists(first)
     assert engines.wait_ready(30)
     assert engines.base_url == address and _pid(engines) != first
-    assert "stopped unexpectedly (exit code 3)" in caplog.text
 
 
-def test_stopping_ends_the_process_for_good(start):
+def test_stopping_ends_the_process_for_good(start, caplog):
     engines = start(fake_engines.serve)
     assert engines.wait_ready(30)
     process = psutil.Process(_pid(engines))
     engines.stop()
     process.wait(timeout=5)  # raises while it still runs
+    assert "didn't end in time" not in caplog.text
     engines.start()  # a restart that was already under way when the app closed
     assert not engines._process.is_alive()
 

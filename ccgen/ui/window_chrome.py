@@ -21,6 +21,7 @@ import logging
 import sys
 from ctypes import wintypes
 from dataclasses import dataclass, field
+from typing import Any
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, QRectF, Property, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QWindow
@@ -118,6 +119,8 @@ def _windows_build() -> int:
 
 def _transparency_effects() -> bool:
     """Windows' Settings > Personalization > Colors > Transparency effects."""
+    if sys.platform != "win32":
+        return False
     try:
         import winreg
 
@@ -162,6 +165,8 @@ class WindowChrome(QObject, QAbstractNativeEventFilter):
     changed = Signal()
     # Maximize's hover and press while Windows owns it (HTMAXBUTTON): (window, hovered, pressed).
     maximizeButton = Signal(QObject, bool, bool)
+    _user32: Any  # Windows only
+    _dwm: Any
 
     def __init__(self, parent: QObject | None = None) -> None:
         QObject.__init__(self, parent)
@@ -169,7 +174,7 @@ class WindowChrome(QObject, QAbstractNativeEventFilter):
         self._frames: dict[int, _Frame] = {}
         self._active = supported()
         self._mica = mica_available()
-        if self._active:
+        if self._active and sys.platform == "win32":
             self._user32 = ctypes.windll.user32
             self._dwm = ctypes.windll.dwmapi
             self._user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
@@ -304,6 +309,8 @@ class WindowChrome(QObject, QAbstractNativeEventFilter):
 
     def _hidden_taskbar_edge(self, hwnd: int) -> int:
         """The edge of this window's screen where a hidden (auto-hide) taskbar waits, or -1."""
+        if sys.platform != "win32":
+            return -1
         shell32 = ctypes.windll.shell32
         data = _APPBARDATA(cbSize=ctypes.sizeof(_APPBARDATA))
         if not shell32.SHAppBarMessage(_ABM_GETSTATE, ctypes.byref(data)) & _ABS_AUTOHIDE:

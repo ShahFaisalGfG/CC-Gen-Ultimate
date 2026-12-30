@@ -1,9 +1,10 @@
 # test_app_ctrl.py - the window area the shared AppWindow component asks the app controller for,
-# "Show in folder" going through the shell, what a moved file says, the log and the clipboard,
+# "Show in folder" going to the file manager, what a moved file says, the log and the clipboard,
 # taskbar progress, and notifications while the app is in the background
 
 import inspect
 import os
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -14,6 +15,7 @@ from ccgen.controllers import app_ctrl
 from ccgen.controllers.app_ctrl import AppController
 from ccgen.core.errors import missing_file_message
 from ccgen.services.taskbar import ERROR, INDETERMINATE, NORMAL, PAUSED
+from ccgen.system.desktop import show_in_folder
 
 
 class _TwoScreens:
@@ -49,7 +51,7 @@ def controller(monkeypatch):
     if QCoreApplication.instance() is None:
         QCoreApplication([])
     monkeypatch.setattr(app_ctrl, "load_settings", lambda: {})
-    monkeypatch.setattr(app_ctrl, "_detect_system_theme", lambda: "light")
+    monkeypatch.setattr(app_ctrl, "system_theme", lambda: "light")
     monkeypatch.setattr(app_ctrl, "QGuiApplication", _TwoScreens)
     return AppController()
 
@@ -63,30 +65,27 @@ class TestAvailableGeometry:
         assert controller.availableGeometry(-5000, 200) == QRect(0, 0, 1920, 1040)
 
 
-def test_controls_stop_moving_when_windows_animations_are_off(controller, monkeypatch):
-    """Theme.motion follows Windows' Animation effects, read again when a window regains focus."""
-    assert isinstance(app_ctrl._system_animations(), bool)  # Windows' own setting reads without error
-    monkeypatch.setattr(app_ctrl, "_system_animations", lambda: True)
+def test_controls_stop_moving_when_the_systems_animations_are_off(controller, monkeypatch):
+    """Theme.motion follows the system's setting, read again when a window regains focus."""
+    assert isinstance(app_ctrl.animations_on(), bool)  # the PC's own setting reads without error
+    monkeypatch.setattr(app_ctrl, "animations_on", lambda: True)
     controller.detectTheme()
     assert controller.animations
     changes: list[bool] = []
     controller.animationsChanged.connect(lambda: changes.append(controller.animations))
-    monkeypatch.setattr(app_ctrl, "_system_animations", lambda: False)
+    monkeypatch.setattr(app_ctrl, "animations_on", lambda: False)
     controller.detectTheme()
     controller.detectTheme()
     assert changes == [False] and not controller.animations
 
 
 class TestRevealFile:
-    """The shell selects the file; no program is started by name, which Windows would look up in
-    the app's own folder and the current folder first."""
-
     @pytest.fixture
-    def shell(self, monkeypatch):
-        fake = MagicMock()
-        fake.ILCreateFromPathW.return_value = 1234
-        monkeypatch.setattr(app_ctrl, "_shell32", fake)
-        return fake
+    def shown(self, monkeypatch):
+        """The files the file manager was asked to select."""
+        files: list[str] = []
+        monkeypatch.setattr(app_ctrl, "show_in_folder", files.append)
+        return files
 
     @pytest.fixture
     def opened(self, controller, monkeypatch):
@@ -94,51 +93,74 @@ class TestRevealFile:
         monkeypatch.setattr(controller, "openFolder", folders.append)
         return folders
 
-    def test_selects_the_file_in_explorer(self, controller, shell, opened, tmp_path):
-        target = tmp_path / "talk, final.mp4"  # a comma broke explorer's /select, argument
+    def test_selects_the_file(self, controller, shown, opened, tmp_path):
+        target = tmp_path / "talk, final.mp4"
         target.write_bytes(b"x")
         controller.revealFile(str(target))
-        shell.ILCreateFromPathW.assert_called_once_with(os.path.normpath(str(target)))
-        shell.SHOpenFolderAndSelectItems.assert_called_once_with(1234, 0, None, 0)
-        shell.ILFree.assert_called_once_with(1234)
-        assert opened == []
+        assert shown == [os.path.normpath(str(target))] and opened == []
 
-    def test_a_moved_file_says_so(self, controller, shell, opened, tmp_path):
+    def test_a_moved_file_says_so(self, controller, shown, opened, tmp_path):
         notices = _notices(controller)
         controller.revealFile(str(tmp_path / "movie_ur.srt"))
-        shell.ILCreateFromPathW.assert_not_called()
-        assert opened == []
+        assert shown == [] and opened == []
         assert notices == [missing_file_message(str(tmp_path / "movie_ur.srt"), queued=False)]
         assert notices[0].startswith("movie_ur.srt isn't there any more.")
 
-    def test_no_path_does_nothing(self, controller, shell, opened):
+    def test_no_path_does_nothing(self, controller, shown, opened):
         notices = _notices(controller)
         controller.revealFile("")
-        shell.ILCreateFromPathW.assert_not_called()
-        assert opened == [] and notices == []
+        assert shown == [] and opened == [] and notices == []
 
-    def test_a_shell_failure_opens_the_folder_instead(self, controller, shell, opened, tmp_path):
+    def test_a_file_manager_that_cant_opens_the_folder_instead(self, controller, opened, tmp_path, monkeypatch):
+        def refuse(_path: str) -> None:
+            raise OSError("not found")
+
+        monkeypatch.setattr(app_ctrl, "show_in_folder", refuse)
         target = tmp_path / "a.srt"
         target.write_bytes(b"x")
-        shell.SHOpenFolderAndSelectItems.side_effect = OSError("[WinError -2147024894] not found")
         controller.revealFile(str(target))
-        shell.ILFree.assert_called_once_with(1234)
         assert opened == [str(tmp_path)]
 
-    def test_no_shell_item_opens_the_folder_instead(self, controller, shell, opened, tmp_path):
-        target = tmp_path / "a.srt"
-        target.write_bytes(b"x")
-        shell.ILCreateFromPathW.return_value = None
-        controller.revealFile(str(target))
-        shell.SHOpenFolderAndSelectItems.assert_not_called()
-        assert opened == [str(tmp_path)]
 
-    def test_the_shell_functions_are_declared(self):
-        assert app_ctrl._shell32.SHOpenFolderAndSelectItems.restype is app_ctrl.ctypes.HRESULT
-        assert app_ctrl._shell32.ILCreateFromPathW.restype is app_ctrl.ctypes.c_void_p
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' shell")
+class TestExplorer:
+    """The shell selects the file; no program is started by name, which Windows would look up in
+    the app's own folder and the current folder first."""
+
+    @pytest.fixture
+    def shell(self, monkeypatch):
+        from ccgen.system import desktop_windows
+
+        fake = MagicMock()
+        fake.create.return_value = 1234
+        for name, call in (("_ILCreateFromPathW", fake.create), ("_SHOpenFolderAndSelectItems", fake.select),
+                           ("_ILFree", fake.free)):
+            monkeypatch.setattr(desktop_windows, name, call)
+        return fake
+
+    def test_selects_the_file_in_explorer(self, shell, tmp_path):
+        target = str(tmp_path / "talk, final.mp4")  # a comma broke explorer's /select, argument
+        show_in_folder(target)
+        shell.create.assert_called_once_with(target)
+        shell.select.assert_called_once_with(1234, 0, None, 0)
+        shell.free.assert_called_once_with(1234)
+
+    def test_a_failure_is_passed_on_with_the_item_freed(self, shell, tmp_path):
+        shell.select.side_effect = OSError("[WinError -2147024894] not found")
+        with pytest.raises(OSError):
+            show_in_folder(str(tmp_path / "a.srt"))
+        shell.free.assert_called_once_with(1234)
+
+    def test_a_file_the_shell_cant_find_is_a_failure(self, shell, tmp_path):
+        shell.create.return_value = None
+        with pytest.raises(OSError):
+            show_in_folder(str(tmp_path / "a.srt"))
+        shell.select.assert_not_called()
 
     def test_no_program_is_started_by_name(self):
-        source = inspect.getsource(app_ctrl)
+        from ccgen.system import desktop_windows
+
+        source = inspect.getsource(desktop_windows)
         assert "subprocess" not in source and "Popen" not in source and "os.system" not in source
 
 

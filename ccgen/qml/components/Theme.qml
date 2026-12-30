@@ -34,7 +34,7 @@ QtObject {
     // eighth, "quarter" a quarter, and "pulse" grows and springs back.
     readonly property var iconMotions: ({
         download: "dip", arrowDown: "dip",
-        chevronRight: "right", openExternal: "right", send: "right",
+        chevronRight: "right", openExternal: "right",
         arrowUp: "lift", folder: "lift", folderOpen: "lift",
         sync: "spin", refresh: "spin",
         settings: "turn", close: "quarter", cancel: "quarter", clear: "quarter",
@@ -114,12 +114,16 @@ QtObject {
     // ── Typography (pixel sizes) ─────────────────────────────────────────────
     // Windows 11's Segoe UI Variable in its optical sizes, as Windows draws its own text: Text for
     // body text, Small for captions and chips (open and sturdy at 10 to 12 px), Display for titles
-    // (tighter at 18 px and up). Windows 10 has plain Segoe UI for all three.
+    // (tighter at 18 px and up). Windows 10 has plain Segoe UI for all three, and Linux its
+    // desktop's own font.
     readonly property bool _variableFont: Qt.fontFamilies().indexOf("Segoe UI Variable Text") >= 0
-    readonly property string fontFamily: _variableFont ? "Segoe UI Variable Text" : "Segoe UI"
-    readonly property string fontFamilySmall: _variableFont ? "Segoe UI Variable Small" : "Segoe UI"
-    readonly property string fontFamilyDisplay: _variableFont ? "Segoe UI Variable Display" : "Segoe UI"
-    readonly property string fontFamilyMono: Qt.fontFamilies().indexOf("Cascadia Mono") >= 0 ? "Cascadia Mono" : "Consolas"
+    readonly property bool _windows: Qt.platform.os === "windows"
+    readonly property string _plainFont: _windows ? "Segoe UI" : Qt.application.font.family
+    readonly property string fontFamily: _variableFont ? "Segoe UI Variable Text" : _plainFont
+    readonly property string fontFamilySmall: _variableFont ? "Segoe UI Variable Small" : _plainFont
+    readonly property string fontFamilyDisplay: _variableFont ? "Segoe UI Variable Display" : _plainFont
+    readonly property string fontFamilyMono: !_windows ? "monospace"
+        : Qt.fontFamilies().indexOf("Cascadia Mono") >= 0 ? "Cascadia Mono" : "Consolas"
     // Windows 11's type ramp: caption 12, body 14, subtitle, title.
     readonly property int fontCaption: 12
     readonly property int fontBody: 14
@@ -176,6 +180,7 @@ QtObject {
     readonly property int focusTipTimeout: 5000
 
     // ── Icons (Segoe Fluent Icons on Windows 11, MDL2 Assets on Windows 10) ──
+    readonly property bool segoeIcons: _windows
     readonly property string iconFont: Qt.fontFamilies().indexOf("Segoe Fluent Icons") >= 0
         ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
     readonly property var icons: ({
@@ -217,7 +222,6 @@ QtObject {
         workflow: "",
         arrowUp: "",
         arrowDown: "",
-        send: "",
         speed: "",
         menu: "",
         home: "\uE80F",
@@ -244,8 +248,6 @@ QtObject {
     readonly property string fluentFilled: _fluentFilled.name
     // Their designs keep a margin inside the em that Segoe's fill, so they're drawn this much larger.
     readonly property real fluentScale: 1.25
-    // The filled form of a selectable icon that the two fonts lack and Segoe has.
-    readonly property var solidIcons: ({ home: "\uEA8A" })
     // An icon name and its glyphs, outlined and filled.
     readonly property var fluentIcons: ({
         mic: ["\uE7F9", "\uE807"],
@@ -258,6 +260,45 @@ QtObject {
         settings: ["\uF6A9", "\uF6B2"],
         speed: ["\uED9B", "\uED9B"],
         sync: ["\uF190", "\uF190"],
-        auto: ["\uE618", "\uE625"]
+        auto: ["\uE618", "\uE625"],
+        home: ["\uF480", "\uF487"],
+        // The rest are drawn from here on Linux only.
+        add: ["\uF109", "\uF109"],
+        folder: ["\uF418", "\uF41C"],
+        folderOpen: ["\uF42E", "\uF432"],
+        remove: ["\uEBD0", "\uEBCA"],
+        delete: ["\uF34C", "\uF34C"],
+        close: ["\uF369", "\uF369"],
+        cancel: ["\uF369", "\uF369"],
+        minimize: ["\uEBD0", "\uEBCA"],
+        maximize: ["\uE7EB", "\uE7F9"],
+        restore: ["\uEB96", "\uEB9F"],
+        download: ["\uF150", "\uF150"],
+        play: ["\uF605", "\uF60F"],
+        stop: ["\uF72A", "\uF742"],
+        check: ["\uF294", "\uF294"],
+        completed: ["\uF298", "\uF298"],
+        error: ["\uF3F1", "\uF3F0"],
+        warning: ["\uF869", "\uF881"],
+        video: ["\uF84C", "\uF864"],
+        audio: ["\uE854", "\uE862"],
+        page: ["\uF378", "\uF378"],
+        library: ["\uE762", "\uE770"],
+        more: ["\uE824", "\uE832"],
+        clear: ["\uF36D", "\uF36D"],
+        openExternal: ["\uF582", "\uF58C"],
+        refresh: ["\uF13D", "\uF13D"],
+        chevronDown: ["\uF2A3", "\uF2A3"],
+        chevronRight: ["\uF2B0", "\uF2B0"],
+        arrowUp: ["\uF19B", "\uF19B"],
+        arrowDown: ["\uF148", "\uF148"],
+        menu: ["\uF560", "\uF56A"],
+        pause: ["\uF5A1", "\uF5AB"],
+        volume: ["\uEB42", "\uEB4B"],
+        mute: ["\uEB4A", "\uEB53"],
+        edit: ["\uF3DD", "\uF3DC"],
+        save: ["\uF67F", "\uF689"],
+        person: ["\uF5BD", "\uF5C7"],
+        back: ["\uF15B", "\uF15B"]
     })
 }

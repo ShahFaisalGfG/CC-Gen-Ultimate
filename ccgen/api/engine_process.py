@@ -57,6 +57,7 @@ class EngineProcess:
         self._context = multiprocessing.get_context("spawn")
         self._process: Any = None
         self._pipe: Any = None
+        self._follower: Optional[threading.Thread] = None
         # Chosen here, so the window can open and send its first requests while the engines load.
         self._port = free_port()
         self._key = secrets.token_urlsafe(32)
@@ -81,8 +82,9 @@ class EngineProcess:
             )
             self._process.start()
             theirs.close()  # only the engines hold their end now, so it closes when they go
-            process, pipe = self._process, self._pipe
-        threading.Thread(target=self._follow, args=(process, pipe), name="ccgen-engine-pipe", daemon=True).start()
+            self._follower = threading.Thread(target=self._follow, args=(self._process, self._pipe),
+                                              name="ccgen-engine-pipe", daemon=True)
+            self._follower.start()
 
     def wait_ready(self, timeout: float = _START_TIMEOUT_S) -> bool:
         """Block until the engines answer. False when they didn't in time or can't start."""
@@ -118,21 +120,23 @@ class EngineProcess:
         """End the engines, giving running jobs a moment to save where they are."""
         with self._lock:
             self._stopping.set()
-            process, pipe = self._process, self._pipe
-        if process is not None and pipe is not None:
+            process, pipe, follower = self._process, self._pipe, self._follower
+        if process is not None and pipe is not None and follower is not None:
+            # The follower ends with the process. Linux tells only one of the threads that wait for a
+            # process that it ended, so this waits for the follower instead.
             if self._ready.is_set():
                 try:
                     pipe.send(_STOP)
                 except OSError:
                     _log.debug("The engines had already ended")
-                process.join(_STOP_WAIT_S + 1.0)
+                follower.join(_STOP_WAIT_S + 1.0)
             else:
                 process.kill()  # still loading, so nothing has to be saved
-                process.join(1.0)
-            if process.is_alive():
+                follower.join(1.0)
+            if follower.is_alive():
                 _log.warning("The engines didn't end in time and were closed")
                 process.kill()
-                process.join(1.0)
+                follower.join(1.0)
         try:
             os.unlink(self._crash_file)
         except OSError:
@@ -158,9 +162,10 @@ class EngineProcess:
         process.join()
         if self._stopping.is_set():
             return
+        answered = self._ready.is_set()
+        self._ready.clear()  # first of all: whoever asks from here on waits for the next start
         _log.error("The engines stopped unexpectedly (exit code %s). %s", process.exitcode, self._crash_report())
-        if self._ready.is_set():
-            self._ready.clear()
+        if answered:
             soon = time.monotonic() - self._ready_at < _SOON_S
             self._short_runs = self._short_runs + 1 if soon else 0
         else:

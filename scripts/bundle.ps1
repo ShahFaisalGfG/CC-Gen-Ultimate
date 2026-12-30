@@ -102,6 +102,11 @@ function Get-SpecArgs {
         # hooks\hook-PySide6.QtQml.py leaves out Qt WebEngine (about 200 MB the app never uses);
         # hooks\hook-TTS.py ships coqui-tts with its source files, which TorchScript reads.
         "--additional-hooks-dir", "$root\hooks",
+        # Linux's side of the modules that have one per system (tests\test_build_lists.py keeps this complete).
+        "--exclude-module", "ccgen.services.update_linux",
+        "--exclude-module", "ccgen.system.channel_linux",
+        "--exclude-module", "ccgen.system.desktop_linux",
+        "--exclude-module", "ccgen.system.linux",
         "--add-data",  "$root\ccgen\qml;ccgen\qml",
         "--add-data",  "$root\ccgen\assets;ccgen\assets",
         # The licence texts travel with the app, as the bundled GPL components require.
@@ -117,7 +122,7 @@ function Get-SpecArgs {
         "--collect-all",  "llama_cpp",
         # Dubbing: Piper's and Kokoro's eSpeak libraries and phoneme data, and the dictionaries
         # XTTS reads Japanese, Chinese, and Korean text with (hooks\hook-TTS.py collects XTTS).
-        "--collect-all",  "piper",
+        "--collect-all",  "piper_tts",
         "--collect-all",  "kokoro_onnx",
         "--collect-all",  "espeakng_loader",
         "--collect-all",  "fugashi",
@@ -218,7 +223,7 @@ function Write-BuildInfo {
     #>
     param(
         [Parameter(Mandatory)] [string]$BundleDir,
-        [Parameter(Mandatory)] [ValidateSet("cuda", "xpu", "legacy")] [string]$Gpu,
+        [Parameter(Mandatory)] [ValidateSet("cuda", "xpu", "legacy", "cpu")] [string]$Gpu,
         [string]$ExeName = "CC-Gen-Ultimate.exe"
     )
     python "$PSScriptRoot\runtime_id.py" $BundleDir --edition $Gpu --exe $ExeName
@@ -256,7 +261,8 @@ function Invoke-InstallerBuild {
         [Parameter(Mandatory)] [string]$IssFile,
         [Parameter(Mandatory)] [psobject]$Meta,
         [string]$Suffix = "",
-        [string]$OutputDir = "build\installer"
+        [string]$OutputDir = "build\installer",
+        [string]$Compression = "lzma2/ultra64"
     )
     $OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
     $defines = @(
@@ -265,6 +271,7 @@ function Invoke-InstallerBuild {
         "/DMyAppPublisher=$($Meta.Publisher)",
         "/DMyAppURL=$($Meta.Url)",
         "/DMyGpuSuffix=$Suffix",
+        "/DMyCompression=$Compression",
         "/O$OutputDir"
     )
     $script = [IO.Path]::GetFileNameWithoutExtension($IssFile) -replace '^ccgenultimate_', ''

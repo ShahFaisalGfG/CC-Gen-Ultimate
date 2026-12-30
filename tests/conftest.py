@@ -31,6 +31,14 @@ def _private_work_notes(_notes_folder, monkeypatch):
     monkeypatch.setattr(leftovers, "work_notes_dir", lambda: _notes_folder)
 
 
+@pytest.fixture
+def user_folders(tmp_path, monkeypatch):
+    """The user's own folders of either system, for settings and for data, moved into the test's folder."""
+    for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path))
+    return tmp_path
+
+
 @pytest.fixture(autouse=True)
 def _fresh_model_caches():
     """Clear the shared model caches so a model mocked in one test never leaks into another."""

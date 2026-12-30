@@ -1,19 +1,20 @@
 # app_dirs.py - where the app keeps its own work: projects and the user's saved voices
 #
-# Installed, both live in %LOCALAPPDATA%\CC-Gen-Ultimate, which stays on this PC (they can be
-# large). From source they live in the repository's build/local folder.
+# Installed, both live in the app's local folder (%LOCALAPPDATA%\CC-Gen-Ultimate, or on Linux
+# ~/.local/share/CC-Gen-Ultimate), which stays on this PC (they can be large). From source they live in
+# the repository's build/local folder.
 
 import os
 import sys
 
 from ccgen.config.defaults import AppInfo
+from ccgen.system import local_folder
 
 
 def local_data_dir() -> str:
     """The folder for data that stays on this PC."""
     if getattr(sys, "frozen", False):
-        local = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
-        return os.path.join(local, AppInfo.APP_NAME)
+        return local_folder(AppInfo.APP_NAME)
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(os.path.dirname(os.path.dirname(here)), "build", "local")
 

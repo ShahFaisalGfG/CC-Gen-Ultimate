@@ -82,7 +82,7 @@ class SpeechServer:
                 [*self._command, "--port", str(self._port)], self._output, {"LLAMA_API_KEY": self._key},
             )
         except OSError as error:
-            raise SpeechServerError(f"Windows couldn't start the speech server: {error}") from error
+            raise SpeechServerError(f"The speech server couldn't be started: {error}") from error
         # Ends the program when nothing uses this server any more, so its memory comes back.
         self.close = weakref.finalize(self, _end, self._process, self._output)
         deadline = time.monotonic() + _START_TIMEOUT_S

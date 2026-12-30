@@ -36,6 +36,8 @@ _LOUDEST = 0.99
 _RETAKES = 2
 # A line that doesn't fit at the fastest allowed speed may run this far into the next line's time.
 _MAX_DELAY_S = 1.0
+# How much longer speaking a line takes than reading one that is already spoken, for the progress.
+_SPOKEN_WORK = 50
 
 Progress = Optional[Callable[[int, int], None]]
 CancelCheck = Callable[[], bool]
@@ -106,6 +108,7 @@ def synthesize_track(
     end: Optional[float] = None,
     takes: Optional[TakeStore] = None,
     tries: Optional[list[int]] = None,
+    planned: Optional[Callable[[int, int, float], None]] = None,
 ) -> TrackReport:
     """Speak every sentence at its first cue's time and write the mono 16-bit track to `output_path`.
 
@@ -114,7 +117,8 @@ def synthesize_track(
     No speech runs past `end`, the media's length in seconds, where the dub track is cut.
     Notes name each sentence by its first subtitle's number.
     Lines already in `takes` aren't spoken again; `tries` counts, per cue, how often the user asked
-    for another try, which makes a line new.
+    for another try, which makes a line new. `planned` is told how many of how many lines this run speaks,
+    and which part of the whole work that is.
     """
     report = TrackReport()
     units = spoken_units(cues, speakers, language)
@@ -131,13 +135,14 @@ def synthesize_track(
         """A sentence's subtitle number as the user sees it; empty subtitles count too."""
         return cues[members[0]]["id"] + 1
 
-    # Progress counts the lines this run has to speak, not the ones it reuses.
-    waiting = [takes is None or not takes.holds(key) for key in keys]
+    work = [_SPOKEN_WORK if takes is None or not takes.holds(key) else 1 for key in keys]
+    if planned and work:
+        planned(work.count(_SPOKEN_WORK), len(work), sum(work) / (_SPOKEN_WORK * len(work)))
     with wave.open(output_path, "wb") as track:
         track.setnchannels(1)
         track.setsampwidth(2)
         track.setframerate(TRACK_RATE)
-        written = 0
+        written = done = 0
         for number, (members, text) in enumerate(units):
             if cancelled is not None and cancelled():
                 raise JobCancelled()
@@ -157,8 +162,9 @@ def synthesize_track(
                 track.writeframes(_to_pcm(clip))
                 written = start + clip.size
                 report.spoken += 1
-            if progress and waiting[number]:
-                progress(sum(waiting[: number + 1]), sum(waiting))
+            done += work[number]
+            if progress:
+                progress(done, sum(work))
     return report
 
 

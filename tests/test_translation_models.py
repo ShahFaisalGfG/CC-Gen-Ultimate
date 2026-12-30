@@ -255,17 +255,15 @@ class TestSpeechLength:
 
 
 class TestModelFiles:
-    def test_ready_only_with_a_matching_marker(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    def test_ready_only_with_a_matching_marker(self, user_folders):
         assert not model_files.is_ready("opus_mt-en-fr", "abc")
-        (tmp_path / "CC-Gen-Ultimate" / "translation" / "opus_mt-en-fr").mkdir(parents=True)
+        (user_folders / "CC-Gen-Ultimate" / "translation" / "opus_mt-en-fr").mkdir(parents=True)
         model_files._mark_ready("opus_mt-en-fr", "abc")
         assert model_files.is_ready("opus_mt-en-fr", "abc")
         assert not model_files.is_ready("opus_mt-en-fr", "newer")
 
-    def test_remove_stays_inside_the_translation_folder(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-        folder = tmp_path / "CC-Gen-Ultimate" / "translation" / "opus_mt-en-fr"
+    def test_remove_stays_inside_the_translation_folder(self, user_folders):
+        folder = user_folders / "CC-Gen-Ultimate" / "translation" / "opus_mt-en-fr"
         folder.mkdir(parents=True)
         (folder / "model.bin").write_bytes(b"x")
         model_files.remove_model("opus_mt-en-fr")

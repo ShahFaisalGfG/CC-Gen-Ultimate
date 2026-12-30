@@ -14,10 +14,12 @@ from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from ccgen.config.defaults import AppInfo
+from ccgen.system import ON_WINDOWS, hold_app_marks, release_app_marks, restore_environment
+from ccgen.system.desktop import QuitSignals, prepare_app
 from ccgen.ui.boot_thread import BootThread
 from ccgen.ui.splash_screen import SplashScreen
 from ccgen.ui.window_chrome import WindowChrome, mica_available
-from ccgen.utils.app_mutex import hold_app_mutexes
 from ccgen.utils.helpers import resource_path
 from ccgen.utils.launch import TAB_GOALS, WORKFLOW_TAB, LaunchRequest, parse_arguments
 from ccgen.utils.logging import configure_from_settings
@@ -258,11 +260,10 @@ def _update_config():
     -UpdateFeed) adds ccgen\\config\\update_staging.py, which points the feed at a test server with
     a test key; release builds never contain it.
     """
-    from ccgen.config.defaults import AppInfo, UpdateDefaults, UpdateInfo
+    from ccgen.config.defaults import UpdateDefaults, UpdateInfo
     from ccgen.controllers.update_ctrl import UpdaterConfig
     from ccgen.services.update_feed import UpdateSource
     from ccgen.services.update_install import STATE_FILE, SYSTEM
-    from ccgen.utils.app_mutex import release_app_mutexes
     from ccgen.utils.settings import get_settings_file, get_updates_dir
 
     try:
@@ -302,7 +303,7 @@ def _update_config():
         downloads_dir=get_updates_dir(),
         read_prefs=read_prefs,
         log=log,
-        release_locks=release_app_mutexes,
+        release_locks=release_app_marks,
         edition=edition,
         runtime_id=runtime_id,
         extra_args=extra_args,
@@ -317,6 +318,7 @@ def main() -> None:
     [REPORT_PATH]` instead verifies the build can load everything it needs and exits with 0 or 1
     (used by the release workflow on the frozen bundle).
     """
+    restore_environment()
     freeze_support()
     if _SELF_TEST_FLAG in sys.argv:
         from ccgen.utils.self_test import run_self_test
@@ -325,7 +327,8 @@ def main() -> None:
         sys.exit(run_self_test(sys.argv[index + 1] if index + 1 < len(sys.argv) else None))
     configure_from_settings(load_settings())
 
-    os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+    if ON_WINDOWS:
+        os.environ.setdefault("QT_QPA_PLATFORM", "windows")
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 
     # Material, with the app's own tooltip (ccgen/qml/CcgenStyle); found through the engine's import path.
@@ -333,19 +336,24 @@ def main() -> None:
     _log.debug("QML style set to CcgenStyle")
 
     app = QApplication(sys.argv)
+    app.setApplicationName(AppInfo.APP_NAME)
+    app.setDesktopFileName(AppInfo.CLI_NAME)  # the menu entry the window belongs to on Linux
+    prepare_app()
     launch = parse_arguments(sys.argv[1:])
     instance = SingleInstance()
     if instance.try_forward(launch):
         _log.info("Handed %d file(s) to the open CC-Gen-Ultimate window", len(launch.paths))
         sys.exit(0)
     _log.info("Starting CC-Gen-Ultimate")
-    hold_app_mutexes()  # the installers wait while CC-Gen-Ultimate runs
+    hold_app_marks()  # the installers wait while CC-Gen-Ultimate runs
     # Qt's automatic quit-on-last-window-closed can misfire the instant the
     # splash (a QWidget) closes while a QML window is the only one left open -
     # main.qml's root window quits explicitly on close instead (see main.qml).
     app.setQuitOnLastWindowClosed(False)
     startup = _Startup(app, instance, launch)
+    ending = QuitSignals(app.quit)
     code = app.exec()
+    ending.close()
     startup.shutdown()
     startup.install_update()
     sys.exit(code)

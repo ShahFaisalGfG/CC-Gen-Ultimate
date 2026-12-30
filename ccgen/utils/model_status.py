@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from argostranslate import settings as argos_settings
 from huggingface_hub import scan_cache_dir
+from huggingface_hub.errors import CacheNotFound
 
 from ccgen.config.defaults import ModelRepos
 
@@ -22,6 +23,8 @@ def scan_hf_cache() -> Optional[Any]:
     """
     try:
         return scan_cache_dir()
+    except CacheNotFound:
+        return None  # nothing was downloaded yet
     except Exception:
         _log.debug("Failed to scan Hugging Face cache", exc_info=True)
         return None
@@ -90,6 +93,8 @@ def _repo_cached(repo_id: str, cache_info: Optional[Any] = None) -> bool:
         for repo in cache_info.repos:
             if repo.repo_id == repo_id:
                 return not any(Path(repo.repo_path, "blobs").glob("*.incomplete"))
+        return False
+    except CacheNotFound:
         return False
     except Exception:
         _log.debug("Failed to scan Hugging Face cache", exc_info=True)

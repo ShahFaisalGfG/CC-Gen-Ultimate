@@ -144,10 +144,9 @@ class TestSpeakerVectors:
 
 
 class TestFolders:
-    def test_the_installed_app_keeps_its_work_on_this_pc(self, monkeypatch, tmp_path):
+    def test_the_installed_app_keeps_its_work_on_this_pc(self, monkeypatch, user_folders):
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-        assert app_dirs.projects_dir() == str(tmp_path / "CC-Gen-Ultimate" / "projects")
+        assert app_dirs.projects_dir() == str(user_folders / "CC-Gen-Ultimate" / "projects")
 
     def test_from_source_nothing_leaves_the_repository(self):
         folders = [app_dirs.projects_dir(), app_dirs.saved_voices_dir(), app_dirs.work_notes_dir(), app_dirs.voice_samples_dir()]

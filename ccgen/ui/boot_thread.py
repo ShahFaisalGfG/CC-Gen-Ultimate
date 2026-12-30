@@ -24,6 +24,7 @@ class BootThread(QThread):
 
     def run(self) -> None:
         """Start the engine process and import the interface, then report engines that can't start."""
+        engines = None
         try:
             self.stage_changed.emit("Starting the engines...", 15)
             from ccgen.api.engine_process import EngineProcess
@@ -48,4 +49,6 @@ class BootThread(QThread):
                 self.boot_failed.emit("The engines didn't start. Restart the PC, or install the app again.")
         except Exception as e:
             _log.critical("Startup failed: %r", e, exc_info=True)
+            if engines is not None:
+                engines.stop()  # no window will use them, and they would be started again as the app ends
             self.boot_failed.emit(str(e))

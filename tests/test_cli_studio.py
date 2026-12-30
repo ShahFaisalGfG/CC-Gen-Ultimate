@@ -22,8 +22,8 @@ def private_data(tmp_path, monkeypatch):
     """Keep each test's settings, projects, and voices in its own folder."""
     monkeypatch.setattr(app_dirs, "local_data_dir", lambda: str(tmp_path / "data"))
     monkeypatch.setattr(settings_module, "get_settings_file", lambda: str(tmp_path / "settings.json"))
-    monkeypatch.setattr(cli_tasks, "hold_app_mutexes", lambda: None)
-    monkeypatch.setattr(cli_tasks, "release_app_mutexes", lambda: None)
+    monkeypatch.setattr(cli_tasks, "hold_app_marks", lambda: None)
+    monkeypatch.setattr(cli_tasks, "release_app_marks", lambda: None)
 
 
 def ccgen(capsys, *argv: str) -> tuple[int, list[dict]]:

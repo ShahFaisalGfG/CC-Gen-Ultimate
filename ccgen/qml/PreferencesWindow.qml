@@ -546,7 +546,7 @@ AppWindow {
                         }
                         SettingRow {
                             label: "Keep the PC responsive"
-                            hint: "Leaves a processor thread free for Windows."
+                            hint: "Leaves a processor thread free for the rest of the PC."
                             AppSwitch {
                                 id: keepResponsiveSwitch
                                 onToggled: prefsWin.set("performance.keep_responsive", checked)
@@ -631,7 +631,7 @@ AppWindow {
                         }
                         SettingRow {
                             label: "Transliteration"
-                            hint: "Neural is more natural, with a larger download."
+                            hint: "Rule-based suits Urdu and Roman Urdu; Neural suits Hindi or Punjabi to Urdu."
                             fillControl: true
                             StyledComboBox {
                                 id: translitEngineCombo

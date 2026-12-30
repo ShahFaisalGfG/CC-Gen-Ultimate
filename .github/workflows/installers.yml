@@ -1,0 +1,145 @@
+name: Installers
+
+# Goes through the installers and packages on clean PCs, as a user would: installing, updating, the window,
+# every job of the command line with downloaded models, and uninstalling. The builds carry PyTorch for the
+# processor, which is what these PCs have; the installers are the same for every edition.
+on:
+  push:
+    branches: [dev]
+    paths:
+      - installer/**
+      - hooks/**
+      - native/**
+      - scripts/bundle.ps1
+      - scripts/common.ps1
+      - scripts/add_cli_exe.py
+      - scripts/runtime_id.py
+      - scripts/test_installers.ps1
+      - scripts/test_as_user.py
+      - scripts/linux/**
+      - requirements.txt
+      - constraints.txt
+      - pyproject.toml
+      - .github/workflows/installers.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install Python dependencies
+        uses: ./.github/actions/retry
+        with:
+          run: pip install -r requirements.txt pyinstaller==6.22.3 -c constraints.txt
+
+      - name: Build native shell extension
+        shell: pwsh
+        run: .\scripts\build_native.ps1
+
+      - name: Build and verify the app bundle
+        shell: pwsh
+        run: |
+          . .\scripts\bundle.ps1
+          $app = "CC-Gen-Ultimate"
+          Invoke-OnedirBuild -Name $app -DistPath "dist"
+          if (-not (Test-Bundle "dist\$app\$app.exe")) { throw "Bundle self-test failed" }
+          if (-not (Test-CliBundle "dist\$app\ccgen.exe")) { throw "The ccgen command line doesn't run" }
+          Copy-Item build\shell\ccgen_shell.dll "dist\$app\" -Force
+          Write-BuildInfo -BundleDir "dist\$app" -Gpu cpu
+
+      - name: Install Inno Setup 6
+        uses: ./.github/actions/retry
+        with:
+          run: choco upgrade innosetup --version=6.7.1 --allow-downgrade --yes --no-progress
+
+      # Until there is a release to update from, the same app under an earlier number stands in for it.
+      - name: Build installers
+        shell: pwsh
+        run: |
+          . .\scripts\bundle.ps1
+          . .\scripts\common.ps1
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          $earlier = Get-AppMeta
+          $earlier.Version = "0.9.0"
+          foreach ($kind in "system", "user") {
+            $null = Invoke-InstallerBuild -Iscc $iscc -IssFile "installer\ccgenultimate_${kind}_installer.iss" `
+              -Meta $earlier -OutputDir $env:RUNNER_TEMP -Compression "lzma2/fast"
+          }
+          foreach ($kind in "system", "user", "patch") {
+            $null = Invoke-InstallerBuild -Iscc $iscc -IssFile "installer\ccgenultimate_${kind}_installer.iss" `
+              -Meta (Get-AppMeta) -Compression "lzma2/fast"
+          }
+
+      - name: Go through the installers
+        shell: pwsh
+        run: ./scripts/test_installers.ps1 -Released v0.9.0 -Cli ccgen.exe -Section ui
+
+      # The options a user can tick, the small update, and the jobs, with the copy in its ordinary folder.
+      - name: Use the installed app
+        shell: pwsh
+        run: |
+          . .\scripts\common.ps1
+          $meta = Get-AppMeta
+          $app = "$env:LOCALAPPDATA\Programs\$($meta.AppName)"
+          function Invoke-Setup([string]$Path, [string[]]$Options) {
+            $run = Start-Process $Path -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + $Options) -PassThru -Wait
+            if ($run.ExitCode -ne 0) { throw "$(Split-Path -Leaf $Path) ended with $($run.ExitCode)" }
+          }
+          Invoke-Setup "$env:RUNNER_TEMP\$($meta.AppName)_0.9.0_user_installer.exe" @("/TASKS=contextmenu,addtopath")
+          Invoke-Setup "build\installer\$($meta.AppName)_$($meta.Version)_patch_installer.exe" @("/CURRENTUSER", "/DIR=`"$app`"")
+          $entry = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" | Get-ItemProperty |
+            Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -like "$($meta.AppName)*" }
+          if (@($entry).Count -ne 1 -or $entry.DisplayVersion -ne $meta.Version) { throw "After the patch: $($entry | Out-String)" }
+          $menu = "HKCU:\Software\Classes\CLSID\{5E1DC6F3-4ECF-47F4-BB26-F8D3097DE182}\InprocServer32"
+          if ((Get-ItemProperty $menu)."(default)" -ne "$app\ccgen_shell.dll") { throw "The right-click menu isn't registered" }
+          if (-not [Environment]::GetEnvironmentVariable("Path", "User").Contains($app)) { throw "ccgen isn't on PATH" }
+
+          python scripts\test_as_user.py "$app\ccgen.exe"
+          if ($LASTEXITCODE -ne 0) { throw "A job failed" }
+
+          Invoke-Setup $entry.UninstallString.Trim('"') @()
+          for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep 1 }
+          if (Test-Path $menu) { throw "The right-click menu stays after uninstalling" }
+          if ([Environment]::GetEnvironmentVariable("Path", "User").Contains($app)) { throw "ccgen stays on PATH" }
+
+  linux:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the container
+        uses: ./.github/actions/retry
+        with:
+          run: docker build -f scripts/linux/Dockerfile -t ccgen-linux .
+
+      - name: Build the AppImage and the .deb
+        run: docker run --rm --init -v "$PWD:/src" ccgen-linux sh scripts/linux/build.sh
+
+      # Each in a new container of a distribution that has none of the app's libraries.
+      - name: Use the .deb on Ubuntu 22.04
+        run: docker run --rm --init -v "$PWD:/src:ro" ubuntu:22.04 sh /src/scripts/linux/test_package.sh deb
+
+      - name: Use the .deb on Debian 13
+        run: docker run --rm --init -v "$PWD:/src:ro" debian:13 sh /src/scripts/linux/test_package.sh deb
+
+      - name: Use the AppImage on Fedora
+        run: docker run --rm --init -v "$PWD:/src:ro" fedora:43 sh /src/scripts/linux/test_package.sh appimage
