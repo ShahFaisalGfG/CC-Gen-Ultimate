@@ -23,6 +23,7 @@ dependencies = [
     "torchaudio>=2.2,<2.9",
     "sentencepiece>=0.2.0",
     "huggingface_hub>=0.24",
+    "charset-normalizer>=3.3",
     "psutil>=5.9",
     "llama-cpp-python>=0.3.19",
     "coqui-tts[ja,zh,ko]>=0.27.5,<0.28",

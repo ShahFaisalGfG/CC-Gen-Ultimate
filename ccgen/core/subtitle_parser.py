@@ -4,12 +4,17 @@ import html
 import logging
 import os
 import re
+from functools import lru_cache
 
+from ccgen.config.capabilities import language_from_filename
 from ccgen.core import Segment
+from ccgen.core.text_language import decode_text, guess_language
 
 _log = logging.getLogger(__name__)
 
 _SUBTITLE_EXTS = frozenset({".srt", ".vtt", ".lrc", ".ass", ".ssa", ".sbv"})
+# Enough text to be sure of its language, without weighing all of a film's lines.
+_LANGUAGE_CHARS = 20_000
 _ARROW = re.compile(r"-->")
 _ARROW_SPLIT = re.compile(r"\s*-->\s*")
 _SBV_TIME_LINE = re.compile(r"^\d+:\d{2}:\d{2}\.\d{3}\s*,\s*\d+:\d{2}:\d{2}\.\d{3}$")
@@ -55,10 +60,39 @@ def is_subtitle(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in _SUBTITLE_EXTS
 
 
+def subtitle_language(path: str) -> str:
+    """The language of a subtitle file: as its name says (`movie_en.srt`), else as its text shows.
+    "" when neither tells."""
+    language = language_from_filename(path)
+    if language or not path:
+        return language
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return ""
+    return _language_inside(path, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=512)
+def _language_inside(path: str, _changed: int, _size: int) -> str:
+    """The language of a file's text, looked up again only once the file changed."""
+    try:
+        cues = parse_subtitle(path)
+    except (OSError, ValueError):  # said when the file is used
+        return ""
+    return guess_language("\n".join(cue["text"] for cue in cues)[:_LANGUAGE_CHARS])
+
+
+def _read(path: str) -> str:
+    """A subtitle file's text, with plain line ends."""
+    with open(path, "rb") as fh:
+        text = decode_text(fh.read())
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _parse_srt(path: str) -> list[Segment]:
     """Parse an SRT file into a list of Segments."""
-    with open(path, encoding="utf-8-sig") as fh:
-        text = fh.read()
+    text = _read(path)
     segments: list[Segment] = []
     for idx, block in enumerate(_split_blocks(text)):
         seg = _build_segment(idx, block, comma_sep=True)
@@ -69,8 +103,7 @@ def _parse_srt(path: str) -> list[Segment]:
 
 def _parse_vtt(path: str) -> list[Segment]:
     """Parse a WebVTT file into a list of Segments."""
-    with open(path, encoding="utf-8-sig") as fh:
-        text = fh.read()
+    text = _read(path)
     # strip WEBVTT header line and any leading NOTE / STYLE / REGION blocks
     lines = text.splitlines()
     start = next(
@@ -87,8 +120,7 @@ def _parse_vtt(path: str) -> list[Segment]:
 
 def _parse_sbv(path: str) -> list[Segment]:
     """Parse a YouTube SBV file into a list of Segments."""
-    with open(path, encoding="utf-8-sig") as fh:
-        text = fh.read()
+    text = _read(path)
     segments: list[Segment] = []
     for idx, block in enumerate(_split_blocks(text)):
         seg = _build_segment(
@@ -101,8 +133,7 @@ def _parse_sbv(path: str) -> list[Segment]:
 
 def _parse_lrc(path: str) -> list[Segment]:
     """Parse an LRC lyrics file into a list of Segments (fixed duration for the final line)."""
-    with open(path, encoding="utf-8-sig") as fh:
-        raw_lines = fh.read().splitlines()
+    raw_lines = _read(path).splitlines()
     entries: list[tuple[float, str]] = []
     for line in raw_lines:
         match = _LRC_LINE.match(line.strip())
@@ -121,8 +152,7 @@ def _parse_lrc(path: str) -> list[Segment]:
 
 def _parse_ass(path: str) -> list[Segment]:
     """Parse an ASS/SSA subtitle file's [Events] Dialogue lines into a list of Segments."""
-    with open(path, encoding="utf-8-sig") as fh:
-        raw_lines = fh.read().splitlines()
+    raw_lines = _read(path).splitlines()
     segments: list[Segment] = []
     idx = 0
     for line in raw_lines:

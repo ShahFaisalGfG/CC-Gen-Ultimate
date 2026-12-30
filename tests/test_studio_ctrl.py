@@ -61,7 +61,14 @@ class TestDraft:
     def test_a_subtitle_joins_its_video(self, studio, tmp_path):
         video, text = _file(tmp_path, "talk.mp4"), _file(tmp_path, "talk_es.srt")
         studio.addFiles([video, text])
-        assert studio.files == [{"path": video, "name": "talk.mp4", "textName": "talk_es.srt", "subtitle": False}]
+        assert studio.files == [{"path": video, "name": "talk.mp4", "textName": "talk_es.srt",
+                                 "subtitle": False, "language": "Spanish"}]
+
+    def test_a_subtitles_text_tells_its_language(self, studio, tmp_path):
+        path = tmp_path / "talk.srt"
+        path.write_text("1\n00:00:01,000 --> 00:00:03,000\nمجھے نہیں معلوم کہ وہ آج کہاں ہے\n", encoding="utf-8")
+        studio.addFiles([str(path)])
+        assert studio.files[0]["language"] == "Urdu" and not studio.needsTextLanguage
 
     def test_a_subtitle_alone_offers_only_what_text_can_become(self, studio, tmp_path):
         studio.addFiles([_file(tmp_path, "song_ur.srt")])
@@ -126,6 +133,43 @@ class TestDraft:
         assert studio.goal == "translate"
         studio.take_launch([], "dub")
         assert studio.goal == "dub"
+
+
+class TestLastChoices:
+    """What was asked for last is there again at the next start of the app."""
+
+    def _dub_into_urdu(self, studio, tmp_path):
+        studio.addFiles([_file(tmp_path, "talk.mp4")])
+        studio.setGoal("dub")
+        studio.setOption("target_language", "ur")
+        studio.setOption("voice", "original")
+        studio.setOption("speakers", "single")
+        studio.start()
+
+    def test_the_goal_and_its_answers_come_back(self, studio, store, tmp_path):
+        self._dub_into_urdu(studio, tmp_path)
+        again = _studio(store)
+        assert (again.goal, again.options["target_language"], again.options["voice"]) == ("dub", "ur", "original")
+        assert again.options["speakers"] == "auto"  # an extra choice, made for those files
+
+    def test_a_preference_changed_since_then_wins(self, studio, store, tmp_path):
+        self._dub_into_urdu(studio, tmp_path)
+        settings = get_default_settings()
+        settings["translation"]["target_lang"] = "de"
+        assert _studio(store, settings).options["target_language"] == "de"
+
+    def test_a_removed_voice_is_not_offered(self, studio, store, tmp_path, monkeypatch):
+        self._dub_into_urdu(studio, tmp_path)
+        saved = store.last_choices()
+        saved["answers"]["voice"][0] = "library:gone"
+        store.save_last_choices(saved)
+        assert _studio(store).options["voice"] == "auto"
+
+    def test_a_damaged_file_starts_afresh(self, studio, store, tmp_path):
+        self._dub_into_urdu(studio, tmp_path)
+        for text in ("[]", "{", '{"goal": "fly", "answers": {"voice": 3}}'):
+            (tmp_path / "projects" / "last.json").write_text(text, encoding="utf-8")
+            assert _studio(store).goal == "captions"
 
 
 class TestQueue:

@@ -60,7 +60,7 @@ Makes subtitles from videos and audio: `talk.mp4` gives `talk.srt`. Subtitle fil
 |---|---|
 | `--to LANG` | Language to translate into: `ar`, `zh`, `en`, `fr`, `de`, `hi`, `ja`, `ko`, `pt`, `ru`, `es`, `tr`, `ur` |
 | `--engine auto\|opus_mt\|hymt2\|nllb\|madlad\|argos` | Translation model; `auto` picks one free for any use for each language pair. `nllb` needs `--accept-terms nllb` |
-| `--subtitle-language LANG` | The language of subtitle files whose names don't say it (`talk_en.srt` does) |
+| `--subtitle-language LANG` | The language of subtitle files, when their names (`talk_en.srt`) and text don't tell it |
 
 Writes `talk_ur.srt`. Videos and audio are transcribed first.
 
@@ -71,7 +71,7 @@ Writes `talk_ur.srt`. Videos and audio are transcribed first.
 | `--from SCRIPT` | The script of the subtitles, or `auto` to take it from their language (without it, the saved one, or `auto` when that is the `--to` script): `roman`, `ur`, `hi`, `bn`, `gu`, `pa`, `ta`, `te`, `kn`, `ml`, `or`, `si`, `th`, `my` |
 | `--to SCRIPT` | The script to write in |
 | `--engine auto\|rule\|neural` | `rule` is fast; `neural` is better for Urdu, Roman Urdu, and Hindi |
-| `--subtitle-language LANG` | The language of subtitle files whose names don't say it (used with `--from auto`) |
+| `--subtitle-language LANG` | The language of subtitle files, when their names and text don't tell it (used with `--from auto`) |
 
 Writes `talk_tr_ur_roman.srt`. Speech is transcribed in its own script and converted from it; when it is already in the `--to` script, it is converted to the `--from` script instead.
 
@@ -82,7 +82,7 @@ Writes `talk_tr_ur_roman.srt`. Speech is transcribed in its own script and conve
 | `--to LANG` | The language to speak, or `auto` for the language of the text |
 | `--subtitle FILE` | Speak this subtitle file (with one video or audio file) |
 | `--reference FILE` | A recording of the voice to clone, for a subtitle file on its own |
-| `--subtitle-language LANG` | The language of subtitle files whose names don't say it |
+| `--subtitle-language LANG` | The language of subtitle files, when their names and text don't tell it |
 | `--wav` | The same as `--audio only` |
 | `--default-track` | With `--audio add`: make the dub the video's default audio track |
 
@@ -111,7 +111,7 @@ A video alone is transcribed, translated into `--to`, and spoken: `talk_dub_es.m
 | `--steps FILE` | A JSON list of steps (below) |
 | `--preset NAME` | A workflow saved on the app's Workflow page |
 | `--list` | List the saved workflows and stop |
-| `--subtitle-language LANG` | The language of subtitle files whose names don't say it |
+| `--subtitle-language LANG` | The language of subtitle files, when their names and text don't tell it |
 
 A step is an object with `kind` (`generate`, `translate`, `transliterate`, or `dub`), the options of that task (the field names are those of `ccgen settings list` without the section, such as `target_lang`, `engine`, `target_scheme`, `mode`), and `input`: `"source"` for the queued file or `"step:N"` for the text of step N (counted from 0). Steps write their subtitles unless `"write_output": false`.
 

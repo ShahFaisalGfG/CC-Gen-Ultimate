@@ -39,6 +39,15 @@ def has_sound(path: str) -> bool:
         return bool(container.streams.audio)
 
 
+def media_seconds(path: str) -> float:
+    """How long a media file says it is; 0.0 when it doesn't say, or isn't one."""
+    try:
+        with open_media(path) as container:
+            return max(0.0, (container.duration or 0) / av.time_base)
+    except (av.FFmpegError, OSError):
+        return 0.0
+
+
 def load_audio(
     input_path: str, sample_rate: int = AudioDefaults.SAMPLE_RATE, warn: Optional[Warn] = None,
 ) -> np.ndarray:
@@ -47,22 +56,43 @@ def load_audio(
     Damaged sound is reported through `warn`. Raises FileNotFoundError for a missing file and
     RuntimeError with a readable message when the file has no audio track or is not a media file.
     """
+    sound, size = np.empty(sample_rate, dtype=np.float32), 0
+    for block in _speech_blocks(input_path, sample_rate, warn):
+        end = size + block.size
+        if end > sound.size:
+            sound = np.concatenate([sound[:size], np.empty(max(end - size, size // 2), dtype=np.float32)])
+        sound[size:end] = block
+        size = end
+    if size == 0:
+        raise RuntimeError(f"{os.path.basename(input_path)} contains no audio.")
+    return sound[:size] / 32768.0
+
+
+def audio_parts(input_path: str, sample_rate: int, seconds: float) -> Iterator[np.ndarray]:
+    """The file's audio as `load_audio` returns it, in parts of about `seconds`, each read only when
+    it is asked for. Raises the same errors."""
+    blocks: list[np.ndarray] = []
+    size = 0
+    for block in _speech_blocks(input_path, sample_rate, None):
+        blocks.append(block)
+        size += block.size
+        if size >= seconds * sample_rate:
+            yield np.concatenate(blocks).astype(np.float32) / 32768.0
+            blocks, size = [], 0
+    if blocks:
+        yield np.concatenate(blocks).astype(np.float32) / 32768.0
+
+
+def _speech_blocks(input_path: str, sample_rate: int, warn: Optional[Warn]) -> Iterator[np.ndarray]:
+    """Mono 16-bit samples in blocks of about a second, with errors in plain words."""
     if not os.path.isfile(input_path):
         raise FileNotFoundError(f"Input file not found: {input_path}")
-    name = os.path.basename(input_path)
-    sound, size = np.empty(sample_rate, dtype=np.float32), 0
     try:
         for block in sound_blocks(input_path, sample_rate, "mono", "s16", warn):
-            end = size + block.shape[1]
-            if end > sound.size:
-                sound = np.concatenate([sound[:size], np.empty(max(end - size, size // 2), dtype=np.float32)])
-            sound[size:end] = block[0]
-            size = end
+            yield block[0]
     except av.FFmpegError as e:
+        name = os.path.basename(input_path)
         raise RuntimeError(f"{name} could not be read as audio or video ({e.strerror or e}).") from e
-    if size == 0:
-        raise RuntimeError(f"{name} contains no audio.")
-    return sound[:size] / 32768.0
 
 
 def sound_blocks(

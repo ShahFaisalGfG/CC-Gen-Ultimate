@@ -307,9 +307,9 @@ def _voice_options(parser: argparse.ArgumentParser, left_out: str = "the saved o
 
 
 def _text_language_option(parser: argparse.ArgumentParser) -> None:
-    """The language of subtitle files whose names don't carry one (movie_en.srt does)."""
+    """The language of subtitle files, for those whose name (movie_en.srt) and text don't tell it."""
     parser.add_argument("--subtitle-language", "--source-lang", dest="subtitle_language", metavar="LANG",
-                        choices=_TARGETS, help="language of subtitle files whose names don't say it")
+                        choices=_TARGETS, help="language of subtitle files, when their names and text don't tell it")
 
 
 def _projects_parser(commands: Any) -> None:

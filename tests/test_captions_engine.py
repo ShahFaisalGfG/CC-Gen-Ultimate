@@ -54,6 +54,7 @@ class TestWhisperEngine:
 
         mock_info = MagicMock()
         mock_info.language = "en"
+        mock_info.duration_after_vad = 2.0
 
         mock_model = MagicMock()
         mock_model.transcribe.return_value = ([mock_seg], mock_info)

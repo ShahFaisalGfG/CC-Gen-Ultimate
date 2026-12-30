@@ -48,3 +48,27 @@ def test_the_last_steps_are_remembered(tmp_path):
     workflow_presets.save_last([{"kind": "generate"}, {"kind": "translate", "input": "step:0"}], path)
     stored = json.loads((tmp_path / "workflows.json").read_text(encoding="utf-8"))
     assert [s["kind"] for s in stored["last"]] == ["generate", "translate"]
+
+
+def test_a_file_that_cannot_be_read_is_never_written_over(tmp_path, monkeypatch):
+    """Another program holding the file for a while must not cost the saved workflows."""
+    path = str(tmp_path / "workflows.json")
+    workflow_presets.save_preset("Mine", [{"kind": "generate"}], path)
+
+    def refused(_path):
+        raise PermissionError(13, "in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workflow_presets, "read_json", refused)
+        workflow_presets.save_last([{"kind": "generate"}], path)
+        with pytest.raises(OSError):
+            workflow_presets.save_preset("Another", [{"kind": "generate"}], path)
+    assert workflow_presets.preset_names(path) == ["Mine"]
+
+
+def test_a_damaged_file_is_kept_beside_the_new_one(tmp_path):
+    path = tmp_path / "workflows.json"
+    path.write_text('{"presets": {"Mine": [', encoding="utf-8")
+    workflow_presets.save_last([{"kind": "generate"}], str(path))
+    assert (tmp_path / "workflows.damaged.json").read_text(encoding="utf-8") == '{"presets": {"Mine": ['
+    assert [s["kind"] for s in workflow_presets.load_store(str(path))["last"]] == ["generate"]

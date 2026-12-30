@@ -17,6 +17,8 @@ torch>=2.2,<2.9
 torchaudio>=2.2,<2.9
 sentencepiece>=0.2.0
 huggingface_hub>=0.24
+# Reads subtitle files saved in older encodings.
+charset-normalizer>=3.3
 # Hardware detection for the recommended performance profile.
 psutil>=5.9
 # Hy-MT2 translation: the CPU build of llama.cpp's Python bindings, from its prebuilt wheels.

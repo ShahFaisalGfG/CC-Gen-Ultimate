@@ -8,7 +8,6 @@
 # Reading one fills in options a newer version added and drops ones it no longer knows, so a file
 # written by another version still loads.
 
-import json
 import logging
 import os
 from typing import Any, Optional
@@ -16,6 +15,7 @@ from typing import Any, Optional
 from ccgen.config.defaults import get_default_settings
 from ccgen.core.jobs import STEP_OPTIONS
 from ccgen.core.tasks.configs import INPUT_SOURCE
+from ccgen.utils.files import read_json, replace_file, write_json
 from ccgen.utils.settings import get_settings_file
 
 _log = logging.getLogger(__name__)
@@ -33,17 +33,36 @@ def store_path() -> str:
 def load_store(path: Optional[str] = None) -> dict[str, Any]:
     """The saved workflows: {"last": [steps], "presets": {name: [steps]}}; empty when none are saved."""
     path = path or store_path()
-    empty: dict[str, Any] = {"last": [], "presets": {}}
     try:
-        with open(path, encoding="utf-8") as fh:
-            raw = json.load(fh)
+        return _parse(read_json(path))
     except FileNotFoundError:
-        return empty
+        pass
     except (OSError, ValueError) as error:
         _log.warning("Saved workflows in %s couldn't be read: %r", path, error)
-        return empty
+    return {"last": [], "presets": {}}
+
+
+def _store_to_change(path: str) -> dict[str, Any]:
+    """The saved workflows, to be written back with a change.
+
+    Raises OSError when the file is there but can't be read, because writing would then lose what
+    it holds. A damaged one is kept beside the new one.
+    """
+    try:
+        return _parse(read_json(path))
+    except FileNotFoundError:
+        pass
+    except ValueError as error:
+        aside = f"{os.path.splitext(path)[0]}.damaged.json"
+        _log.warning("Saved workflows in %s are damaged (%r); kept as %s", path, error, aside)
+        replace_file(path, aside)
+    return {"last": [], "presets": {}}
+
+
+def _parse(raw: Any) -> dict[str, Any]:
+    """The valid steps in a saved file's data. Raises ValueError when it isn't one."""
     if not isinstance(raw, dict):
-        return empty
+        raise ValueError("not a list of workflows")
     presets = raw.get("presets")
     if not isinstance(presets, dict):
         presets = {}
@@ -55,19 +74,8 @@ def load_store(path: Optional[str] = None) -> dict[str, Any]:
 
 def save_store(store: dict[str, Any], path: Optional[str] = None) -> None:
     """Write the saved workflows atomically. Raises OSError when the file can't be written."""
-    path = path or store_path()
-    tmp = f"{path}.tmp"
-    data = {"version": _VERSION, "last": store.get("last", []), "presets": store.get("presets", {})}
-    try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-        os.replace(tmp, path)
-    except OSError:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        raise
+    write_json(path or store_path(),
+               {"version": _VERSION, "last": store.get("last", []), "presets": store.get("presets", {})})
 
 
 def preset_names(path: Optional[str] = None) -> list[str]:
@@ -95,7 +103,7 @@ def save_preset(name: str, steps: list[dict[str, Any]], path: Optional[str] = No
     cleaned = clean_steps(steps)
     if not cleaned:
         raise ValueError("Add at least one step to the workflow.")
-    store = load_store(path)
+    store = _store_to_change(path or store_path())
     store["presets"] = {key: value for key, value in store["presets"].items() if key.casefold() != name.casefold()}
     store["presets"][name] = cleaned
     save_store(store, path)
@@ -104,7 +112,7 @@ def save_preset(name: str, steps: list[dict[str, Any]], path: Optional[str] = No
 
 def delete_preset(name: str, path: Optional[str] = None) -> bool:
     """Remove a saved workflow; False when there was none of that name."""
-    store = load_store(path)
+    store = _store_to_change(path or store_path())
     kept = {key: value for key, value in store["presets"].items() if key.casefold() != name.strip().casefold()}
     if len(kept) == len(store["presets"]):
         return False
@@ -116,7 +124,7 @@ def delete_preset(name: str, path: Optional[str] = None) -> bool:
 def save_last(steps: list[dict[str, Any]], path: Optional[str] = None) -> None:
     """Remember the tab's current steps for the next launch; a failed write is only logged."""
     try:
-        store = load_store(path)
+        store = _store_to_change(path or store_path())
         store["last"] = clean_steps(steps)
         save_store(store, path)
     except OSError as error:

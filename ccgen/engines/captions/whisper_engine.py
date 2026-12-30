@@ -23,6 +23,10 @@ _log = logging.getLogger(__name__)
 _models: ModelCache[WhisperModel] = ModelCache("Whisper")
 # One second of silence: enough to run the encoder once and prove the GPU libraries load.
 _CUDA_PROBE_SAMPLES = 16000
+# Whisper looks for speech in all it is given before the first word comes out, which takes minutes
+# for a film. A long file is given in parts of this length, cut within the last seconds of each.
+_PART_S = 300
+_SEARCH_S = 30
 # The model that takes over when there is too little memory for one.
 _SMALLER_MODEL = {
     "large-v3": "large-v3-turbo", "large-v3-turbo": "small", "medium": "small", "small": "base", "base": "tiny",
@@ -206,34 +210,37 @@ class WhisperEngine(CaptionEngine):
         segment_cb: Optional[Callable[["Segment"], None]],
         progress_num_cb: Optional[Callable[[int, int], None]],
     ) -> Iterator[Segment]:
-        """Yield typed Segments, firing segment_cb for each. When the GPU or the memory gives out
-        partway, another model goes on from the end of the last segment."""
-        count, reached, begun = 0, 0.0, 0.0
-        total_ms = 0
-        while True:
+        """Yield typed Segments, firing segment_cb for each. A long file is heard in parts, so its first
+        lines come soon and a cancelled job stops soon. When the GPU or the memory gives out partway,
+        another model goes on from the end of the last segment."""
+        rate = AudioDefaults.SAMPLE_RATE
+        samples = np.asarray(decode_audio(audio, sampling_rate=rate)) if isinstance(audio, str) else audio
+        total_ms = int(samples.size / rate * 1000)
+        count, begun = 0, 0
+        while begun < samples.size:
+            end = _part_end(samples, begun)
+            offset = reached = begun / rate
             try:
-                segments, info = self._listen(audio, language, beam_size, vad_filter)
-                language = str(language or info.language)
-                total_ms = total_ms or int(info.duration * 1000)
+                segments, info = self._listen(samples[begun:end], language, beam_size, vad_filter)
+                if info.duration_after_vad > 0:  # a part without speech can't tell the language
+                    language = str(language or info.language)
                 for seg in segments:
-                    built = _segment(seg, count, begun, language)
+                    built = _segment(seg, count, offset, str(language or info.language))
                     emit_progress(progress_num_cb, int(built["end"] * 1000), total_ms)
                     count, reached = count + 1, built["end"]
                     emit_segment(segment_cb, built)
                     yield built
-                return
+                begun = end
+                emit_progress(progress_num_cb, int(begun / rate * 1000), total_ms)
             except JobCancelled:
                 raise
             except Exception as e:
                 if not self._recover(e, progress_cb):
                     raise
-            if isinstance(audio, str):
-                audio = np.asarray(decode_audio(audio, sampling_rate=AudioDefaults.SAMPLE_RATE))
-            audio = audio[int((reached - begun) * AudioDefaults.SAMPLE_RATE):]
-            begun = reached
+                begun = max(begun, int(reached * rate))
 
-    def _listen(self, audio: str | np.ndarray, language: Optional[str], beam_size: int, vad_filter: bool) -> Any:
-        """Start one pass of the model over the audio: its lazy segments, and what it knows of the file."""
+    def _listen(self, audio: np.ndarray, language: Optional[str], beam_size: int, vad_filter: bool) -> Any:
+        """Start one pass of the model over the audio: its lazy segments, and what it knows of them."""
         return self._model.transcribe(  # type: ignore[union-attr]
             audio,
             language=language,
@@ -245,6 +252,20 @@ class WhisperEngine(CaptionEngine):
             hallucination_silence_threshold=TranscriptionDefaults.HALLUCINATION_SILENCE_S,
             language_detection_segments=TranscriptionDefaults.LANGUAGE_DETECTION_SEGMENTS,
         )
+
+
+def _part_end(samples: np.ndarray, begun: int) -> int:
+    """Where the part of a long file that starts at `begun` ends: at the quietest moment of its last
+    stretch, so no word is cut in two."""
+    longest = begun + _PART_S * AudioDefaults.SAMPLE_RATE
+    if samples.size <= longest + _SEARCH_S * AudioDefaults.SAMPLE_RATE:
+        return samples.size
+    step = AudioDefaults.SAMPLE_RATE // 10
+    first = longest - _SEARCH_S * AudioDefaults.SAMPLE_RATE
+    pieces = samples[first:longest].reshape(-1, step)
+    # Three tenths of a second at a time: a short dip inside a word isn't a pause.
+    loudness = np.convolve(np.abs(pieces).mean(axis=1), np.ones(3), mode="valid")
+    return first + int(np.argmin(loudness) + 1) * step + step // 2
 
 
 def _segment(seg: Any, number: int, begun: float, language: str) -> Segment:

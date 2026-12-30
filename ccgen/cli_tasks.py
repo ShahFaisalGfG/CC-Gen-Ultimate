@@ -462,7 +462,8 @@ def run_models(args: argparse.Namespace, console: Console) -> int:
 def _model_line(row: dict[str, Any]) -> str:
     size = row.get("size_bytes") or (row.get("approx_size_mb") or 0) * 1_000_000
     state = "downloaded" if row["downloaded"] else "not downloaded"
-    return f"{row['id']:<34} {row['engine']}: {row['label']}  ({format_size(size)}, {state})"
+    facts = f"{format_size(size)}, {state}" if size else state
+    return f"{row['id']:<34} {row['engine']}: {row['label']}  ({facts})"
 
 
 def _delete_models(ids: list[str], console: Console) -> int:

@@ -220,6 +220,11 @@ class WorkflowController(TaskController):
         """Names of the saved workflows."""
         return list(self._presets)
 
+    @Property(int, constant=True)
+    def longestName(self) -> int:
+        """The most characters a saved workflow's name can have."""
+        return workflow_presets.MAX_NAME_LENGTH
+
     @Slot(str)
     def addStep(self, kind: str) -> None:
         """Append a step of `kind`, taking its input from the nearest earlier text step."""

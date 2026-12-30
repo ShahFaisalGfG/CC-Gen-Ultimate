@@ -1,49 +1,53 @@
-# test_urdu_roman_map.py — unit tests for ccgen.engines.transliteration.urdu_roman_map
+# test_urdu_roman_map.py - Urdu <-> Roman Urdu as people type it
 
-from ccgen.engines.transliteration.urdu_roman_map import roman_to_urdu, urdu_to_roman
+import pytest
+
+from ccgen.engines.transliteration.urdu_roman_map import by_rules, roman_to_urdu, urdu_to_roman
 
 
 class TestUrduToRoman:
-    def test_known_words_use_word_map(self):
-        assert urdu_to_roman("کیا حال ہے") == "kya haal hai"
+    @pytest.mark.parametrize("urdu, roman", [
+        ("کیا حال ہے پیارے؟", "kya haal hai piyare?"),
+        ("مجھے نہیں معلوم کہ وہ آج کہاں ہے۔", "mujhe nahi maloom ke woh aaj kahan hai."),
+        ("زبان، کتاب، بات", "zabaan, kitaab, baat"),
+    ])
+    def test_it_reads_as_people_write(self, urdu, roman):
+        assert urdu_to_roman(urdu) == roman
 
-    def test_unknown_word_falls_back_to_char_map(self):
-        assert urdu_to_roman("زبان") == "zban"
+    def test_a_word_nobody_was_asked_about_gets_its_vowels(self):
+        word = "کمپیوٹرستان"
+        spelled = urdu_to_roman(word)
+        assert spelled.isascii() and spelled.startswith("comp") or spelled.startswith("kamp")
+        assert sum(letter in "aeiou" for letter in spelled) >= 4
 
-    def test_preserves_whitespace_runs(self):
-        assert urdu_to_roman("کیا   حال") == "kya   haal"
+    def test_vowel_marks_and_arabic_letters_do_not_hide_a_word(self):
+        assert urdu_to_roman("زَبان") == urdu_to_roman("زبان")
+        assert urdu_to_roman("كتاب") == urdu_to_roman("کتاب")  # the Arabic keyboard's kaf
+        assert urdu_to_roman("ا\u0653ج") == urdu_to_roman("آج")
 
-    def test_trailing_punctuation_converted(self):
-        assert urdu_to_roman("کیا؟") == "kya?"
-
-    def test_empty_string(self):
+    def test_everything_else_stays(self):
+        assert urdu_to_roman("CC-Gen   میں ۳.۵ GB (نہیں)؛ ۱۰٪") == "CC-Gen   mein 3.5 GB (nahi); 10%"
         assert urdu_to_roman("") == ""
 
 
 class TestRomanToUrdu:
-    def test_known_words_use_word_map(self):
-        assert roman_to_urdu("kya haal hai") == "کیا حال ہے"
+    @pytest.mark.parametrize("roman, urdu", [
+        ("kya haal hai", "کیا حال ہے"),
+        ("Mujhe nahi maloom tum kahan ho, jaldi ghar aao!", "مجھے نہیں معلوم تم کہاں ہو، جلدی گھر آؤ!"),
+        ("KYA khan baat?", "کیا خان بات؟"),
+    ])
+    def test_words_people_write(self, roman, urdu):
+        assert roman_to_urdu(roman) == urdu
 
-    def test_unknown_word_falls_back_to_char_map(self):
-        assert roman_to_urdu("zar") == "زار"
-
-    def test_digraph_priority_over_single_chars(self):
-        assert roman_to_urdu("khan") == "خان"
-
-    def test_aa_digraph(self):
-        assert roman_to_urdu("baat") == "بآت"
-
-    def test_case_insensitive_lookup(self):
-        assert roman_to_urdu("KYA") == "کیا"
-
-    def test_trailing_punctuation_converted(self):
-        assert roman_to_urdu("kya?") == "کیا؟"
-
-    def test_empty_string(self):
+    def test_everything_else_stays(self):
+        assert roman_to_urdu("3.5 GB. acha...") == "3.5 " + roman_to_urdu("GB") + "۔ اچھا۔۔۔"
         assert roman_to_urdu("") == ""
 
-
-class TestRoundTrip:
-    def test_urdu_roman_urdu_word_map_round_trip(self):
-        original = "کیا حال ہے"
+    def test_there_and_back(self):
+        original = "کیا حال ہے؟ مجھے نہیں معلوم۔"
         assert roman_to_urdu(urdu_to_roman(original)) == original
+
+
+def test_the_most_exact_rule_wins():
+    rules = {"00a": "x", "01ab": "y", "11#a#": "z"}
+    assert (by_rules(rules, "ab"), by_rules(rules, "a"), by_rules(rules, "ca")) == ("y", "z", "x")

@@ -26,7 +26,6 @@ from PySide6.QtCore import (
     Slot,
 )
 
-from ccgen.config.capabilities import language_from_filename
 from ccgen.core.jobs import (
     AUDIO_EXTS,
     SUBTITLE_EXTS,
@@ -36,6 +35,7 @@ from ccgen.core.jobs import (
     has_text,
     kind_of,
 )
+from ccgen.core.subtitle_parser import subtitle_language
 from ccgen.utils.helpers import format_bytes
 
 __all__ = [
@@ -402,8 +402,8 @@ class MediaFileModel(QAbstractListModel):
             "message": "",
             "outputs": [],
             "selected": False,
-            # Language of the file's text: from its name (movie_en.srt), a detection, or a hand-off.
-            "language": language_from_filename(path) if kind == "subtitle" else "",
+            # Language of the file's text: from its name (movie_en.srt) or its words, a detection, or a hand-off.
+            "language": subtitle_language(path) if kind == "subtitle" else "",
             # The language the user picked for the text, overriding "language" ("" for Auto).
             "chosen_language": "",
             "detail": "",

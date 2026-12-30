@@ -158,6 +158,7 @@ Item {
                                 textFormat: Text.PlainText
                                 text: fileRow.modelData.name + (fileRow.modelData.textName && !fileRow.modelData.subtitle
                                     ? Theme.dot + "with " + fileRow.modelData.textName : "")
+                                    + (fileRow.modelData.language ? Theme.dot + fileRow.modelData.language : "")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontBody
                                 color: Theme.text

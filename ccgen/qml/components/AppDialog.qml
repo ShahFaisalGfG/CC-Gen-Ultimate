@@ -11,7 +11,8 @@ import QtQuick.Templates as T
 // as Dialog.Close) is drawn as the primary button, takes focus on open, and is pressed by
 // Return or Enter unless another button has focus; leave it unset where no choice is safe. As
 // Windows 11's ContentDialog, its buttons sit on a band of the window's background along its foot.
-// `actionText` adds a button for what the dialog is about (Remove, Save) beside the standard ones.
+// `actionText` adds a button for what the dialog is about (Remove, Save) beside the standard ones;
+// Enter presses it too, unless it deletes or stops something.
 Dialog {
     id: dialog
 
@@ -26,6 +27,8 @@ Dialog {
     // Read through the button box's standardButtons, which change only once its buttons exist.
     readonly property Item _defaultItem: (buttonBox.standardButtons & dialog.defaultButton) !== 0
         ? dialog.standardButton(dialog.defaultButton) : null
+    readonly property Item _enterItem: dialog._defaultItem
+        || (dialog.actionKind === "primary" && actionButton.count > 0 ? actionButton.itemAt(0) : null)
 
     modal: true
     focus: true  // keys (Esc, Enter, Tab) go to the dialog, not the window behind it
@@ -43,10 +46,11 @@ Dialog {
 
     Shortcut {
         sequences: ["Return", "Enter"]
-        enabled: dialog.opened && dialog._defaultItem !== null
+        enabled: dialog.opened && dialog._enterItem !== null
         onActivated: {
-            var focused = buttonBox.Window.activeFocusItem
-            var target = (focused instanceof T.AbstractButton ? focused : dialog._defaultItem) as T.AbstractButton
+            // A switch or check box is changed with Space, so Enter there means the dialog's button.
+            const focused = buttonBox.Window.activeFocusItem as T.AbstractButton
+            const target = (focused && !focused.checkable ? focused : dialog._enterItem) as T.AbstractButton
             if (target.enabled)
                 target.clicked()  // the signal the button box listens to; click() needs Qt 6.8
         }
@@ -94,6 +98,7 @@ Dialog {
         }
         // Made only when it is wanted: a hidden button would leave a gap between the others.
         Repeater {
+            id: actionButton
             model: dialog.actionText.length > 0 ? 1 : 0
             delegate: AppButton {
                 kind: dialog.actionKind

@@ -20,6 +20,7 @@ below.
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2) | MIT | Whisper and translation inference |
 | [llama-cpp-python](https://github.com/abetlen/llama-cpp-python) and [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | Hy-MT2 translation |
 | [Argos Translate](https://github.com/argosopentech/argos-translate) | MIT | Translation |
+| [charset-normalizer](https://github.com/jawah/charset_normalizer) | MIT | Reading subtitle files in older encodings |
 | [Transformers](https://github.com/huggingface/transformers) | Apache-2.0 | Neural transliteration, OmniVoice voice cloning, speaker detection |
 | [Hugging Face Hub](https://github.com/huggingface/huggingface_hub) | Apache-2.0 | Model downloads |
 | [PyTorch](https://github.com/pytorch/pytorch) | BSD-3-Clause | Neural transliteration, voice cloning |
@@ -44,6 +45,12 @@ below.
 | [spaCy](https://github.com/explosion/spaCy) | MIT | Required by Argos Translate |
 | [psutil](https://github.com/giampaolo/psutil) | BSD-3-Clause | Measuring memory and processor cores for the performance profile |
 | [NumPy](https://github.com/numpy/numpy) | BSD-3-Clause and others | Audio and math |
+
+## Data
+
+| Data | Licence |
+|---|---|
+| `ccgen/assets/roman_urdu.json.gz`, how Urdu is spelled in Roman letters: learned by `scripts/make_roman_urdu.py` from the word list and sentences of the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (Brian Roark, Lawrence Wolf-Sonkin, Christo Kirov, Sabrina J. Mielke, Cibu Johny, Işın Demirşahin, and Keith Hall; Google Research) | [CC-BY-SA-4.0](https://creativecommons.org/licenses/by-sa/4.0/), like the dataset. The app's code isn't covered by it. |
 
 ## Models downloaded on first use
 

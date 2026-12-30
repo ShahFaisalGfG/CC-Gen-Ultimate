@@ -718,7 +718,7 @@ AppWindow {
                         description: "Chain your own steps and run them on many files."
                         SettingRow {
                             label: "Translate from"
-                            hint: "Detect reads names such as movie_en.srt."
+                            hint: "Detect looks at the file's name and text."
                             fillControl: true
                             StyledComboBox {
                                 id: sourceCombo

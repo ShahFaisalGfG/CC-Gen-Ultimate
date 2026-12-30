@@ -28,11 +28,16 @@ Rectangle {
         onAccepted: message.Accessible.announce(termsDialog.terms.title + " accepted.")
     }
 
-    RowLayout {
+    GridLayout {
         id: row
+        // The buttons go under the message in a narrow column, such as a workflow step's card.
+        readonly property real buttonsWidth: (openVoice.visible ? openVoice.implicitWidth + Theme.spaceSm : 0)
+            + review.implicitWidth
         anchors.fill: parent
         anchors.margins: Theme.spaceMd
-        spacing: Theme.spaceMd
+        columns: row.width >= row.buttonsWidth + 160 ? 2 : 1
+        columnSpacing: Theme.spaceMd
+        rowSpacing: Theme.spaceSm
         Text {
             id: message
             Layout.fillWidth: true
@@ -45,18 +50,25 @@ Rectangle {
             Accessible.role: Accessible.StaticText
             Accessible.name: text
         }
-        AppButton {
-            text: "Use ZONOS3-Mini"
-            visible: banner.model === "omnivoice" || banner.model === "xtts"
-            toolTipText: "Clones voices too, and allows any use, commercial work included"
-            onClicked: {
-                message.Accessible.announce("ZONOS3-Mini clones the voices now.")
-                banner.openVoiceChosen()
+        Flow {
+            Layout.fillWidth: row.columns === 1
+            Layout.preferredWidth: row.buttonsWidth
+            spacing: Theme.spaceSm
+            AppButton {
+                id: openVoice
+                text: "Use ZONOS3-Mini"
+                visible: banner.model === "omnivoice" || banner.model === "xtts"
+                toolTipText: "Clones voices too, and allows any use, commercial work included"
+                onClicked: {
+                    message.Accessible.announce("ZONOS3-Mini clones the voices now.")
+                    banner.openVoiceChosen()
+                }
             }
-        }
-        AppButton {
-            text: "Review licence"
-            onClicked: termsDialog.open()
+            AppButton {
+                id: review
+                text: "Review licence"
+                onClicked: termsDialog.open()
+            }
         }
     }
 }

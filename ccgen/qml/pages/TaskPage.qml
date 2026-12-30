@@ -138,6 +138,8 @@ Item {
                     ScrollView {
                         id: settingsPage
                         contentWidth: availableWidth
+                        // A ScrollView measures its content itself only while it holds a single item.
+                        contentHeight: settingsPageColumn.implicitHeight
                         clip: true
                         // The app's scroll bar, placed where the style puts its own.
                         ScrollBar.vertical: AppScrollBar {
@@ -150,6 +152,7 @@ Item {
                         FocusScroll { flickable: settingsPage.contentItem as Flickable }
 
                         ColumnLayout {
+                            id: settingsPageColumn
                             // Settings read best in a column; maximized, the rest stays empty.
                             width: Math.min(settingsPage.availableWidth, 760 + 2 * Theme.spaceXl)
                             spacing: Theme.spaceLg

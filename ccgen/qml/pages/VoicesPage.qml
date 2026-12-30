@@ -164,11 +164,18 @@ Item {
         parent: Overlay.overlay
         title: "Rename the voice"
         width: Math.min(420, page.width - 48)
-        standardButtons: Dialog.Cancel | Dialog.Save
-        defaultButton: Dialog.Save
+        standardButtons: Dialog.Cancel
+        actionText: "Save"
+        actionEnabled: newName.text.trim().length > 0 && newName.errorText.length === 0
         onOpened: { newName.text = renameDialog.name; newName.selectInput() }
-        onAccepted: voicesController.rename(renameDialog.key, newName.text)
-        StyledTextField { id: newName; anchors.fill: parent; accessibleName: "Name" }
+        onActionTriggered: voicesController.rename(renameDialog.key, newName.text)
+        StyledTextField {
+            id: newName
+            anchors.left: parent.left
+            anchors.right: parent.right
+            accessibleName: "Name"
+            errorText: text.trim().length > 0 ? voicesController.nameProblem(text, renameDialog.key) : ""
+        }
     }
 
     AppDialog {

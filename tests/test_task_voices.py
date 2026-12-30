@@ -70,6 +70,19 @@ class TestSaveVoice:
         result, _ = self._save(tmp_path, str(tmp_path / "quiet.wav"), permission=True)
         assert "is silent" in result.error
 
+    def test_a_long_recording_is_heard_only_until_there_is_enough_speech(self, tmp_path, heard, monkeypatch):
+        """Music at the start is passed over, and the hour after the first good part isn't listened to."""
+        monkeypatch.setattr(voice_tasks, "_PART_S", 20.0)
+        sf.write(tmp_path / "film.wav", 0.3 * np.sin(np.arange(100 * _RATE) * 0.05), _RATE)
+        speech = _words(*["word"] * 12)
+        heard.transcribe.side_effect = lambda *args, **kwargs: [
+            {"id": 0, "start": 0.0, "end": 14.0, "text": "", "words": speech, "language": "ur"}
+        ] if heard.transcribe.call_count == 2 else []
+        result, saved = self._save(tmp_path, str(tmp_path / "film.wav"), permission=True)
+        assert result.success, result.error
+        assert heard.transcribe.call_count == 2 and heard.load.call_count == 1
+        assert saved[0].language == "ur" and saved[0].seconds == pytest.approx(12.1, abs=0.3)
+
     @pytest.mark.parametrize("speaker, language, works", [(1, "es", True), (4, "", False)])
     def test_a_projects_speaker_becomes_a_voice(self, tmp_path, recording, heard, speaker, language, works):
         store = ProjectStore(str(tmp_path / "projects"))

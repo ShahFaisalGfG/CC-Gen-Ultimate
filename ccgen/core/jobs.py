@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterable, Iterator, Optional
 from av import FFmpegError
 
 from ccgen.config import licences
-from ccgen.config.capabilities import language_from_filename, language_name, scheme_name, script_for_language
+from ccgen.config.capabilities import language_name, scheme_name, script_for_language
 from ccgen.config.defaults import (
     ComputeDefaults,
     DubbingDefaults,
@@ -44,6 +44,7 @@ from ccgen.core.projects import (
     STATUS_STOPPED,
     Project,
 )
+from ccgen.core.subtitle_parser import subtitle_language
 from ccgen.core.tasks.configs import (
     EXISTING_KEEP_BOTH,
     INPUT_SOURCE,
@@ -103,9 +104,9 @@ def kind_of(path: str) -> str:
 def make_item(path: str, chosen_language: str = "", companion: str = "") -> dict[str, Any]:
     """A queued file as the job builders read it."""
     kind = kind_of(path)
-    language = language_from_filename(path) if kind == "subtitle" else ""
+    language = subtitle_language(path) if kind == "subtitle" else ""
     if companion:
-        language = language_from_filename(companion)
+        language = subtitle_language(companion)
     return {"path": path, "kind": kind, "language": language, "chosen_language": chosen_language,
             "companion": companion}
 
@@ -596,7 +597,7 @@ def studio_language(goal: str, options: dict[str, Any], text_path: str = "") -> 
     """The language a project's result will be in ("" while only the speech can tell)."""
     if goal in (GOAL_TRANSLATE, GOAL_DUB):
         return str(options["target_language"])
-    return str(options["spoken_language"] or language_from_filename(text_path) or "")
+    return str(options["spoken_language"] or subtitle_language(text_path) or "")
 
 
 def voice_misfit(voice: str, language: str) -> bool:
@@ -670,10 +671,10 @@ def studio_problem(
     texts = [path for path in text_paths if path]
     voices = list(voices)
     spoken = options["spoken_language"]
-    unnamed = next((p for p in texts if not (spoken or language_from_filename(p))), "")
+    unnamed = next((p for p in texts if not (spoken or subtitle_language(p))), "")
     if unnamed:
         return f"Choose the language {os.path.basename(unnamed)} is in."
-    languages = tuple(dict.fromkeys(filter(None, (spoken or language_from_filename(p) for p in texts))))
+    languages = tuple(dict.fromkeys(filter(None, (spoken or subtitle_language(p) for p in texts))))
     try:
         StudioOptions(**options)
         if goal in (GOAL_TRANSLATE, GOAL_DUB):

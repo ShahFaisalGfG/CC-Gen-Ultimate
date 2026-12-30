@@ -191,7 +191,7 @@ Item {
                     accessibleName: "Language of " + fileItem.name
                     toolTipText: (fileItem.language
                         ? "Auto uses the language from the file name or the tab it came from. Pick another if it's wrong."
-                        : "The file name doesn't say which language this is. Choose it.")
+                        : "Neither the file's name nor its text tells which language this is. Choose it.")
                         + " With several files selected, the choice applies to all of them."
                     placeholderText: "Choose language"
                     mustChoose: fileItem.languageRequired && fileItem.language.length === 0

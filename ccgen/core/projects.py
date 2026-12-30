@@ -52,6 +52,7 @@ _LINES_FILE = "lines.json"
 _MEMORY_FILE = "translations.json"
 # The projects running and waiting, in the order they run.
 _QUEUE_FILE = "queue.json"
+_LAST_FILE = "last.json"
 # Held by the run that works on a project, in the app or on the command line.
 _RUN_FILE = "run.lock"
 IN_USE = "This project is running in another window or command. Wait for it to finish, or stop it there."
@@ -293,6 +294,21 @@ class ProjectStore:
     def save_queue(self, project_ids: list[str]) -> None:
         """Remember the projects that run and wait, first the one that runs."""
         write_json(os.path.join(self.folder, _QUEUE_FILE), project_ids)
+
+    def last_choices(self) -> dict[str, Any]:
+        """What the last project was asked for: its goal ("" when unknown) and the answers, each
+        with the preference it replaced: {key: [answer, preference]}."""
+        try:
+            saved = read_json(os.path.join(self.folder, _LAST_FILE))
+            goal = saved["goal"] if saved["goal"] in GOALS else ""
+            answers = {str(key): list(pair) for key, pair in saved["answers"].items() if len(pair) == 2}
+            return {"goal": goal, "answers": answers}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):  # none yet, or not readable
+            return {"goal": "", "answers": {}}
+
+    def save_last_choices(self, choices: dict[str, Any]) -> None:
+        """Keep what `last_choices` gives back."""
+        write_json(os.path.join(self.folder, _LAST_FILE), choices)
 
     def recover(self, among: Optional[Collection[str]] = None) -> list[Project]:
         """What the last session left unfinished, in the order it was to run.

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from ccgen.config.defaults import AudioDefaults
-from ccgen.core.audio import load_audio
+from ccgen.core.audio import audio_parts, load_audio, media_seconds
 from tests.test_task_dub import _write_media
 
 
@@ -141,3 +141,24 @@ class TestTheFilesOwnClock:
         assert b"Amina" in data
         path.write_bytes(data.replace(b"Amina", b"Am\xedn\xe1"))
         assert load_audio(str(path)).size > 0
+
+
+def _tone(path, seconds: float, rate: int = 8000) -> str:
+    """A WAV file of a rising tone."""
+    samples = (np.linspace(0, 20000, int(seconds * rate))).astype("<i2")
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        wav.writeframes(samples.tobytes())
+    return str(path)
+
+
+def test_a_file_says_how_long_it_is(tmp_path):
+    assert media_seconds(_tone(tmp_path / "tone.wav", 3)) == pytest.approx(3.0)
+    assert media_seconds(str(tmp_path / "missing.mp4")) == 0.0
+
+
+def test_parts_are_the_whole_sound_read_as_needed(tmp_path):
+    path = _tone(tmp_path / "tone.wav", 10)
+    parts = list(audio_parts(path, 8000, 4.0))
+    assert len(parts) == 3
+    assert np.array_equal(np.concatenate(parts), load_audio(path, 8000))

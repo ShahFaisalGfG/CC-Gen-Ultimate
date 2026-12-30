@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Generic, Optional, TypeVar
 
 from ccgen.core import AnySegment, Segment
+from ccgen.core.audio import media_seconds
 from ccgen.core.errors import describe
 from ccgen.core.tasks.configs import TaskConfigBase
 from ccgen.utils.callbacks import JobCancelled, emit_progress, emit_segment, emit_status
@@ -27,6 +28,9 @@ STAGE_SECONDS = {
     "load": 10, "transcribe": 25, "translate": 5, "transliterate": 1, "speakers": 6, "speak": 25, "separate": 80,
     "write": 3,
 }
+_SPEECH_S = 30.0
+# A longer file changes nothing about this one.
+_FIXED_STAGE = "load"
 
 StatusCb = Optional[Callable[[str], None]]
 ProgressCb = Optional[Callable[[int, int], None]]
@@ -136,6 +140,8 @@ class Task(ABC, Generic[_C]):
         self._step = -1
         self._skipped: set[int] = set()
         self._ctx: Optional[RunContext] = None
+        # How many times STAGE_SECONDS' half minute the input holds.
+        self._length = 1.0
 
     @property
     @abstractmethod
@@ -168,7 +174,10 @@ class Task(ABC, Generic[_C]):
     @property
     def span(self) -> tuple[float, float]:
         """Where the current stage starts in the whole run and its share of it, both from 0 to 1."""
-        seconds = [0.0 if i in self._skipped else self.stage_seconds(s) for i, s in enumerate(self.stages)]
+        seconds = [
+            0.0 if i in self._skipped else self.stage_seconds(s) * (1.0 if s == _FIXED_STAGE else self._length)
+            for i, s in enumerate(self.stages)
+        ]
         total = sum(seconds) or 1.0
         return sum(seconds[: self.step]) / total, seconds[self.step] / total
 
@@ -187,6 +196,7 @@ class Task(ABC, Generic[_C]):
         Raises RuntimeError on load failure and JobCancelled when cancelled mid-download.
         """
         self._ctx = RunContext(self, status_cb, progress_cb)
+        self._measure()
         with cancellable(self._cancel_event.is_set):
             self._prepare(self._ctx)
 
@@ -205,6 +215,7 @@ class Task(ABC, Generic[_C]):
         try:
             if self.reads_input and not os.path.isfile(input_path):
                 raise FileNotFoundError(2, "File not found", input_path)
+            self._measure()
             with cancellable(self._cancel_event.is_set):
                 result = self._run(ctx)
             result.warnings = ctx.warnings + result.warnings
@@ -219,6 +230,11 @@ class Task(ABC, Generic[_C]):
                 return cancelled_result(input_path)
             _log.error("%s failed for %s: %r", type(self).__name__, input_path, e, exc_info=True)
             return failed_result(input_path, e, ctx.warnings)
+
+    def _measure(self) -> None:
+        """Note how long the input is, for a true picture of how far the run is."""
+        if self.reads_input:
+            self._length = max(1.0, media_seconds(self.config.input_path) / _SPEECH_S)
 
     def _prepare(self, ctx: RunContext) -> None:
         """Load models before run(); tasks without models keep this no-op."""

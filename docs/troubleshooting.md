@@ -22,7 +22,7 @@ This page lists the problems and messages you may see in CC-Gen-Ultimate and how
 | Dubbing with voice cloning is slow | XTTS-v2 needs a GPU to be quick; on a CPU expect several times the video's length. Kokoro and Piper voices are much faster |
 | The app asks to accept a voice's licence | Click **Review licence** and accept it, or choose a stock voice |
 | "line(s) were too long for their time" | Those lines ran more than a second past their time even at the fastest speech, so they were cut short. Shorten those lines in the project and press **Update**, or raise **Fastest speech** under **Settings > Dubbing** and choose **Use current settings** in the project |
-| "Choose the language ... is in" | The subtitle's name doesn't say its language. Pick it under **Subtitle language**, or rename the file with a language tag such as `movie_en.srt` |
+| "Choose the language ... is in" | Neither the subtitle's name nor its text tells its language for sure. Pick it under **Subtitle language**, or rename the file with a language tag such as `movie_en.srt` |
 | "Entry Point Not Found" for `libssl-3-x64.dll` at startup | Another program put its own OpenSSL in `C:\Windows\System32`, and older builds loaded it. Reinstall with the current installer: it uses Windows' own TLS and never loads OpenSSL for its interface |
 | "Nothing was written in ..., so the text is unchanged" | The text is in a different script from the one chosen; pick the script it is in under **More options > Written in** |
 | "The text is already written in ..." | The text is in the script you asked for already; choose another one. If that's wrong, pick the script it is in under **More options > Written in** |

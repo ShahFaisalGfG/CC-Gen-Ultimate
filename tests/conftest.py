@@ -1,6 +1,7 @@
 # conftest.py - shared pytest fixtures
 
 import os
+import wave
 
 import pytest
 
@@ -94,17 +95,11 @@ def sample_translated_segments():
 
 @pytest.fixture
 def tmp_wav(tmp_path):
-    """Return a path to a tiny valid WAV file (44 bytes header only)."""
+    """Return a path to a small WAV file: five seconds of silence, 16 kHz mono."""
     wav_path = tmp_path / "test.wav"
-    # Minimal PCM WAV header for a 0-sample, 16kHz mono file
-    header = (
-        b"RIFF\x24\x00\x00\x00WAVEfmt "
-        b"\x10\x00\x00\x00\x01\x00\x01\x00"
-        b"\x80\x3e\x00\x00\x00\x7d\x00\x00"
-        b"\x02\x00\x10\x00"
-        b"data\x00\x00\x00\x00"
-    )
-    wav_path.write_bytes(header)
+    with wave.open(str(wav_path), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(2 * 16000 * 5))
     return str(wav_path)
 
 

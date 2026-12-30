@@ -9,17 +9,22 @@ from ccgen.config.profiles import whisper_model
 from ccgen.config.defaults import AUTO, ComputeDefaults
 from ccgen.config.voices import ENGINE_LABELS, voice_by_key
 from ccgen.core import Segment
-from ccgen.core.audio import load_audio
+from ccgen.core.audio import audio_parts, load_audio
 from ccgen.core.projects import ProjectStore, cues_of
 from ccgen.core.speakers import reference_clips
 from ccgen.core.tasks.base import RunContext, Task, TaskResult
 from ccgen.core.tasks.configs import SaveVoiceConfig, VoiceSampleConfig
 from ccgen.core.voice_library import VoiceLibrary, best_part
+from ccgen.engines.captions import CaptionEngine
 from ccgen.engines.captions import create_engine as create_caption_engine
 from ccgen.engines.speech import create_engine
 from ccgen.engines.speech.base import REFERENCE_RATE
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.files import replacing
+
+# A long recording is listened to in parts of this length, until one holds enough speech for a voice.
+_PART_S = 60.0
+_ENOUGH_S = 10.0
 
 # What a stock voice says when the user wants to hear it.
 SAMPLE_TEXT = {
@@ -53,13 +58,25 @@ class SaveVoiceTask(Task[SaveVoiceConfig]):
         if config.project:
             audio, words, language = self._from_project(ctx)
         else:
-            sound = load_audio(config.input_path, REFERENCE_RATE)
-            segments, language = self._listen(sound, ctx)
-            audio, words = best_part(sound, REFERENCE_RATE, segments)
+            audio, words, language = self._from_recording(ctx)
         ctx.begin("write", "Saving the voice...")
         library = VoiceLibrary(config.library or None)
         voice = library.save(config.name, audio, REFERENCE_RATE, words, language, config.source, config.permission)
         return TaskResult(success=True, input_path=config.input_path, output_files=[library.sample_path(voice)])
+
+    def _from_recording(self, ctx: RunContext) -> tuple[np.ndarray, list, str]:
+        """The clearest stretch of a recording, its words, and its language."""
+        engine = self._recogniser(ctx)
+        best: tuple[np.ndarray, list, str] = (np.zeros(0, dtype=np.float32), [], "")
+        for part in audio_parts(self.config.input_path, REFERENCE_RATE, _PART_S):
+            segments, language = self._listen(engine, part, ctx)
+            audio, words = best_part(part, REFERENCE_RATE, segments)
+            # Without words the loudest part is kept: it tells silence from sound without speech.
+            if words and (not best[1] or audio.size > best[0].size) or not best[1] and _peak(audio) >= _peak(best[0]):
+                best = audio, words, language
+            if best[1] and best[0].size >= _ENOUGH_S * REFERENCE_RATE:
+                break
+        return best
 
     def _from_project(self, ctx: RunContext) -> tuple[np.ndarray, list, str]:
         """The clearest recording of one of a project's speakers, its words, and its language."""
@@ -77,16 +94,21 @@ class SaveVoiceTask(Task[SaveVoiceConfig]):
             segment = Segment(id=0, start=0.0, end=clip.audio.size / REFERENCE_RATE, text="",
                               words=list(clip.words), language=project.language)
             return (*best_part(clip.audio, REFERENCE_RATE, [segment]), project.language)
-        segments, language = self._listen(clip.audio, ctx)
+        segments, language = self._listen(self._recogniser(ctx), clip.audio, ctx)
         return (*best_part(clip.audio, REFERENCE_RATE, segments), language)
 
-    def _listen(self, sound: np.ndarray, ctx: RunContext) -> tuple[list[Segment], str]:
-        """What is said in a recording, with word times, and its language."""
+    def _recogniser(self, ctx: RunContext) -> CaptionEngine:
+        """The speech recognition of the profile, ready to listen."""
         engine = create_caption_engine(
             model_name=whisper_model(AUTO, self.config.profile), device=ComputeDefaults.DEFAULT_DEVICE,
             compute_type=ComputeDefaults.DEFAULT_COMPUTE_TYPE,
         )
         engine.load(ctx.status, ctx.progress)
+        return engine
+
+    @staticmethod
+    def _listen(engine: CaptionEngine, sound: np.ndarray, ctx: RunContext) -> tuple[list[Segment], str]:
+        """What is said in a recording, with word times, and its language."""
         length = max(1, round(sound.size * 16000 / REFERENCE_RATE))
         heard = np.interp(np.linspace(0, max(0, sound.size - 1), length), np.arange(sound.size), sound)
         segments = engine.transcribe(
@@ -94,6 +116,11 @@ class SaveVoiceTask(Task[SaveVoiceConfig]):
             progress_cb=ctx.status, segment_cb=None, progress_num_cb=ctx.progress,
         )
         return segments, segments[0]["language"] if segments else ""
+
+
+def _peak(sound: np.ndarray) -> float:
+    """The loudest sample."""
+    return float(np.max(np.abs(sound))) if sound.size else 0.0
 
 
 class VoiceSampleTask(Task[VoiceSampleConfig]):

@@ -160,3 +160,14 @@ class TestRun:
         result = task.run(segment_cb=lambda s: None)
         assert result.cancelled and result.error == "Cancelled by user."
         assert not (tmp_path / "movie.srt").exists()
+
+
+def test_a_long_file_is_mostly_transcription(tmp_path, engine):
+    """Loading the model takes as long for a film as for a clip, so it is a small part of a film."""
+    shares = []
+    for seconds in (30.0, 3600.0):
+        with patch("ccgen.core.tasks.base.media_seconds", return_value=seconds):
+            task = GenerateTask(_config(tmp_path))
+            task.prepare()
+        shares.append(task.span[1])
+    assert shares[0] == pytest.approx(10 / 35) and shares[1] < 0.01

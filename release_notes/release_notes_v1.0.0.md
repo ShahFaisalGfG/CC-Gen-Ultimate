@@ -64,12 +64,21 @@ The first Windows release of CC-Gen-Ultimate: a free, fully offline subtitle and
 - Fixed the reason a file failed being lost when its name begins with a small letter, a number, or a letter of another script, such as "talk.mp4 has no audio track".
 - `ccgen models list`, and files `ccgen` skips because their results are there, answer in a sixth of the time: the speech and translation libraries load only when a file is worked on.
 - The app's processing engine answers only its own window: each start makes a new key, so other programs, other Windows accounts on the PC, and web pages can't give it work.
+- Roman Urdu reads as people type it: "مجھے نہیں معلوم" gives "mujhe nahi maloom", where it gave "mjhe nahi malom". Spellings and rules learned from native speakers fill in the short vowels Urdu leaves out, built in and offline. Roman Urdu to Urdu improves the same way.
+- A film's first captions come in seconds, and Stop acts in seconds: long files are heard in parts of five minutes, cut in a pause. The time left follows the length of the file from the start.
+- Home remembers what you asked for last. The goal, the language or script, the voice, and the choice for music are there again at the next start, so the usual job is: drop a file, press Start.
+- The language of a subtitle file is told from its text when its name doesn't say it.
+- Subtitle files saved in older encodings (Windows Arabic, Cyrillic, Turkish, and Western, Shift-JIS, EUC-JP, EUC-KR, GB18030, Big5, UTF-16) are read. They failed with "Something went wrong".
+- Saving a voice from a long recording listens only until there is enough speech.
+- Fixed the Workflow page not scrolling.
+- Enter saves in the dialogs that ask for a name.
+- A saved workflow file that can't be read is kept beside the new one, never written over.
 
 ## Known limitations
 
-- Cancelling during transcription takes effect at the end of the current 30-second audio window, which can take several seconds on a CPU with larger models.
+- Cancelling during transcription takes effect at the end of the current 30-second audio window, which can take several seconds on a CPU with larger models, and up to about 20 seconds while a part of the file is prepared.
 - GPU acceleration needs an NVIDIA GPU with the CUDA 12 and cuDNN 9 runtime libraries installed; otherwise the CPU is used.
-- Translating a subtitle file (SRT, VTT, and so on) needs its language: from a name like `movie_en.srt`, from the tab it was sent from, or chosen on the Translate tab, since text can't be auto-detected.
+- Translating a subtitle file (SRT, VTT, and so on) needs its language. It is told from a name like `movie_en.srt` or from the text; when neither is clear, the app asks.
 - Voice cloning is slow without a GPU (OmniVoice's fast mode takes several minutes per minute of speech on a 4-core CPU), and the OmniVoice and XTTS-v2 models allow non-commercial use only. Background music in the original audio can make cloned voices less clear.
 
 ## Install

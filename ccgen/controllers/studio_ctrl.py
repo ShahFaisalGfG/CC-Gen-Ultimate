@@ -13,7 +13,7 @@ from typing import Any, Optional
 from PySide6.QtCore import Property, QObject, QThreadPool, QTimer, Signal, Slot
 
 from ccgen.config import licences
-from ccgen.config.capabilities import language_from_filename, language_name, scheme_name
+from ccgen.config.capabilities import language_name, scheme_name
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.controllers.api_client import ApiClient
 from ccgen.controllers.job_runner import JobRunner
@@ -21,6 +21,7 @@ from ccgen.core import jobs
 from ccgen.core.errors import describe, drive_gone_message
 from ccgen.core.projects import (
     GOAL_CAPTIONS,
+    GOAL_DUB,
     IN_USE,
     SPOKEN_GOALS,
     STATUS_FAILED,
@@ -31,6 +32,8 @@ from ccgen.core.projects import (
     Project,
     ProjectStore,
 )
+from ccgen.core.subtitle_parser import subtitle_language
+from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
 from ccgen.services.folder_scanner import FolderScanWorker
 from ccgen.utils.helpers import duration_text, plain_value, plural, to_local_path
 from ccgen.utils.model_needs import download_note, missing_studio_models
@@ -44,6 +47,9 @@ _ELSEWHERE_LOOK_MS = 3000
 _ESTIMATE_AFTER_S = 15.0
 _ESTIMATE_AFTER_PROGRESS = 0.03
 
+# What Home asks for each goal; the last answers are there again at the next start.
+_ANSWERS = ("target_language", "target_script", "voice", "background")
+
 GOAL_CHOICES: list[dict[str, str]] = [
     {"code": "captions", "label": "Captions", "icon": "captions", "text": "Write down what is said"},
     {"code": "translate", "label": "Translate", "icon": "globe", "text": "Subtitles in another language"},
@@ -53,6 +59,17 @@ GOAL_CHOICES: list[dict[str, str]] = [
 ]
 _GOAL_LABELS = {goal["code"]: goal["label"] for goal in GOAL_CHOICES}
 _GOAL_ICONS = {goal["code"]: goal["icon"] for goal in GOAL_CHOICES}
+
+
+def _voice_removed(voice: str) -> bool:
+    """True for a saved voice that isn't in the library any more."""
+    if not voice.startswith(LIBRARY_PREFIX):
+        return False
+    try:
+        VoiceLibrary().get(voice)
+        return False
+    except (OSError, ValueError):
+        return True
 
 
 class StudioController(QObject):
@@ -87,9 +104,11 @@ class StudioController(QObject):
         self._store = store or ProjectStore()
         self._settings: dict[str, Any] = settings or {}
         self._files: list[dict[str, Any]] = []
-        self._goal = GOAL_CAPTIONS
-        self._options = jobs.studio_options(self._settings)
+        self._last = self._store.last_choices()
+        self._goal = self._last["goal"] or GOAL_CAPTIONS
         self._edited: set[str] = set()
+        self._options: dict[str, Any] = {}
+        self._take_defaults()
         self._download_note = ""
 
         self._runner = JobRunner(lambda: self._api, self)
@@ -125,10 +144,11 @@ class StudioController(QObject):
 
     @Property(list, notify=draftChanged)
     def files(self) -> list:
-        """The files waiting for Start: [{path, name, textName, subtitle}]."""
+        """The files waiting for Start: [{path, name, textName, subtitle, language}], the language of
+        their text ("" when it can't be told)."""
         return [
             {"path": f["path"], "name": os.path.basename(f["path"]), "textName": os.path.basename(f["text"]),
-             "subtitle": f["subtitle"]}
+             "subtitle": f["subtitle"], "language": language_name(subtitle_language(f["text"]))}
             for f in self._files
         ]
 
@@ -150,8 +170,8 @@ class StudioController(QObject):
 
     @Property(bool, notify=draftChanged)
     def needsTextLanguage(self) -> bool:
-        """True when a waiting subtitle's language isn't in its name, so it has to be chosen."""
-        return any(f["text"] and not language_from_filename(f["text"]) for f in self._files)
+        """True when a waiting subtitle's language can't be told, so it has to be chosen."""
+        return any(f["text"] and not subtitle_language(f["text"]) for f in self._files)
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -256,6 +276,7 @@ class StudioController(QObject):
             self._files.remove(file)
         if not made:
             return
+        self._remember()
         self.draftChanged.emit()
         self._begin(made)
         if len(made) == 1:
@@ -656,11 +677,33 @@ class StudioController(QObject):
         if error or not isinstance(settings, dict):
             return
         self._settings = settings
-        for key, value in jobs.studio_options(settings).items():
-            if key not in self._edited:
-                self._options[key] = value
+        self._take_defaults()
         self.draftChanged.emit()
         self.settingsChanged.emit()
+
+    def _take_defaults(self) -> None:
+        """Fill in every option not changed in this session: the last answer to what Home asks, or
+        the preference. A preference changed since then wins over the answer."""
+        defaults = jobs.studio_options(self._settings)
+        for key, default in defaults.items():
+            if key not in self._edited:
+                answer = self._last["answers"].get(key)
+                self._options[key] = answer[0] if answer and answer[1] == default else default
+        if _voice_removed(self._options["voice"]) or (
+            self._goal == GOAL_DUB and jobs.voice_misfit(self._options["voice"], self._options["target_language"])
+        ):
+            self._options["voice"] = defaults["voice"]
+
+    def _remember(self) -> None:
+        """Keep the goal and the answers for the next start, each with the preference it replaced."""
+        defaults = jobs.studio_options(self._settings)
+        self._last = {"goal": self._goal, "answers": {
+            key: [self._options[key], defaults[key]] for key in _ANSWERS if self._options[key] != defaults[key]
+        }}
+        try:
+            self._store.save_last_choices(self._last)
+        except OSError as error:  # a convenience only; the run goes on
+            _log.warning("The last choices couldn't be saved: %r", error)
 
     def shutdown(self) -> None:
         """Stop the folder searches. Running jobs are cancelled by the app itself (see app.py), and

@@ -30,7 +30,7 @@ ColumnLayout {
             model: workflowController.presetNames.map(name => ({ label: name, code: name }))
             value: ""
             onActivated: {
-                workflowController.loadPreset(currentValue)
+                if (presetBox.currentIndex >= 0) workflowController.loadPreset(currentValue)
                 presetBox.currentIndex = -1
             }
         }
@@ -39,7 +39,6 @@ ColumnLayout {
             iconName: "add"
             enabled: workflowController.steps.count > 0
             onClicked: {
-                saveDialog.errorText = ""
                 nameField.text = ""
                 saveDialog.open()
             }
@@ -127,19 +126,14 @@ ColumnLayout {
 
     AppDialog {
         id: saveDialog
-        property string errorText: ""
         parent: Overlay.overlay
         title: "Save this workflow"
         implicitWidth: Math.min(420, (parent ? parent.width : 420) - 48)
-        standardButtons: Dialog.Save | Dialog.Cancel
-        defaultButton: Dialog.Save
+        standardButtons: Dialog.Cancel
+        actionText: "Save"
+        actionEnabled: nameField.text.trim().length > 0 && nameField.errorText.length === 0
         onOpened: nameField.selectInput()
-        onAccepted: {
-            if (!workflowController.savePreset(nameField.text)) {
-                saveDialog.errorText = "Type a name of up to 60 characters."
-                saveDialog.open()
-            }
-        }
+        onActionTriggered: workflowController.savePreset(nameField.text)
 
         StyledTextField {
             id: nameField
@@ -148,8 +142,8 @@ ColumnLayout {
             label: "Name"
             placeholderText: "Urdu subtitles and dub"
             helpText: "A workflow with the same name is replaced."
-            errorText: saveDialog.errorText
-            onAccepted: saveDialog.accept()
+            errorText: nameField.text.trim().length > workflowController.longestName
+                ? "Use a name of up to " + workflowController.longestName + " characters." : ""
         }
     }
 }

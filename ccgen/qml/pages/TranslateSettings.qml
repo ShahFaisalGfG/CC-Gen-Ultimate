@@ -9,7 +9,7 @@ ColumnLayout {
 
     property var options: ({})
     // In a workflow, "Detect" means the language the input step produced.
-    property string detectHint: "Detect reads names such as movie_en.srt."
+    property string detectHint: "Detect looks at the file's name and text."
     signal optionChanged(string key, var value)
 
     readonly property string engine: root.options.engine || "auto"

@@ -8,10 +8,10 @@ import logging
 import os
 from typing import Optional
 
-from ccgen.config.capabilities import language_from_filename, language_name
+from ccgen.config.capabilities import language_name
 from ccgen.core import Segment, TranslatedSegment
 from ccgen.core.cues import CueLayout, join_unit_text, sentence_units, spread_translation
-from ccgen.core.subtitle_parser import parse_subtitle
+from ccgen.core.subtitle_parser import parse_subtitle, subtitle_language
 from ccgen.core.tasks.base import RunContext, Task, TaskResult, Track
 from ccgen.core.tasks.configs import TranslateConfig
 from ccgen.core.tasks.outputs import write_track
@@ -25,8 +25,8 @@ _log = logging.getLogger(__name__)
 
 
 def load_subtitle_track(path: str, language: str = "") -> Track:
-    """Parse a subtitle file into a track, taking its language from `language` or the file name."""
-    language = language or language_from_filename(path)
+    """Parse a subtitle file into a track, taking its language from `language`, the file name, or the text."""
+    language = language or subtitle_language(path)
     cues = parse_subtitle(path)
     for cue in cues:
         cue["language"] = language

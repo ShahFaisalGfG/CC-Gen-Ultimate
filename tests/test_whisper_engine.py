@@ -18,7 +18,7 @@ def _fake_segment(start: float, end: float, text: str, words=None) -> SimpleName
 
 
 def _fake_info(language: str = "en", duration: float = 10.0) -> SimpleNamespace:
-    return SimpleNamespace(language=language, duration=duration)
+    return SimpleNamespace(language=language, duration=duration, duration_after_vad=duration)
 
 
 def _loaded_engine(mock_model_cls, segments, info, **kwargs) -> WhisperEngine:
@@ -190,7 +190,7 @@ class TestTranscribe:
         calls = []
         engine.transcribe(tmp_wav, progress_num_cb=lambda done, total: calls.append((done, total)))
 
-        assert calls == [(1500, 5000), (4250, 5000)]
+        assert calls == [(1500, 5000), (4250, 5000), (5000, 5000)]
 
     @patch("ccgen.engines.captions.whisper_engine.download_progress")
     @patch("ccgen.engines.captions.whisper_engine.WhisperModel")
@@ -213,6 +213,49 @@ class TestTranscribe:
         result = engine.transcribe(tmp_wav, language="en")
 
         assert result[0]["language"] == "en"
+
+
+@patch("ccgen.engines.captions.whisper_engine.download_progress")
+@patch("ccgen.engines.captions.whisper_engine.WhisperModel")
+class TestLongFiles:
+    """A film is heard in parts, so its first lines don't wait for all of it."""
+
+    RATE = 16000
+
+    def _film(self, minutes: float, quiet_at: float) -> np.ndarray:
+        """Steady sound with one pause of half a second."""
+        sound = np.full(int(minutes * 60 * self.RATE), 0.2, dtype=np.float32)
+        sound[int(quiet_at * self.RATE): int((quiet_at + 0.5) * self.RATE)] = 0.0
+        return sound
+
+    def test_parts_are_cut_in_a_pause_and_keep_the_files_time(self, mock_model_cls, mock_download_progress):
+        model = mock_model_cls.return_value
+        model.transcribe.side_effect = lambda *_args, **_kwargs: ([_fake_segment(1.0, 2.0, " Hi.")], _fake_info("ur"))
+        engine = WhisperEngine(model_name="tiny", device="cpu")
+        engine.load()
+        found = engine.transcribe(self._film(8, quiet_at=280.0))
+        sizes = [call.args[0].size / self.RATE for call in model.transcribe.call_args_list]
+        assert len(sizes) == 2 and sum(sizes) == 480
+        assert 280.0 < sizes[0] < 280.5
+        assert [(s["id"], s["start"]) for s in found] == [(0, 1.0), (1, sizes[0] + 1.0)]
+        assert model.transcribe.call_args.kwargs["language"] == "ur"  # as heard in the first part
+
+    def test_a_part_without_speech_does_not_choose_the_language(self, mock_model_cls, mock_download_progress):
+        model = mock_model_cls.return_value
+        music = SimpleNamespace(language="cy", duration=280.0, duration_after_vad=0.0)
+        model.transcribe.side_effect = [([], music), ([_fake_segment(1.0, 2.0, " Hi.")], _fake_info("ur"))]
+        engine = WhisperEngine(model_name="tiny", device="cpu")
+        engine.load()
+        assert [s["language"] for s in engine.transcribe(self._film(8, quiet_at=280.0))] == ["ur"]
+        assert model.transcribe.call_args.kwargs["language"] is None
+
+    def test_a_short_rest_is_not_left_for_a_part_of_its_own(self, mock_model_cls, mock_download_progress):
+        model = mock_model_cls.return_value
+        model.transcribe.return_value = ([], _fake_info())
+        engine = WhisperEngine(model_name="tiny", device="cpu")
+        engine.load()
+        engine.transcribe(self._film(5.4, quiet_at=100.0))
+        assert model.transcribe.call_count == 1
 
 
 def _broken_after(segments, error):
@@ -244,7 +287,7 @@ class TestGoesOn:
         assert [(s["id"], s["text"], s["start"], s["end"]) for s in found] == [
             (0, " One.", 0.0, 4.0), (1, " Two.", 5.0, 7.0)]
         assert found[1]["words"][0]["start"] == 5.0
-        assert streamed == found and progress == [(4000, 10000), (7000, 10000)]
+        assert streamed == found and progress == [(4000, 10000), (7000, 10000), (10000, 10000)]
         assert cpu.transcribe.call_args.args[0].size == 16000 * 6  # only the rest is listened to
         assert cpu.transcribe.call_args.kwargs["language"] == "ur"  # as heard at the start
         assert engine.notes == []
