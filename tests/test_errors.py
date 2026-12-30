@@ -102,3 +102,20 @@ def test_a_message_that_begins_with_the_file_s_name_is_kept(name):
     problem = describe(RuntimeError(f"{name} has no audio track."), f"C:/Videos/{name}")
     assert problem.message == f"{name} has no audio track."
     assert describe(RuntimeError("expected scalar type Half."), f"C:/Videos/{name}").message == errors.unknown_message()
+
+
+def test_a_pulled_out_drive_is_named_instead_of_the_file(monkeypatch):
+    """Windows names only the drive then, which has no file name to show."""
+    monkeypatch.setattr(errors.os.path, "exists", lambda _path: False)
+    for error in (FileNotFoundError(2, "The system cannot find the path specified", "X:\\", 3),
+                  OSError(22, "The device is not ready", "X:\\talk.srt", 21)):
+        problem = describe(error, "X:\\talk.mp4")
+        assert problem.kind == errors.KIND_FILE_MISSING
+        assert problem.message == "Drive X: isn't connected. Connect it, then try again."
+    assert errors.missing_file_message("\\\\nas\\films\\talk.mp4") == \
+        "\\\\nas\\films can't be reached. Check the network, then try again."
+
+
+def test_a_missing_folder_is_named(monkeypatch):
+    monkeypatch.setattr(errors.os.path, "exists", lambda path: path == "D:\\")
+    assert errors.missing_file_message("D:\\films\\").startswith("films isn't there any more.")

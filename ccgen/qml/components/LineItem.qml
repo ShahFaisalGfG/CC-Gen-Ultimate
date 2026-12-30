@@ -102,9 +102,12 @@ Item {
         spacing: Theme.spaceMd
 
         Text {
+            id: time
             Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: 44
-            Layout.topMargin: 2
+            // On one baseline with the first text beside it, which sits lower while the buttons are taller.
+            readonly property Text beside: speaker.visible ? speaker : original
+            Layout.topMargin: Math.round(words.y + beside.y + beside.baselineOffset - time.baselineOffset)
             textFormat: Text.PlainText
             text: MediaTime.format(line.start)
             horizontalAlignment: Text.AlignRight
@@ -116,10 +119,12 @@ Item {
         }
 
         ColumnLayout {
+            id: words
             Layout.fillWidth: true
             spacing: 2
 
             Text {
+                id: speaker
                 Layout.fillWidth: true
                 visible: line.speakerName.length > 0 && !line.editing
                 textFormat: Text.PlainText
@@ -132,6 +137,7 @@ Item {
                 Accessible.ignored: true
             }
             Text {
+                id: original
                 Layout.fillWidth: true
                 visible: !line.editing
                 textFormat: Text.PlainText

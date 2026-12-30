@@ -37,6 +37,9 @@ _WIN_HANDLE_DISK_FULL = 39
 _WIN_DISK_FULL = 112
 _WIN_FILE_NOT_FOUND = 2
 _WIN_PATH_NOT_FOUND = 3
+# A drive that was pulled out: "The device is not ready" and "A device which does not exist".
+_WIN_NOT_READY = 21
+_WIN_NO_SUCH_DEVICE = 433
 
 _GPU_MEMORY_TEXT = re.compile(
     r"CUDA out of memory|CUBLAS_STATUS_ALLOC_FAILED|CUDNN_STATUS_(?:ALLOC_FAILED|NOT_ENOUGH_WORKSPACE)"
@@ -148,9 +151,21 @@ def network_message() -> str:
             "it works offline.")
 
 
+def drive_gone_message(path: str) -> str:
+    """What to say when the whole drive or network folder of `path` is missing; "" while it is there."""
+    drive = os.path.splitdrive(path)[0]
+    if not drive or os.path.exists(drive + os.sep):
+        return ""
+    if drive.startswith("\\\\"):
+        return f"{drive} can't be reached. Check the network, then try again."
+    return f"Drive {drive} isn't connected. Connect it, then try again."
+
+
 def missing_file_message(path: str, queued: bool = True) -> str:
     """A file that isn't where it was; a queued one is added again, a result is only reported."""
-    name = os.path.basename(path) if path else "The file"
+    if gone := drive_gone_message(path):
+        return gone
+    name = os.path.basename(path.rstrip("\\/")) or "The file"
     text = f"{name} isn't there any more. It may have been moved, renamed, or deleted"
     return text + ("; add it again." if queued else ".")
 
@@ -201,12 +216,14 @@ def _os_problem(exc: OSError, path: str) -> Optional[Problem]:
         return Problem(KIND_DISK_FULL, disk_full_message())
     if winerror in (_WIN_SHARING_VIOLATION, _WIN_LOCK_VIOLATION):
         return Problem(KIND_IN_USE, f"{name} is open in another app. Close it there, then try again.")
+    # Before the refusals: Python takes "The device is not ready" for one.
+    if isinstance(exc, FileNotFoundError) or winerror in (
+            _WIN_FILE_NOT_FOUND, _WIN_PATH_NOT_FOUND, _WIN_NOT_READY, _WIN_NO_SUCH_DEVICE):
+        return Problem(KIND_FILE_MISSING, missing_file_message(target))
     if isinstance(exc, PermissionError) or winerror == _WIN_ACCESS_DENIED or exc.errno == errno.EACCES:
         return Problem(KIND_ACCESS_DENIED,
                        f"Windows didn't allow access to {name}. Choose another output folder, or check that "
                        "the file isn't read-only, then try again.")
-    if isinstance(exc, FileNotFoundError) or winerror in (_WIN_FILE_NOT_FOUND, _WIN_PATH_NOT_FOUND):
-        return Problem(KIND_FILE_MISSING, missing_file_message(target))
     return None
 
 

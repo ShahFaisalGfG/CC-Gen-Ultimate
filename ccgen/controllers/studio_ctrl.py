@@ -18,7 +18,7 @@ from ccgen.config.defaults import DubbingDefaults
 from ccgen.controllers.api_client import ApiClient
 from ccgen.controllers.job_runner import JobRunner
 from ccgen.core import jobs
-from ccgen.core.errors import describe
+from ccgen.core.errors import describe, drive_gone_message
 from ccgen.core.projects import (
     GOAL_CAPTIONS,
     IN_USE,
@@ -430,7 +430,8 @@ class StudioController(QObject):
             self.licenceNeeded.emit(model, project_id)
             return None
         if not os.path.isfile(project.source):
-            self.notice.emit(f"{os.path.basename(project.source)} isn't there any more. Put it back to continue.")
+            self.notice.emit(drive_gone_message(project.source)
+                             or f"{os.path.basename(project.source)} isn't there any more. Put it back to continue.")
             return None
         return project
 

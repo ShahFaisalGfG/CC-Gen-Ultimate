@@ -4,8 +4,19 @@ import os
 
 import pytest
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+
 from ccgen.engines import devices, model_cache
 from ccgen.utils import leftovers
+
+
+@pytest.fixture(scope="session", autouse=True)
+def qapp():
+    """One application for every test, with windows: a test that made a plain one would leave the
+    tests of windows after it without the kind they need."""
+    yield QApplication.instance() or QApplication([])
 
 
 @pytest.fixture(scope="session")

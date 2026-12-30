@@ -58,6 +58,9 @@ The first Windows release of CC-Gen-Ultimate: a free, fully offline subtitle and
 - Fixed `ccgen transliterate file_ur.srt --to roman` refusing the file as already written in Roman until another script was saved in Preferences.
 - Fixed a command that was killed or cut off by a power failure leaving its hidden work folder beside the video until the app window was next opened. The next command clears it too.
 - Settings, Models, and the hardware check answer about 3 seconds after the app opens. They waited 15 seconds or more for the speech libraries, which now load behind them.
+- Typing in a list finds the entry that begins with the letters typed together: "spa" goes to Spanish. Each letter searched on its own before, so it ended on Arabic.
+- A drive that was pulled out during a job is named, with what to do. The message had no name in it.
+- A screen reader says what the number boxes in Settings are, and which project a button acts on.
 - Fixed the reason a file failed being lost when its name begins with a small letter, a number, or a letter of another script, such as "talk.mp4 has no audio track".
 - `ccgen models list`, and files `ccgen` skips because their results are there, answer in a sixth of the time: the speech and translation libraries load only when a file is worked on.
 - The app's processing engine answers only its own window: each start makes a new key, so other programs, other Windows accounts on the PC, and web pages can't give it work.

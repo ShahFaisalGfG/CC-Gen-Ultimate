@@ -92,13 +92,15 @@ AbstractButton {
         AppButton {
             visible: item.resumable
             compact: true
-            text: item.status === "new" ? "Start" : "Continue"
+            text: item.status === "new" ? "Start" : item.status === "failed" ? "Try again" : "Continue"
+            Accessible.description: item.project.name
             onClicked: item.continueRequested()
         }
         AppButton {
             visible: item.active
             compact: true
             text: item.status === "queued" ? "Cancel" : "Stop"
+            Accessible.description: item.project.name
             onClicked: item.stopRequested()
         }
         AppButton {
@@ -107,6 +109,7 @@ AbstractButton {
             compact: true
             iconName: "delete"
             toolTipText: "Remove this project"
+            Accessible.description: item.project.name
             onClicked: item.removeRequested()
         }
     }

@@ -27,6 +27,9 @@ SpinBox {
     ToolTip.timeout: spin.hovered ? -1 : Theme.focusTipTimeout
 
     contentItem: TextInput {
+        // The keyboard is in this box, not in the control around it, so it carries the control's name.
+        Accessible.name: spin.Accessible.name
+        Accessible.description: spin.toolTipText
         text: spin.displayText
         font: spin.font
         color: spin.enabled ? Theme.text : Theme.textMuted

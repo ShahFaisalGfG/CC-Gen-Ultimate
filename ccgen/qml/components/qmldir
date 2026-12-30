@@ -50,4 +50,5 @@ MediaStage 1.0 MediaStage.qml
 ProjectItem 1.0 ProjectItem.qml
 SeekBar 1.0 SeekBar.qml
 SegmentedChoice 1.0 SegmentedChoice.qml
+TypeAhead 1.0 TypeAhead.qml
 VoiceItem 1.0 VoiceItem.qml
