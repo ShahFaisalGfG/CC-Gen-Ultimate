@@ -2,6 +2,7 @@
 #
 # Every model is mocked; nothing is downloaded or loaded.
 
+import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -266,3 +267,11 @@ class TestPyTorchModels:
                             lambda key, loader: (MagicMock(), MagicMock(), MagicMock()))
         rekhta_backend.RekhtaBackend().load()
         limited.assert_called_once()
+
+
+def test_the_api_answers_before_the_speech_libraries_load():
+    """Settings and models are needed at once; torch and the engines only once a job starts."""
+    heavy = ("torch", "ctranslate2", "transformers", "faster_whisper", "ccgen.core.tasks.registry")
+    code = f"import sys, ccgen.api.embedded; print([name for name in {heavy!r} if name in sys.modules])"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert result.stdout.strip() == "[]", result.stdout + result.stderr

@@ -18,7 +18,6 @@ from typing import Any, AsyncIterator, Optional
 from ccgen.core import AnySegment
 from ccgen.core.tasks.base import Task, TaskResult, cancelled_result, failed_result, segment_event
 from ccgen.core.tasks.configs import TaskConfigBase
-from ccgen.core.tasks.registry import create_task
 from ccgen.engines import model_cache
 
 _log = logging.getLogger(__name__)
@@ -26,6 +25,17 @@ _log = logging.getLogger(__name__)
 # Finished results are kept for polling clients, but only the most recent ones, so a long
 # session processing thousands of files doesn't grow memory without bound.
 _MAX_KEPT_RESULTS = 100
+
+
+def create_task(config: TaskConfigBase) -> Task:
+    """The task that runs `config`. The first call waits for the speech libraries to load.
+
+    They take 10 to 20 s, so nothing imports them before the API answers: the settings, the models, and
+    the PC's hardware are there at once, while the engine process loads the libraries behind them.
+    """
+    from ccgen.core.tasks import registry
+
+    return registry.create_task(config)
 
 
 class JobManager:
@@ -55,8 +65,9 @@ class JobManager:
         Must be called from a coroutine running on the event loop (an async route handler),
         since it schedules the job via asyncio.create_task().
         """
-        task = create_task(config)
         self._loop = asyncio.get_running_loop()
+        # On a worker thread, so that other requests are answered while the libraries load.
+        task = await self._loop.run_in_executor(None, create_task, config)
         job_id = uuid.uuid4().hex
         queue: "asyncio.Queue[dict[str, Any]]" = asyncio.Queue()
         self._queues[job_id] = queue

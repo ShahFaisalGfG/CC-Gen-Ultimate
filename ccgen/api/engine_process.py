@@ -197,7 +197,7 @@ def run_engines(pipe: Connection, port: int, key: str, crash_file: str) -> None:
     faulthandler.enable(crash_report)
     forward_logs(lambda record: send(_LOG, record), lambda enabled, level: send(_LOG_CHOICE, enabled, level))
     configure_from_settings(load_settings())
-    # Deferred: the API imports every engine wrapper, which this module's other user, the window, must not.
+    # Deferred: FastAPI and the routes are of no use to this module's other user, the window.
     from ccgen.api.embedded import EmbeddedServer
 
     server = EmbeddedServer(key, HOST, port)
@@ -220,9 +220,8 @@ def run_engines(pipe: Connection, port: int, key: str, crash_file: str) -> None:
 def _load_engines() -> None:
     """Import the engine libraries ahead of the first job, which would otherwise wait for them."""
     try:
-        import ccgen.engines.captions  # noqa: F401
+        import ccgen.core.tasks.registry  # noqa: F401
         import ccgen.engines.translation.argos_engine  # noqa: F401
-        import ccgen.engines.transliteration  # noqa: F401
     except Exception:
         _log.error("An engine couldn't be loaded", exc_info=True)
 
