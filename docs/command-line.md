@@ -54,7 +54,7 @@ ccgen speak --text-file chapter.txt --voice stock --to es --out chapter.wav     
 ccgen speak --lines lines.txt --voice "My voice" --to ur --output-dir lines     # 001.wav, 002.wav, ... one for each line
 ```
 
-`--lines` loads the voice once for all lines. It also takes a JSON list that names the files: `[{"text": "Welcome.", "out": "intro.wav"}]`.
+`--lines` loads the voice once for all lines. It also takes a JSON list that names the files: `[{"text": "Welcome.", "out": "intro.wav"}]`. With `--lines -` another program writes a line to standard input whenever it needs one, and the voice stays loaded in between.
 
 ## Results, Output, and Exit Status
 

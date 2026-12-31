@@ -9,11 +9,12 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, NamedTuple, Optional, Union
 
 from ccgen.api.schemas.job import parse_task_config
 from ccgen.api.services import settings_service
@@ -33,7 +34,7 @@ from ccgen.config.defaults import DubbingDefaults, TransliterationDefaults
 from ccgen.config.profiles import effective_profile
 from ccgen.config.voices import voice_by_key
 from ccgen.core import jobs
-from ccgen.core.errors import describe, format_size
+from ccgen.core.errors import KIND_INVALID, describe, format_size
 from ccgen.core.jobs import step_title
 from ccgen.core.tasks.base import TaskResult, cancelled_result, failed_result, segment_event
 from ccgen.services.power import awake
@@ -69,17 +70,26 @@ def run_tasks(args: argparse.Namespace, settings: dict[str, Any], console: Conso
     return run_bodies(args, task, _bodies(args, items, options, settings, steps), console)
 
 
+class Unusable(NamedTuple):
+    """A job that can't be run, in the place of its body: what to call it, and why."""
+
+    name: str
+    reason: str
+
+
 def run_bodies(
-    args: argparse.Namespace, command: str, bodies: list[dict[str, Any]], console: Console,
+    args: argparse.Namespace, command: str, bodies: Iterable[Union[dict[str, Any], Unusable]], console: Console,
     ended: Optional[Callable[[], None]] = None,
 ) -> int:
     """Run job bodies one after another and report them; returns the exit status. `ended` adds its own
-    words after the last one."""
-    console_start(console, command, len(bodies))
+    words after the last one. Bodies that aren't a list are taken as they come, and their number is
+    reported as 0."""
+    count = len(bodies) if isinstance(bodies, list) else 0
+    console_start(console, command, count)
     hold_app_marks()  # the installers wait while ccgen works, as they do for the app
     try:
         with awake():
-            return _run_bodies(args, bodies, console, ended)
+            return _run_bodies(args, bodies, count, console, ended)
     finally:
         release_app_marks()
 
@@ -232,14 +242,26 @@ def accept_terms(keys: list[str], settings: dict[str, Any], console: Console) ->
 
 
 def _run_bodies(
-    args: argparse.Namespace, bodies: list[dict[str, Any]], console: Console, ended: Optional[Callable[[], None]],
+    args: argparse.Namespace, bodies: Iterable[Union[dict[str, Any], Unusable]], count: int, console: Console,
+    ended: Optional[Callable[[], None]],
 ) -> int:
     """Run each job in turn and report how it went; returns the exit status."""
     clear_leftovers()  # someone who never opens the window has only these runs to do it
     done = failed = skipped = 0
     written: list[str] = []
     started = time.monotonic()
-    for index, body in enumerate(bodies, 1):
+    waiting = iter(bodies)
+    for index in itertools.count(1):
+        try:
+            body = next(waiting, None)
+        except KeyboardInterrupt:  # while waiting for the next one
+            return _finish(console, EXIT_STOPPED, done, failed, skipped, written, started, stopped=True)
+        if body is None:
+            break
+        if isinstance(body, Unusable):
+            failed += 1
+            _report_error(console, body.name, KIND_INVALID, body.reason)
+            continue
         path = body["input_path"]
         if body.get("existing") == "skip":
             planned = jobs.planned_outputs(body)
@@ -249,7 +271,7 @@ def _run_bodies(
                                      "keep-both to make them again.")
                 continue
         try:
-            result = run_job(body, console, index, len(bodies), args.segments)
+            result = run_job(body, console, index, count, args.segments)
         except KeyboardInterrupt:
             return _finish(console, EXIT_STOPPED, done, failed, skipped, written, started, stopped=True)
         if result.cancelled:
@@ -271,16 +293,18 @@ def _run_bodies(
             failed += 1
             # The task names the kind of problem; a result from elsewhere is classified by its text.
             kind = result.error_kind or describe(result.error_detail or result.error or "Unknown error", path).kind
-            if console.json:
-                console.emit("error", input=path, kind=kind, message=result.error, detail=result.error_detail)
-            else:
-                name = os.path.basename(path)
-                error = str(result.error)
-                console.say(error if error.startswith(f"{name} ") else f"{name}: {error}")
+            _report_error(console, path, kind, str(result.error), result.error_detail)
     if ended is not None:
         ended()
     code = EXIT_FAILED if failed else EXIT_OK
     return _finish(console, code, done, failed, skipped, written, started)
+
+
+def _report_error(console: Console, path: str, kind: str, message: str, detail: str = "") -> None:
+    """Why one job failed."""
+    name = os.path.basename(path)
+    text = message if message.startswith(f"{name} ") else f"{name}: {message}"
+    console.note("error", text, input=path, kind=kind, message=message, detail=detail)
 
 
 def _emit_speech(console: Console, name: str, result: TaskResult) -> None:
@@ -297,7 +321,7 @@ def console_start(console: Console, task: str, count: int) -> None:
     if console.json:
         console.emit("start", command=task, files=count, log=get_log_file())
     else:
-        console.say(f"{task.capitalize()}: {plural(count, 'file')}.")
+        console.say(f"{task.capitalize()}: {plural(count, 'file') if count else 'each line as it comes'}.")
 
 
 def _finish(
@@ -378,7 +402,8 @@ class _Progress:
         if self._console.json:
             self._console.emit("item", input=self._path, index=self._index, count=self._count)
         else:
-            self._console.say(f"[{self._index}/{self._count}] {self._name}")
+            place = f"{self._index}/{self._count}" if self._count else str(self._index)
+            self._console.say(f"[{place}] {self._name}")
 
     def status(self, message: str) -> None:
         self._enter_step()
@@ -403,7 +428,7 @@ class _Progress:
         steps = max(1, len(self._task.stages))
         start, share = self._task.span
         fraction = min(1.0, start + share * self._step_done)
-        overall = min(1.0, (self._index - 1 + fraction) / max(1, self._count))
+        overall = min(1.0, (self._index - 1 + fraction) / self._count) if self._count else 0.0
         if self._console.json:
             self._console.emit("progress", input=self._path, index=self._index, count=self._count,
                                step=self._step + 1, steps=steps, stage=self._task.stage,

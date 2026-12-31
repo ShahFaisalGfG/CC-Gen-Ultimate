@@ -430,7 +430,8 @@ def _speak_parser(commands: Any) -> None:
     speak.add_argument("--text-file", metavar="FILE", help="speak the whole text of this file instead")
     speak.add_argument("--lines", metavar="FILE",
                        help="speak every line of this file into a file of its own: a text file with one line each, or "
-                            'a JSON list of texts or {"text": ..., "out": "name.wav"}')
+                            'a JSON list of texts or {"text": ..., "out": "name.wav"}; - reads lines from standard '
+                            "input as they come")
     speak.add_argument("--voice", default=DubbingDefaults.VOICE_STOCK,
                        help="a saved voice's name, a voice's key (`ccgen voices list`), or stock, the language's best "
                             "ready-made voice (default: stock)")

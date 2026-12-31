@@ -186,7 +186,7 @@ A project that is running, here or in the app, can't be edited, run, or deleted 
 |---|---|
 | `TEXT` | The text, in quotes |
 | `--text-file FILE` | Speak the whole text of this file instead; a line break ends a paragraph |
-| `--lines FILE` | Speak every line into a file of its own, with the voice's model loaded once: a text file with one line each, or a JSON list of texts or `{"text": "...", "out": "name.wav"}` |
+| `--lines FILE` | Speak every line into a file of its own, with the voice's model loaded once: a text file with one line each, or a JSON list of texts or `{"text": "...", "out": "name.wav"}`. `-` reads lines from standard input as they come, each a text or such an object, until it is closed, so another program can keep the voice loaded; it needs `--to` with `stock` |
 | `--out FILE` | The WAV or MP3 file to write (with a text or `--text-file`) |
 | `--output-dir FOLDER` | With `--lines`: where the files go; they are called `001.wav`, `002.wav`, ... unless the JSON names them |
 | `--format wav\|mp3` | With `--lines`: the format of files without an extension (default: `wav`) |

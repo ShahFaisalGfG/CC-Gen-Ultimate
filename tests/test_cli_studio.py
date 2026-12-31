@@ -282,6 +282,9 @@ def test_a_voice_goes_to_a_file_and_back(tmp_path, capsys):
     assert ccgen(capsys, "voices", "export", "Ali", "--out", str(file))[0] == cli.EXIT_INVALID
     assert ccgen(capsys, "voices", "export", "Ali", "--out", str(file), "--replace")[0] == cli.EXIT_OK
 
+    [listed] = ccgen(capsys, "voices", "list", "--saved")[1][0]["saved"]
+    assert listed["fingerprint"] == VoiceLibrary().fingerprint(voice)
+
     code, [again] = ccgen(capsys, "voices", "import", str(file))
     assert code == cli.EXIT_FAILED and "You already have this voice" in again["failed"][0]["error"]
     ccgen(capsys, "voices", "delete", "Ali")

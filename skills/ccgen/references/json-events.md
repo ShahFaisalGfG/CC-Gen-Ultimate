@@ -8,7 +8,7 @@ With `--json`, stdout carries only JSON. Words for people, and anything the spee
 
 | Event | When | Fields |
 |---|---|---|
-| `start` | The run begins | `command`, `files` (how many will run), `log` (the log file) |
+| `start` | The run begins | `command`, `files` (how many will run; 0 when `speak --lines -` takes them as they come, and `count` and `overall` are 0 then too), `log` (the log file) |
 | `item` | A file starts | `input`, `index` and `count` (its place in the run, from 1) |
 | `status` | A file moves to a new stage | `input`, `message` ("Loading speech recognition model...", "Step 2 of 3: Translating"), `step` and `steps` (its stages, from 1) |
 | `progress` | At most twice a second while a stage can be measured | `input`, `index`, `count`, `step`, `steps`, `stage` (`load`, `transcribe`, `translate`, `transliterate`, `speakers`, `speak`, `separate`, `write`), `step_fraction` (0 to 1, this stage), `fraction` (0 to 1, this file), `overall` (0 to 1, the run) |
@@ -63,7 +63,7 @@ The other commands print one JSON object:
 - `projects list`: `{"projects": [{"id", "name", "goal", "status", "error", "changed", "source", "updated", "outputs"}]}`; `changed` is true while edits wait for the next run
 - `projects show`: the same fields with `language`, `result_language`, `script`, `warnings`, `options`, `speakers` (`id` from 1, `name`, `voice`), and `lines` (`line` from 1, `start`, `end`, `speaker`, `text`, `result`, `edited`)
 - `projects edit`: `{"ok", "id", "edited", "changed"}`; `projects export`: `{"ok", "files", "warnings"}`; `projects delete`: `{"ok", "deleted": [ids]}`
-- `voices list`: `{"saved": [{"key", "name", "language", "seconds", "text"}], "stock": [{"key", "name", "language", "detail", "engine", "use"}]}`; `voices sample` of a saved voice: `{"ok", "key", "path"}`; `voices rename`: `{"ok", "key", "name"}`; `voices delete`: `{"ok", "deleted": [keys]}`
+- `voices list`: `{"saved": [{"key", "name", "language", "seconds", "text", "fingerprint" (changes when its recording does)}], "stock": [{"key", "name", "language", "detail", "engine", "use"}]}`; `voices sample` of a saved voice: `{"ok", "key", "path"}`; `voices rename`: `{"ok", "key", "name"}`; `voices delete`: `{"ok", "deleted": [keys]}`
 - `settings list`: the whole settings object; `settings get`: `{"key", "value"}`; `settings set`: `{"ok", "key", "value"}`; `settings reset`: `{"ok", "reset"}`
 - `workflow --list`: `{"presets": [{"name", "steps"}]}`
 - A short command that can't run prints `{"ok": false, "exit_code": 2, "error": "..."}`.

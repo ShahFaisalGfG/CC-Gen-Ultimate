@@ -85,9 +85,11 @@ def run_voices(args: argparse.Namespace, _settings: dict[str, Any], console: Con
 
 
 def _list_voices(args: argparse.Namespace, console: Console) -> int:
+    library = VoiceLibrary()
     saved = [
-        {"key": v.key, "name": v.name, "language": v.language, "seconds": v.seconds, "text": v.text}
-        for v in VoiceLibrary().voices()
+        {"key": v.key, "name": v.name, "language": v.language, "seconds": v.seconds, "text": v.text,
+         "fingerprint": library.fingerprint(v)}
+        for v in library.voices()
     ]
     stock = [] if args.saved else [
         {"key": v.key, "name": v.name, "language": v.language, "detail": v.detail, "engine": v.engine, "use": v.use}

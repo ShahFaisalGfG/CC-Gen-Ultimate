@@ -2,6 +2,7 @@
 
 import json
 import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -83,6 +84,35 @@ def test_a_json_file_names_its_sound_files(speak, engine, tmp_path):
     assert code == cli.EXIT_OK
     assert [os.path.relpath(e["path"], tmp_path / "out") for e in _of(events, "file")] == [
         "001.mp3", os.path.join("intro", "open.mp3"), "end.mp3"]
+
+
+def test_another_program_writes_the_lines_as_it_needs_them(speak, engine, tmp_path, monkeypatch):
+    rows = ["Good morning to you all.", "", json.dumps({"text": "سلام", "out": "no"}), "{broken", '{"text": 5}',
+            json.dumps({"text": "Hi there.", "out": "../a.wav"}), json.dumps({"text": ""}),
+            json.dumps({"text": "The library is open.", "out": "open.wav"})]
+    seen = []
+
+    def lines():
+        """Each line is asked for only once the one before it is spoken."""
+        for row in rows:
+            seen.append(len(engine.calls))
+            yield row.encode() + b"\n"
+
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(buffer=lines()))
+    code, events = speak("--lines", "-", "--to", "en", "--voice", "stock", "--output-dir", tmp_path / "out")
+    assert code == cli.EXIT_FAILED and (events[-1]["done"], events[-1]["failed"]) == (3, 4) and events[0]["files"] == 0
+    assert [os.path.basename(e["path"]) for e in _of(events, "file")] == ["001.wav", "no.wav", "open.wav"]
+    assert [e["input"] for e in _of(events, "error")] == ["003", "004", "../a.wav", "006.wav"]
+    assert seen[-1] == 2 and all(e["kind"] == "invalid" and e["message"] for e in _of(events, "error"))
+
+
+def test_piped_lines_need_a_voice_that_can_speak(speak, engine, tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.stdin", None)  # refused before anything is read
+    for arguments, message in [(["--voice", "stock"], "--to"), (["--to", "ja"], "No stock voice speaks Japanese"),
+                               (["--voice", "nobody"], "no voice called nobody")]:
+        code, events = speak("--lines", "-", "--output-dir", tmp_path, *arguments)
+        assert code == cli.EXIT_INVALID and message in events[-1]["message"]
+    assert speak("--lines", "-", "--to", "en")[0] == cli.EXIT_INVALID
 
 
 def test_a_text_file_is_spoken_whole(speak, engine, tmp_path):
