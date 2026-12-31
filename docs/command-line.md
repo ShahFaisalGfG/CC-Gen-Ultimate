@@ -44,6 +44,16 @@ ccgen voices save "D:\Audio\me.wav" --name "My voice" --permission    # then --v
 
 `--permission` says that the person agreed to their voice being used.
 
+## Speech from Text
+
+```powershell
+ccgen speak "Good morning." --voice "My voice" --out hello.mp3                  # a saved voice, in its own language
+ccgen speak --text-file chapter.txt --voice stock --to es --out chapter.wav     # the best Spanish stock voice
+ccgen speak --lines lines.txt --voice "My voice" --to ur --output-dir lines     # 001.wav, 002.wav, ... one for each line
+```
+
+`--lines` loads the voice once for all lines. It also takes a JSON list that names the files: `[{"text": "Welcome.", "out": "intro.wav"}]`.
+
 ## Results, Output, and Exit Status
 
 - Results already there are skipped; `--existing replace` writes over them and `--existing keep-both` saves the new ones as `talk (2).srt`.

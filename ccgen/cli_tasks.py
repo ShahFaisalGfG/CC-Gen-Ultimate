@@ -258,6 +258,8 @@ def _run_bodies(
             _warn(console, path, warning)
         if result.success:
             done += 1
+            if console.json and "sentences" in result.report:
+                _emit_speech(console, path, result)
             for output in result.output_files:
                 written.append(output)
                 language = result.output_languages.get(output, "")
@@ -279,6 +281,15 @@ def _run_bodies(
         ended()
     code = EXIT_FAILED if failed else EXIT_OK
     return _finish(console, code, done, failed, skipped, written, started)
+
+
+def _emit_speech(console: Console, name: str, result: TaskResult) -> None:
+    """What was spoken: every sentence with its place in the sound file, for whoever puts it to pictures."""
+    sentences = [{key: value for key, value in sentence.items() if key != "file"} for sentence in result.report["sentences"]]
+    last = sentences[-1]
+    console.emit("speech", input=name, path=result.output_files[0], unclear=result.report["unclear"],
+                 seconds=round(last["start"] + last["seconds"], 3),
+                 sentences=[{**s, "start": round(s["start"], 3), "seconds": round(s["seconds"], 3)} for s in sentences])
 
 
 def console_start(console: Console, task: str, count: int) -> None:

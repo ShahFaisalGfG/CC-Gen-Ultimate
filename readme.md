@@ -120,7 +120,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 **Voices**
 
 - **My voices** - record a voice with a guided text in 13 languages, take it from a file, or save a speaker of a project, with the person's permission; the clone speaks beside the recording before you keep it
-- **Speak** - any text in your own voice or a stock voice, saved as MP3 or WAV; a change speaks only the sentences it touched
+- **Speak** - any text in your own voice or a stock voice, saved as MP3 or WAV; a change speaks only the sentences it touched. `ccgen speak` does it for scripts, one file for every line
 - **Stock voices** - Kokoro and Piper voices, each with a sample to play and a label that says **Any use** or **Personal use only**
 
 **The rest**

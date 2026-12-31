@@ -12,7 +12,6 @@ from typing import Any, Optional
 import av
 from PySide6.QtCore import Property, QObject, QRunnable, QThreadPool, QUrl, Signal, Slot
 
-from ccgen.config.capabilities import language_name, script_for_language, script_of_text
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.voices import stock_voices, voice_by_key
 from ccgen.controllers.api_client import ApiClient
@@ -20,7 +19,7 @@ from ccgen.controllers.job_runner import JobRunner
 from ccgen.controllers.voices_ctrl import VoicesController
 from ccgen.core.cues import text_sentences
 from ccgen.core.errors import describe
-from ccgen.core.jobs import speak_job
+from ccgen.core.jobs import script_problem, speak_job
 from ccgen.core.muxing import write_sound
 from ccgen.core.tasks.configs import SPEECH_EXTS
 from ccgen.core.text_language import guess_language
@@ -103,9 +102,7 @@ class SpeakController(QObject):
     @Property(str, notify=draftChanged)
     def problem(self) -> str:
         """Why the text can't be spoken well as it is ("" when it can)."""
-        if script_of_text(self._language, self._text) != script_for_language(self._language):
-            return f"This text is in Latin letters. The voice reads {language_name(self._language)} in its own script."
-        return ""
+        return script_problem(self._text, self._language)
 
     @Slot(str)
     def setText(self, text: str) -> None:

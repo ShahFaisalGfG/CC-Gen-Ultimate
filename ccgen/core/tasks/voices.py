@@ -32,6 +32,7 @@ from ccgen.core.takes import TakeStore
 from ccgen.core.tasks.base import RunContext, Task, TaskResult
 from ccgen.core.tasks.configs import CheckReadingConfig, SaveVoiceConfig, SpeakConfig, VoiceSampleConfig
 from ccgen.core.tasks.dubber import Dubber, DubSettings, Source, dub_stage_seconds, work_folder
+from ccgen.core.tasks.outputs import place
 from ccgen.core.voice_library import SAMPLE_RATE, VoiceLibrary, best_part
 from ccgen.engines.captions import CaptionEngine
 from ccgen.engines.captions import create_engine as create_caption_engine
@@ -258,13 +259,14 @@ class SpeakTask(Task[SpeakConfig]):
         config = self.config
         paragraphs = text_sentences(config.text, config.language)
         takes = TakeStore(config.takes) if config.takes else None
+        output = place(config.output_path, config.existing) or config.output_path
         ctx.begin("speak", "Speaking...")
-        directory = os.path.dirname(os.path.abspath(config.output_path))
+        directory = os.path.dirname(os.path.abspath(output))
         os.makedirs(directory, exist_ok=True)
         with work_folder(directory) as folder:
             speech = os.path.join(folder, "speech.wav")
             sentences = self._dubber.say(paragraphs, speech, ctx, takes, config.tries)
-            write_sound(speech, config.output_path, config.language, ctx.is_cancelled)
+            write_sound(speech, output, config.language, ctx.is_cancelled)
         if takes and takes.count() > _TAKES_KEPT:
             takes.prune({os.path.splitext(os.path.basename(sentence.file))[0] for sentence in sentences})
         unclear = [str(number) for number, sentence in enumerate(sentences, 1) if sentence.unclear]
@@ -274,7 +276,7 @@ class SpeakTask(Task[SpeakConfig]):
         elif unclear:
             ctx.warn("The speech may be hard to understand even after being spoken again. Listen to it.")
         return TaskResult(
-            success=True, input_path=config.input_path, output_files=[config.output_path],
-            detected_language=config.language, output_languages={config.output_path: config.language},
+            success=True, input_path=config.input_path, output_files=[output],
+            detected_language=config.language, output_languages={output: config.language},
             report={"unclear": bool(unclear), "sentences": [asdict(sentence) for sentence in sentences]},
         )

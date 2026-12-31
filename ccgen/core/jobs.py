@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterable, Iterator, Optional
 from av import FFmpegError
 
 from ccgen.config import licences
-from ccgen.config.capabilities import language_name, scheme_name, script_for_language
+from ccgen.config.capabilities import language_name, scheme_name, script_for_language, script_of_text
 from ccgen.config.defaults import (
     AUTO,
     ComputeDefaults,
@@ -792,6 +792,13 @@ def speak_job(
     }
 
 
+def script_problem(text: str, language: str) -> str:
+    """What to know about a text in Latin letters whose language has a script of its own ("" for others)."""
+    if script_of_text(language, text) == script_for_language(language):
+        return ""
+    return f"This text is in Latin letters. The voice reads {language_name(language)} in its own script."
+
+
 def studio_models(
     goal: str, options: dict[str, Any], voices: Iterable[str] = (), languages: tuple[str, ...] = (),
 ) -> list[str]:
@@ -1003,6 +1010,8 @@ def planned_outputs(body: dict[str, Any]) -> list[str]:
         return subtitles(f"_{body.get('target_lang', '')}")
     if task == "transliterate":
         return subtitles(f"_tr_{body.get('source_scheme', '')}_{body.get('target_scheme', '')}")
+    if task == "speak":
+        return [str(body.get("output_path"))]
     if task != "workflow":
         return []
     planned: list[str] = []

@@ -176,6 +176,25 @@ A project that is running, here or in the app, can't be edited, run, or deleted 
 
 `--permission` says the person agreed to their voice being used; ask the user first.
 
+## speak
+
+`ccgen speak "TEXT" --out FILE` speaks a text with any voice, as the app's **Voices > Speak** page does: a sentence at a time, with a pause after each. Cloned sentences are heard back and repeated when garbled.
+
+| Option | What it does |
+|---|---|
+| `TEXT` | The text, in quotes |
+| `--text-file FILE` | Speak the whole text of this file instead; a line break ends a paragraph |
+| `--lines FILE` | Speak every line into a file of its own, with the voice's model loaded once: a text file with one line each, or a JSON list of texts or `{"text": "...", "out": "name.wav"}` |
+| `--out FILE` | The WAV or MP3 file to write (with a text or `--text-file`) |
+| `--output-dir FOLDER` | With `--lines`: where the files go; they are called `001.wav`, `002.wav`, ... unless the JSON names them |
+| `--format wav\|mp3` | With `--lines`: the format of files without an extension (default: `wav`) |
+| `--voice VOICE` | A saved voice's name, a key from `voices list`, or `stock`, the language's best ready-made voice (default: `stock`) |
+| `--to LANG` | The language to speak (default: the voice's own, or for `stock` the text's) |
+| `--voices auto\|omnivoice\|zonos\|xtts` | What speaks with a saved voice: `zonos` for any use, the others for non-commercial use (default: the saved setting) |
+| `--quality full\|fast\|auto`, `--cpu`, `--profile`, `--existing`, `--accept-terms` | As for `dub` |
+
+Stock voices speak every language but Japanese and Chinese; a saved voice speaks all 13. Urdu, Hindi, and the other languages with a script of their own must be written in it: Latin letters come out wrong, and a `warning` says so.
+
 ## models
 
 | Command | What it does |

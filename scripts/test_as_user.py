@@ -4,7 +4,7 @@
 
 CCGEN is the command to test, with what it always takes: `ccgen`, or an AppImage and `cli`. It speaks a
 short subtitle file with a stock voice, makes subtitles of that recording, translates and transliterates
-them, dubs the recording into another language, and corrects a project's line, and checks what each job
+them, dubs the recording into another language, speaks a text into an MP3, and corrects a project's line, and checks what each job
 wrote. The models come from their own sites (about 1 GB, none with a licence to accept), and settings and
 projects are written, so it runs on a clean PC or in a container, not on one in use
 (.github/workflows/installers.yml). Needs nothing but Python.
@@ -116,6 +116,12 @@ def jobs(command: list[str], folder: Path):
     back = written(command, "generate", again, "--spoken-language", "en", "--model", "base")
     yield "dub a recording into English", expect_words(
         back, ("library", "history", "books", "window", "floor", "eight", "evening", "close"), 5)
+
+    lines = folder / "lines.json"
+    lines.write_text(json.dumps([{"text": "The library closes at eight in the evening.", "out": "closing.mp3"}]), "utf-8")
+    speech = written(command, "speak", "--lines", lines, "--to", "en", "--output-dir", folder / "speech")
+    heard = written(command, "generate", speech, "--spoken-language", "en", "--model", "base")
+    yield "speak a text into an MP3", expect_words(heard, ("library", "closes", "eight", "evening"), 3)
 
     made = [json.loads(line) for line in
             run(command, "projects", "new", talk, "--goal", "translate", "--to", "es", "--json").splitlines()]

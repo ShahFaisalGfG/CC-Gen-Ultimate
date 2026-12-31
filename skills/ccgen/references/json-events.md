@@ -4,7 +4,7 @@ With `--json`, stdout carries only JSON. Words for people, and anything the spee
 
 ## Task commands
 
-`generate`, `translate`, `transliterate`, `dub`, `workflow`, `projects new`, `projects run`, `voices sample`, and `voices save` print one event per line. Read them as they come, or wait for the last line, which is always a `done` event. Paths are absolute.
+`generate`, `translate`, `transliterate`, `dub`, `workflow`, `projects new`, `projects run`, `voices sample`, `voices save`, and `speak` print one event per line. Read them as they come, or wait for the last line, which is always a `done` event. Paths are absolute.
 
 | Event | When | Fields |
 |---|---|---|
@@ -16,6 +16,7 @@ With `--json`, stdout carries only JSON. Words for people, and anything the spee
 | `project` | `projects new` made a project | `id`, `name`, `input` |
 | `review` | A project made with `--review` stopped before speaking | `id`, `name`, `message` (what to do next) |
 | `voice` | `voices save` saved a voice | `key`, `name`, `language` |
+| `speech` | `speak` finished a text | `input` (the sound file's name), `path`, `seconds`, `unclear` (true when a sentence may be hard to understand), `sentences` (each with `text`, `start` and `seconds` in the file, `unclear`) |
 | `file` | A file was written | `input`, `path`, `language` (the language of its text) |
 | `warning` | Something to know that didn't stop the file (no speech found, a sentence whose translation drifted, a result already there that was kept, a licence accepted) | `input` ("" for the run), `message` |
 | `skipped` | A file that didn't run: its results are already there (see `--existing`), or it isn't a file this command takes | `input`, `reason` |

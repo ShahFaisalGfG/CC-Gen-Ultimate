@@ -3,11 +3,11 @@
 The commands do what the app does, from the same saved preferences: `generate`, `translate`,
 `transliterate`, `dub`, and `workflow` take files and folders; `projects` works on the app's projects,
 which can be corrected line by line and continued after a stop; `voices` covers the saved and the
-stock voices; `models`, `options`, `hardware`, and `settings` cover Manage Models and Preferences;
+stock voices, and `speak` speaks any text with one; `models`, `options`, `hardware`, and `settings` cover Manage Models and Preferences;
 `skill` installs the Agent Skill that teaches AI coding agents to use ccgen.
 
 With --json, stdout carries only JSON: one object for a short command, or one event per line for a
-task (start, item, status, progress, segment, file, warning, skipped, error, and a closing done with
+task (start, item, status, progress, segment, speech, file, warning, skipped, error, and a closing done with
 the exit status). Words for people always go to stderr.
 
 Exit status: 0 when every file was done (files skipped because their results were already there
@@ -69,6 +69,7 @@ _EXAMPLES = """examples:
   ccgen dub "D:\\Videos\\talk.mp4" --to es --voice stock --background keep --json
   ccgen projects new "D:\\Videos\\talk.mp4" --goal dub --to es --review --json
   ccgen voices list --language es --json
+  ccgen speak "Good morning." --voice "My voice" --out "D:\\Audio\\hello.mp3" --json
   ccgen workflow "D:\\Videos" --preset "Urdu subtitles" --json
   ccgen models list --json
   ccgen settings set translation.target_lang ur
@@ -207,6 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _projects_parser(commands)
     _voices_parser(commands)
+    _speak_parser(commands)
     _models_parser(commands)
     options = commands.add_parser("options", help="list every choice the task options take",
                                   description="List every choice the task options take: languages, models, "
@@ -411,6 +413,37 @@ def _voices_parser(commands: Any) -> None:
     _json_option(delete)
 
 
+def _speak_parser(commands: Any) -> None:
+    speak = commands.add_parser(
+        "speak", help="speak a text, or many lines of a file, with any voice",
+        description="Speak a text with a saved voice or a stock voice, as on the app's Voices > Speak page. The text "
+                    "is spoken a sentence at a time; cloned sentences are heard back, and repeated when garbled.")
+    speak.add_argument("text", nargs="?", metavar="TEXT", help="the text, in quotes")
+    speak.add_argument("--text-file", metavar="FILE", help="speak the whole text of this file instead")
+    speak.add_argument("--lines", metavar="FILE",
+                       help="speak every line of this file into a file of its own: a text file with one line each, or "
+                            'a JSON list of texts or {"text": ..., "out": "name.wav"}')
+    speak.add_argument("--voice", default=DubbingDefaults.VOICE_STOCK,
+                       help="a saved voice's name, a voice's key (`ccgen voices list`), or stock, the language's best "
+                            "ready-made voice (default: stock)")
+    speak.add_argument("--to", dest="speech_language", metavar="LANG", choices=[code for _, code in DubbingDefaults.LANGUAGES],
+                       help="language to speak (default: the voice's own, or for stock the text's)")
+    speak.add_argument("--out", metavar="FILE", help="the WAV or MP3 file to write")
+    speak.add_argument("--output-dir", metavar="FOLDER", help="with --lines: where to write 001.wav, 002.wav, ...")
+    speak.add_argument("--format", choices=("wav", "mp3"), default="wav", help="with --lines: the files' format")
+    speak.add_argument("--voices", "--mode", dest="mode",
+                       choices=[AUTO, DubbingDefaults.MODE_OMNIVOICE, DubbingDefaults.MODE_ZONOS, DubbingDefaults.MODE_XTTS],
+                       help="what speaks with a saved voice: zonos for any use, omnivoice or xtts for non-commercial "
+                            "use (default: the saved one)")
+    speak.add_argument("--quality", choices=[code for _, code, _ in DubbingDefaults.QUALITIES],
+                       help="OmniVoice's care per sentence: full, fast, or auto from the profile")
+    speak.add_argument("--cpu", action="store_true", help="never use the GPU")
+    speak.add_argument("--profile", choices=PROFILE_KEYS, help="performance profile (default: the saved one)")
+    speak.add_argument("--existing", choices=sorted(EXISTING), default="skip",
+                       help="sound files already there: skip them (default), replace them, or keep-both")
+    _run_options(speak, lines=False)
+
+
 def _json_option(parser: argparse.ArgumentParser) -> None:
     """--json for a command that answers with one object."""
     parser.add_argument("--json", action="store_true", help="print one JSON object")
@@ -512,6 +545,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if parsed.command == "models":
                 return cli_tasks.run_models(parsed, console)
             return cli_tasks.run_tasks(parsed, settings, console)
+        if parsed.command == "speak":
+            from ccgen import cli_speak
+
+            return cli_speak.run_speak(parsed, settings, console)
         if parsed.command in ("projects", "voices"):
             # Reads audio libraries the quick commands do without.
             from ccgen import cli_studio

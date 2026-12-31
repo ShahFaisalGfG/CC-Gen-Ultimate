@@ -1,6 +1,6 @@
 ---
 name: ccgen
-description: Make subtitles from videos and audio, translate them, convert them to another script (Urdu, Hindi, Roman), dub videos in another language, and replace a video's voice, offline on the user's PC, with ccgen, the command line of CC-Gen-Ultimate. Use it when the user asks to transcribe, caption, or subtitle a video or audio file or a folder of them, translate subtitles or speech, transliterate subtitles, dub a video with cloned, saved, or stock voices, keep or remove its background music, change who speaks in it, correct one line of a dub, or save a voice to use again.
+description: Make subtitles from videos and audio, translate them, convert them to another script (Urdu, Hindi, Roman), dub videos in another language, and replace a video's voice, offline on the user's PC, with ccgen, the command line of CC-Gen-Ultimate. Use it when the user asks to transcribe, caption, or subtitle a video or audio file or a folder of them, translate subtitles or speech, transliterate subtitles, dub a video with cloned, saved, or stock voices, keep or remove its background music, change who speaks in it, correct one line of a dub, save a voice to use again, or speak a text or script aloud into an audio file (text to speech, narration, voice-over).
 license: MIT
 compatibility: Windows 10 or 11 with CC-Gen-Ultimate installed or its portable .7z folder unpacked (ccgen.exe sits beside CC-Gen-Ultimate.exe); elsewhere from source with Python 3.12.
 metadata:
@@ -81,6 +81,19 @@ ccgen voices save --project ID --speaker 1 --name Marta --permission --json
 
 A dub's `--voice` takes `original` (clone each speaker), `stock` (the best ready-made voice for the language, a different one for each speaker), a saved voice's name, or a key from `voices list`. Each stock voice says what it may be used for: `any`, `personal`, or `unclear`.
 
+## Speak a text
+
+```powershell
+ccgen speak "Good morning, and welcome." --voice "My voice" --out "D:\Audio\welcome.mp3" --json
+ccgen speak --text-file "D:\Texts\chapter.txt" --voice stock --to es --out "D:\Audio\chapter.wav" --json
+ccgen speak --lines "D:\Texts\lines.json" --voice "My voice" --to ur --output-dir "D:\Audio\lines" --json
+```
+
+- For several lines use `--lines`, not one command per line: the voice's model loads once. The file is a text file with one line each, or a JSON list such as `[{"text": "Welcome.", "out": "intro.wav"}, "Second line."]`.
+- The `speech` event gives each sentence's `start` and `seconds` in the file. When `unclear` is true, tell the user which sentence to listen to.
+- Write Urdu, Hindi, Arabic, and the like in their own script. For Roman Urdu, write it in Urdu script first.
+- A file already there is skipped; after a change of text, add `--existing replace`.
+
 ## Read the result
 
 With `--json`, stdout carries one JSON object per line and nothing else. Read the `file` events for the files written and the last line, the `done` event, for the outcome:
@@ -105,7 +118,7 @@ With `--json`, stdout carries one JSON object per line and nothing else. Read th
 
 - **Licences.** NLLB-200, OmniVoice, and XTTS-v2 allow non-commercial use only. When a command stops with exit 2 and says to accept a licence, show the user that message, ask whether they accept it, and only if they say yes run the command again with `--accept-terms nllb`, `--accept-terms omnivoice`, or `--accept-terms xtts`. Never accept a licence for the user.
 - **Voice cloning.** Only clone voices the user has permission to use. `voices save` needs `--permission`: ask the user whether that person agreed, and add it only if they say yes.
-- **Commercial work.** For a dub the user will sell or advertise with, clone voices with `--voices zonos` (ZONOS3-Mini) or use a stock voice whose `use` is `any`. ZONOS3-Mini is unclear in Arabic, Chinese, Hindi, Japanese, Korean, and Urdu with a voice recorded in another language: into Hindi and Urdu a free stock voice speaks in its place, and the others come with a warning to pass on. OmniVoice, XTTS-v2, and voices marked `personal` don't allow it.
+- **Commercial work.** For a dub or speech the user will sell or advertise with, clone voices with `--voices zonos` (ZONOS3-Mini) or use a stock voice whose `use` is `any`. ZONOS3-Mini is unclear in Arabic, Chinese, Hindi, Japanese, Korean, and Urdu with a voice recorded in another language: into Hindi and Urdu a free stock voice speaks in its place, and the others come with a warning to pass on. OmniVoice, XTTS-v2, and voices marked `personal` don't allow it.
 - **Time and downloads.** A first run downloads its models (Whisper small 466 MB; voice cloning 3.7 GB, or 2 GB for ZONOS3-Mini; separating music 81 MB), and long videos take minutes to hours on a CPU. Run commands in the background or with a long timeout, and don't restart them to "fix" slowness. `ccgen models list --json` shows what is downloaded; `ccgen models download ID` fetches one ahead of time.
 - **Folders.** A folder is searched with all its subfolders. Ask before running on a large folder, and prefer `--output-dir` when the user's folders shouldn't get new files.
 - **One at a time.** Run one ccgen task at a time; the models share the GPU.
