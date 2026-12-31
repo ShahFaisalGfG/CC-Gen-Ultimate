@@ -106,6 +106,7 @@ function Get-SpecArgs {
         "--exclude-module", "ccgen.services.update_linux",
         "--exclude-module", "ccgen.system.channel_linux",
         "--exclude-module", "ccgen.system.desktop_linux",
+        "--exclude-module", "ccgen.system.notices_linux",
         "--exclude-module", "ccgen.system.linux",
         "--add-data",  "$root\ccgen\qml;ccgen\qml",
         "--add-data",  "$root\ccgen\assets;ccgen\assets",

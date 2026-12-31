@@ -12,7 +12,7 @@ from ccgen.config.defaults import AppInfo, UpdateInfo
 from ccgen.core.errors import missing_file_message
 from ccgen.services.power import keep_awake
 from ccgen.services.taskbar import ERROR, INDETERMINATE, NORMAL, PAUSED, TaskbarProgress
-from ccgen.system.desktop import animations_on, show_in_folder, system_theme
+from ccgen.system.desktop import animations_on, desktop_notices, show_in_folder, system_theme
 from ccgen.utils.helpers import to_local_path
 from ccgen.utils.logging import clear_logs, get_log_file, get_logs_dir
 from ccgen.utils.settings import load_settings, save_settings
@@ -41,6 +41,7 @@ class AppController(QObject):
         self._preference = str(load_settings().get("ui", {}).get("theme", "system"))
         self._theme = self._resolve(self._preference)
         self._animations = animations_on()
+        self._desktop_notices = desktop_notices(self)
         self._window: Optional[QWindow] = None
         self._taskbar: Optional[TaskbarProgress] = None
 
@@ -55,6 +56,11 @@ class AppController(QObject):
     def animations(self) -> bool:
         """False while the system's animations are turned off (Theme.motion follows it)."""
         return self._animations
+
+    @Property(QObject, constant=True)
+    def desktopNotices(self) -> QObject | None:
+        """The desktop's own notifications, which NotificationCard.qml uses on Linux; None on Windows."""
+        return self._desktop_notices
 
     @Property(str, constant=True)
     def appName(self) -> str:
