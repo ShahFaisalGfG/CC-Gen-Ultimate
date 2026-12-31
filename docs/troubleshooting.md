@@ -19,6 +19,8 @@ This page lists the problems and messages you may see in CC-Gen-Ultimate and how
 | A project failed | Open it to read why, then choose **Try again**; it continues from what was finished |
 | A changed setting makes no difference to a project | A project keeps the options it was made with. Choose **Use current settings** under its **Project options** |
 | "has no audio track" | The video has no sound stream (for example a screen recording made with audio off); there is nothing to caption or clone |
+| The microphone can't be recorded | In Windows, open **Settings > Privacy & security > Microphone** and turn on **Let desktop apps access your microphone**; then choose the microphone again on the recording page |
+| A sentence is refused although it was read right | Speech recognition can mishear a name or an accent. Read it once more, or press **Keep it anyway** |
 | Dubbing with voice cloning is slow | XTTS-v2 needs a GPU to be quick; on a CPU expect several times the video's length. Kokoro and Piper voices are much faster |
 | The app asks to accept a voice's licence | Click **Review licence** and accept it, or choose a stock voice |
 | "line(s) were too long for their time" | Those lines ran more than a second past their time even at the fastest speech, so they were cut short. Shorten those lines in the project and press **Update**, or raise **Fastest speech** under **Settings > Dubbing** and choose **Use current settings** in the project |

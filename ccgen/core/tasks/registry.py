@@ -7,9 +7,11 @@ from typing import Callable
 
 from ccgen.core.tasks.base import Task
 from ccgen.core.tasks.configs import (
+    CheckReadingConfig,
     DubConfig,
     GenerateConfig,
     SaveVoiceConfig,
+    SpeakConfig,
     StudioConfig,
     TaskConfigBase,
     TranslateConfig,
@@ -22,7 +24,7 @@ from ccgen.core.tasks.generate import GenerateTask
 from ccgen.core.tasks.studio import StudioTask
 from ccgen.core.tasks.translate import TranslateTask
 from ccgen.core.tasks.transliterate import TransliterateTask
-from ccgen.core.tasks.voices import SaveVoiceTask, VoiceSampleTask
+from ccgen.core.tasks.voices import CheckReadingTask, SaveVoiceTask, SpeakTask, VoiceSampleTask
 from ccgen.core.tasks.workflow import WorkflowTask
 
 _TASKS: dict[type, Callable[..., Task]] = {
@@ -33,6 +35,8 @@ _TASKS: dict[type, Callable[..., Task]] = {
     WorkflowConfig: WorkflowTask,
     StudioConfig: StudioTask,
     SaveVoiceConfig: SaveVoiceTask,
+    CheckReadingConfig: CheckReadingTask,
+    SpeakConfig: SpeakTask,
     VoiceSampleConfig: VoiceSampleTask,
 }
 

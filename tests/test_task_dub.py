@@ -39,6 +39,8 @@ class FakeEngine(SpeechEngine):
 class FakeCloner(FakeEngine, CloningEngine):
     """Fake cloning engine recording the reference clips it was given."""
 
+    same_voice = 0.8
+
     def __init__(self, voice=None, device="auto"):
         super().__init__(voice, device)
         self.references = None
@@ -319,6 +321,19 @@ class TestDubTask:
         result = self._run(cfg, cloner)
         assert result.success, result.error
         assert sorted(cloner.references) == [0]
+
+    @pytest.mark.parametrize("same_voice, speakers", [(0.8, [0, 1]), (0.5, [0])])
+    def test_each_engine_says_how_alike_one_voice_sounds(self, files, monkeypatch, same_voice, speakers):
+        """WavLM gives two people 0.6 where XTTS gives them 0.1, so one limit can't serve both."""
+        cloner = FakeCloner()
+        cloner.same_voice = same_voice
+        heard = iter([np.array([1.0, 0.0]), np.array([0.6, 0.8])])
+        cloner.embed = lambda audio: next(heard)
+        monkeypatch.setattr("ccgen.core.speakers.MIN_SPEAKER_SECONDS", 0.5)
+        cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_es.srt"))
+        result = self._run(cfg, cloner)
+        assert result.success, result.error
+        assert sorted(cloner.references) == speakers
 
     def test_wav_output_for_subtitle_only_input(self, files):
         cfg = DubConfig(input_path=str(files / "movie_es.srt"), output="wav", mode="piper")

@@ -45,7 +45,7 @@ SETTLE_S = 0.5
 # Preferences' sections, as file-name parts, in the window's order.
 PREFERENCES = ("general", "dubbing", "subtitles", "performance", "advanced", "updates", "logs")
 # Every state rendered, in order; each is saved as <state><suffix>.png.
-STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "workflow", "about", "models",
+STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "recording", "workflow", "about", "models",
           *(f"preferences_{name}" for name in PREFERENCES))
 README = ROOT / "readme.md"
 README_SHOTS = ROOT / "screenshots"
@@ -117,6 +117,7 @@ class Renderer:
         from ccgen.controllers.performance_ctrl import PerformanceController
         from ccgen.controllers.prefs_ctrl import PrefsController
         from ccgen.controllers.project_ctrl import ProjectController
+        from ccgen.controllers.reading_ctrl import ReadingController
         from ccgen.controllers.studio_ctrl import StudioController
         from ccgen.controllers.update_ctrl import UpdateController
         from ccgen.controllers.voices_ctrl import VoicesController
@@ -137,13 +138,14 @@ class Renderer:
         self.workflow = WorkflowController(url)
         self.library = VoiceLibrary(str(folder / "Voices"))
         self.voices = VoicesController(url, self.library)
+        self.reading = ReadingController(url, self.voices)
         self.prefs = PrefsController(url)
         controllers: dict[str, QObject] = {
             "appController": AppController(), "prefsController": self.prefs, "modelsController": AssetsController(url),
             "performanceController": PerformanceController(url),
             "updateController": UpdateController(app_module._update_config()), "windowChrome": WindowChrome(),
             "studioController": self.studio, "projectController": self.project, "workflowController": self.workflow,
-            "voicesController": self.voices,
+            "voicesController": self.voices, "readingController": self.reading,
         }
         self._controllers = controllers  # QML's context properties hold only weak references
         self.engine = QQmlApplicationEngine()
@@ -204,7 +206,19 @@ class Renderer:
         tone = 0.2 * np.sin(np.arange(24_000 * 9) * 0.05).astype(np.float32)
         self.library.save("My voice", tone, 24_000, [{"word": "Hello.", "start": 0.0, "end": 9.0}], "en",
                           source="microphone", permission=True)
-        self.voices._reload()
+        self.voices.reload()
+
+    def add_reading(self) -> None:
+        """Show a guided recording half way, with a microphone that hears nothing."""
+        from ccgen.controllers import reading_ctrl
+
+        self.reading._microphone.start = lambda _code="": True  # type: ignore[method-assign]
+        self.reading.begin("en", True, "", "My voice")
+        for number, sentence in enumerate(self.reading._sentences[:5]):
+            sentence.state = reading_ctrl.CHECKING if number == 4 else reading_ctrl.GOOD
+        self.reading._sentences[2].state = reading_ctrl.AGAIN
+        self.reading._level = 0.6
+        self.reading.startReading()
 
     def seek_player(self, ms: int) -> None:
         """Move the open project's player to a moment."""
@@ -269,6 +283,12 @@ def _render_states(renderer: Renderer, wanted: list[str], out: Path, suffix: str
         renderer.add_voices()
         renderer.run_js("mainWin.page = mainWin.voicesPage")
         renderer.save(out / f"voices{suffix}.png")
+        renderer.run_js("mainWin.showHome()")
+    if "recording" in wanted:
+        renderer.run_js("mainWin.page = mainWin.voicesPage")
+        renderer.add_reading()
+        renderer.save(out / f"recording{suffix}.png")
+        renderer.reading.close()
         renderer.run_js("mainWin.showHome()")
     dub = renderer.add_projects()
     if "home" in wanted:

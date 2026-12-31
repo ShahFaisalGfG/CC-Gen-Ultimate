@@ -5,16 +5,18 @@
 # when an engine is replaced. Each voice also records that its owner agreed to it being used:
 # a voice without that confirmation can't be saved.
 #
-# Every voice has a folder of its own: voice.json and sample.wav (48 kHz mono).
+# Every voice has a folder of its own: voice.json and sample.wav (48 kHz mono). A voice made with
+# the guided recording also keeps everything that was read, in reading.wav, for engines that learn
+# from more than a sample.
 
 import logging
 import os
 import re
 import shutil
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 import soundfile as sf
@@ -23,7 +25,7 @@ from ccgen.config.defaults import DubbingDefaults
 from ccgen.core.audio import load_audio
 from ccgen.engines.speech.base import ReferenceClip
 from ccgen.utils.app_dirs import saved_voices_dir
-from ccgen.utils.files import digest, file_stamp, read_json, replacing, write_json
+from ccgen.utils.files import digest, file_stamp, read_json, replace_file, write_json
 
 _log = logging.getLogger(__name__)
 
@@ -37,10 +39,21 @@ MAX_SAMPLE_S = 15.0
 SOURCES = ("microphone", "file", "project")
 _VOICE_FILE = "voice.json"
 _SAMPLE_FILE = "sample.wav"
+_READING_FILE = "reading.wav"
 _ID = re.compile(r"^[0-9a-f]{12}$")
 _PEAK = 0.95
+# A voice's folder while it is written, so a half-written one is never taken for a voice.
+_UNFINISHED = ".new"
 # Below this peak a recording is taken for silence.
 _SILENT_PEAK = 0.01
+
+
+class Reading(NamedTuple):
+    """Everything a person read for a voice: the sound at SAMPLE_RATE, and each sentence in it with
+    when it starts and ends."""
+
+    audio: np.ndarray
+    sentences: list[dict[str, Any]]
 
 
 @dataclass
@@ -58,6 +71,8 @@ class SavedVoice:
     permission: str
     created: str
     words: list[dict[str, Any]] = field(default_factory=list)
+    # The sentences in reading.wav, each with its text, start, and end (none without a reading).
+    sentences: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -96,6 +111,11 @@ class VoiceLibrary:
         """The voice's recording."""
         return os.path.join(self.folder, voice.id, _SAMPLE_FILE)
 
+    def reading_path(self, voice: SavedVoice) -> str:
+        """The recording of everything that was read for the voice ("" when it has none)."""
+        path = os.path.join(self.folder, voice.id, _READING_FILE)
+        return path if voice.sentences and os.path.isfile(path) else ""
+
     def fingerprint(self, voice: SavedVoice) -> str:
         """Changes when the voice's recording or its text changes."""
         return digest(voice.id, voice.text, file_stamp(self.sample_path(voice))[1:])
@@ -106,11 +126,13 @@ class VoiceLibrary:
 
     def save(
         self, name: str, audio: np.ndarray, rate: int, words: list[dict[str, Any]], language: str,
-        source: str, permission: bool,
+        source: str, permission: bool, reading: Optional[Reading] = None, replaces: str = "",
     ) -> SavedVoice:
-        """Add a voice from a mono recording and the words in it. Raises ValueError with what to
+        """Add a voice from a mono recording and the words in it, or put it in the place of the
+        voice `replaces` names, whose projects then speak with it. Raises ValueError with what to
         change when the recording, the name, or the permission isn't good enough."""
-        name = self.checked_name(name)
+        old = self.get(replaces) if replaces else None
+        name = self.checked_name(name, old.id if old else "")
         if not permission:
             raise ValueError("Confirm that you have permission to use this voice.")
         if source not in SOURCES:
@@ -125,18 +147,26 @@ class VoiceLibrary:
             raise ValueError(f"The recording is too short. Use at least {MIN_SAMPLE_S:g} seconds of clear speech.")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         voice = SavedVoice(
-            id=uuid.uuid4().hex[:12], name=name, language=language,
+            id=old.id if old else uuid.uuid4().hex[:12], name=name, language=language,
             text="".join(str(w["word"]) for w in words).strip(), seconds=round(audio.size / rate, 2),
             source=source, permission=now, created=now, words=list(words),
+            sentences=list(reading.sentences) if reading else [],
         )
         folder = os.path.join(self.folder, voice.id)
+        unfinished = folder + _UNFINISHED
+        shutil.rmtree(unfinished, ignore_errors=True)  # one that a crash left
         try:
-            os.makedirs(folder)
-            with replacing(os.path.join(folder, _SAMPLE_FILE)) as pending:
-                sf.write(pending, _resample(audio * (_PEAK / peak), rate), SAMPLE_RATE, subtype="PCM_16")
-            write_json(os.path.join(folder, _VOICE_FILE), asdict(voice))
+            os.makedirs(unfinished)
+            sf.write(os.path.join(unfinished, _SAMPLE_FILE), _resample(audio * (_PEAK / peak), rate), SAMPLE_RATE,
+                     subtype="PCM_16")
+            if reading:
+                sf.write(os.path.join(unfinished, _READING_FILE), reading.audio, SAMPLE_RATE, subtype="PCM_16")
+            write_json(os.path.join(unfinished, _VOICE_FILE), asdict(voice))
+            if old:
+                shutil.rmtree(folder)
+            replace_file(unfinished, folder)
         except OSError:
-            shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(unfinished, ignore_errors=True)
             raise
         return voice
 
@@ -163,7 +193,10 @@ class VoiceLibrary:
         return name
 
     def _read(self, voice_id: str) -> SavedVoice:
-        voice = SavedVoice(**read_json(os.path.join(self.folder, voice_id, _VOICE_FILE)))
+        # A voice from a newer version may say more about itself; what this one knows is enough.
+        known = {f.name for f in fields(SavedVoice)}
+        data = read_json(os.path.join(self.folder, voice_id, _VOICE_FILE))
+        voice = SavedVoice(**{key: value for key, value in data.items() if key in known})
         if voice.id != voice_id or not os.path.isfile(self.sample_path(voice)):
             raise ValueError("its files don't belong together")
         return voice

@@ -71,6 +71,11 @@ def missing_studio_models(
     return _missing(whisper, engines, has_media and _keeps_background(options), detector)
 
 
+def missing_voice(engine: str) -> str:
+    """The voice model an engine downloads before it first speaks, with its size ("" when it is here)."""
+    return ", ".join(f"{name} ({format_size(size)})" for name, size in _missing([], [engine], False, False))
+
+
 def _keeps_background(options: dict[str, Any]) -> bool:
     return options.get("background", DubbingDefaults.DEFAULT_BACKGROUND) != DubbingDefaults.BACKGROUND_REMOVE
 

@@ -12,6 +12,10 @@ from ccgen.engines.devices import limit_torch_threads
 from ccgen.engines.model_cache import ModelCache
 from ccgen.engines.speech.voice_files import ensure_speaker_vectors
 
+# Vectors this similar belong to one voice. Measured on the FLEURS recordings of ten languages, cut
+# into lines of one to three seconds: at 0.8 nobody was split in two and a man and a woman were told
+# apart in 93 of 100 dialogues; at 0.5, XTTS's limit, in 38.
+SAME_VOICE = 0.8
 _RATE = 16000
 _models: ModelCache[tuple[Any, Any]] = ModelCache("Speaker vectors")
 

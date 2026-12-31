@@ -25,7 +25,7 @@ Each change is saved as you make it and applies to new projects; a project keeps
 | Settings and saved workflows | `%APPDATA%\CC-Gen-Ultimate` (`settings.json`, `workflows.json`) |
 | Logs | `%APPDATA%\CC-Gen-Ultimate\logs` |
 | Projects and the queue | `%LOCALAPPDATA%\CC-Gen-Ultimate\projects` |
-| Voices you saved | `%LOCALAPPDATA%\CC-Gen-Ultimate\my-voices` |
+| Voices you saved, with their recordings | `%LOCALAPPDATA%\CC-Gen-Ultimate\my-voices` |
 | Stock voices and their samples | `%LOCALAPPDATA%\CC-Gen-Ultimate\voices` and `voice-samples` |
 | Translation models | `%LOCALAPPDATA%\CC-Gen-Ultimate\translation` |
 | Every other model | The Hugging Face and Argos caches in your user folder, which other programs can share |

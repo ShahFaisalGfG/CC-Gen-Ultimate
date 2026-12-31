@@ -121,6 +121,9 @@ class SpeechEngine(ABC):
 class CloningEngine(SpeechEngine):
     """A speech engine that imitates speakers from short reference recordings."""
 
+    # Cosine similarity from which two of embed()'s vectors count as one voice.
+    same_voice: float
+
     def __init__(self, voice: VoiceOption, device: str) -> None:
         super().__init__(voice, device)
         # Kept to register the voices again when the model has to move to another device.

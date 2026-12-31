@@ -8,7 +8,8 @@ import QtMultimedia
 import "../components"
 
 // The user's saved voices and the stock voices, each with a Play button. A new voice comes from the
-// microphone, a recording, or a speaker of a project (saveSpeaker, called from the project's page).
+// guided recording, which covers this page while it runs, a file, or a speaker of a project
+// (saveSpeaker, called from the project's page).
 Item {
     id: page
 
@@ -51,14 +52,11 @@ Item {
             sound.play()
             page._playingKey = key
         }
-        // The name and the recording are still there for another try.
+        // The name and the file are still there for another try.
         function onSaveFailed() { saveDialog.open() }
-        function onRecordingChanged() {
-            if (recordDialog.finishing && voicesController.recordingUrl) {
-                recordDialog.finishing = false
-                recordDialog.close()
-                page._saveFile(voicesController.recordingUrl)
-            }
+        // A recording from a file is heard beside its clone; a project's speaker is only saved.
+        function onSaved(key, source, notes) {
+            if (source === "file") readingController.compare(key, voicesController.nameOf(key), notes)
         }
     }
 
@@ -70,53 +68,6 @@ Item {
             "All files (*)"
         ]
         onAccepted: page._saveFile(selectedFile.toString())
-    }
-
-    AppDialog {
-        id: recordDialog
-        property bool finishing: false
-        parent: Overlay.overlay
-        title: "Record a voice"
-        width: Math.min(480, page.width - 48)
-        standardButtons: Dialog.Cancel
-        onOpened: recordDialog.finishing = false
-        onRejected: { recordDialog.finishing = false; voicesController.discardRecording() }
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: Theme.spaceLg
-            Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: "Read anything aloud for 10 to 15 seconds in a quiet room."
-                wrapMode: Text.WordWrap
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontBody
-                color: Theme.text
-            }
-            RowLayout {
-                spacing: Theme.spaceMd
-                AppButton {
-                    kind: "primary"
-                    iconName: voicesController.recording ? "stop" : "mic"
-                    text: voicesController.recording ? "Finish" : "Record"
-                    onClicked: {
-                        if (voicesController.recording) {
-                            recordDialog.finishing = true
-                            voicesController.stopRecording()
-                        } else voicesController.startRecording()
-                    }
-                }
-                Text {
-                    visible: voicesController.recording
-                    textFormat: Text.PlainText
-                    text: voicesController.recordedSeconds + " s"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontBody
-                    font.features: { "tnum": 1 }
-                    color: voicesController.recordedSeconds >= 10 ? Theme.success : Theme.textMuted
-                }
-            }
-        }
     }
 
     AppDialog {
@@ -132,7 +83,6 @@ Item {
         actionText: "Save"
         actionEnabled: permission.checked && voiceName.text.trim().length > 0 && voiceName.errorText.length === 0
             && !voicesController.busy
-        onRejected: voicesController.discardRecording()
         onActionTriggered: {
             if (saveDialog.speaker)
                 voicesController.saveSpeaker(saveDialog.speaker.project, saveDialog.speaker.source,
@@ -188,13 +138,25 @@ Item {
         standardButtons: Dialog.Cancel
         actionText: "Remove"
         actionKind: "danger"
-        onActionTriggered: { sound.stop(); voicesController.remove(removeDialog.key) }
+        onActionTriggered: {
+            sound.stop()
+            if (guided.active) guided.leave()
+            voicesController.remove(removeDialog.key)
+        }
         DialogText { text: "Its recording is deleted. Finished files stay as they are." }
+    }
+
+    GuidedRecording {
+        id: guided
+        anchors.fill: parent
+        visible: guided.active && page.visible
+        onRemoveRequested: (key, name) => { removeDialog.key = key; removeDialog.name = name; removeDialog.open() }
     }
 
     Flickable {
         id: scroll
         anchors.fill: parent
+        visible: !guided.active
         contentHeight: column.implicitHeight + 2 * Theme.spaceXl
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -211,7 +173,7 @@ Item {
             Heading { text: "My voices" }
             RowLayout {
                 spacing: Theme.spaceSm
-                AppButton { kind: "primary"; iconName: "mic"; text: "Record"; enabled: !voicesController.busy; onClicked: recordDialog.open() }
+                AppButton { kind: "primary"; iconName: "mic"; text: "Record"; enabled: !voicesController.busy; onClicked: { sound.stop(); guided.start() } }
                 AppButton { iconName: "add"; text: "From a file"; enabled: !voicesController.busy; onClicked: recordingPicker.open() }
                 Spinner { visible: voicesController.saving; running: voicesController.saving }
                 Text {

@@ -10,6 +10,8 @@ Item {
     property string detail: ""
     property bool playing: false
     property bool preparing: false
+    // False while there is no sound to play yet.
+    property bool playable: true
     // "Any use" and the like, with the page that says so; "" for a saved voice.
     property string useText: ""
     property bool anyUse: true
@@ -35,6 +37,7 @@ Item {
 
         AppButton {
             visible: !item.preparing
+            enabled: item.playable
             kind: "ghost"
             round: true
             iconName: item.playing ? "stop" : "play"
@@ -65,6 +68,7 @@ Item {
                 visible: text.length > 0
                 textFormat: Text.PlainText
                 text: item.detail
+                horizontalAlignment: Text.AlignLeft
                 font.family: Theme.fontFamilySmall
                 font.pixelSize: Theme.fontCaption
                 color: Theme.textMuted

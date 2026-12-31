@@ -70,6 +70,8 @@ class TaskResult:
     warnings: list[str] = field(default_factory=list)
     # Language of the text in each written file, so another tab can take them over correctly.
     output_languages: dict[str, str] = field(default_factory=dict)
+    # What a task found out, for the page that asked (CheckReadingTask, SpeakTask).
+    report: dict[str, Any] = field(default_factory=dict)
 
 
 class RunContext:

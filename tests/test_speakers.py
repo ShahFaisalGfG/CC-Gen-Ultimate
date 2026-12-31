@@ -31,30 +31,30 @@ class TestAssignSpeakers:
     def test_two_speakers_alternating(self):
         spans = [((0, 2), 1), ((2, 4), 2), ((4, 6), 1), ((6, 8), 2), ((8, 10), 1), ((10, 12), 2)]
         cues = [_cue(s, e) for (s, e), _ in spans]
-        speakers = assign_speakers(cues, _voices_audio(spans, 12), _RATE, _embed, max_speakers=6)
+        speakers = assign_speakers(cues, _voices_audio(spans, 12), _RATE, _embed, max_speakers=6, same_voice=0.5)
         assert speakers == [0, 1, 0, 1, 0, 1]
 
     def test_single_voice_is_one_speaker(self):
         spans = [((0, 3), 1), ((3, 6), 1), ((6, 9), 1)]
         cues = [_cue(s, e) for (s, e), _ in spans]
-        assert assign_speakers(cues, _voices_audio(spans, 9), _RATE, _embed, max_speakers=6) == [0, 0, 0]
+        assert assign_speakers(cues, _voices_audio(spans, 9), _RATE, _embed, max_speakers=6, same_voice=0.5) == [0, 0, 0]
 
     def test_speaker_limit_merges_the_closest_voices(self):
         spans = [((0, 5), 1), ((5, 10), 2), ((10, 15), 3)]
         cues = [_cue(s, e) for (s, e), _ in spans]
-        speakers = assign_speakers(cues, _voices_audio(spans, 15), _RATE, _embed, max_speakers=2)
+        speakers = assign_speakers(cues, _voices_audio(spans, 15), _RATE, _embed, max_speakers=2, same_voice=0.5)
         assert len(set(speakers)) == 2
 
     def test_short_cues_take_the_nearest_speaker(self):
         spans = [((0, 3), 1), ((3, 3.5), 2), ((10, 13), 2), ((13, 16), 2)]
         cues = [_cue(s, e) for (s, e), _ in spans]
-        speakers = assign_speakers(cues, _voices_audio(spans, 16), _RATE, _embed, max_speakers=6)
+        speakers = assign_speakers(cues, _voices_audio(spans, 16), _RATE, _embed, max_speakers=6, same_voice=0.5)
         assert speakers[1] == speakers[0]
 
     def test_brief_speaker_folds_into_a_main_one(self):
         spans = [((0, 3), 1), ((3, 6), 1), ((6, 7.5), 2), ((7.5, 11), 1)]
         cues = [_cue(s, e) for (s, e), _ in spans]
-        assert set(assign_speakers(cues, _voices_audio(spans, 11), _RATE, _embed, max_speakers=6)) == {0}
+        assert set(assign_speakers(cues, _voices_audio(spans, 11), _RATE, _embed, max_speakers=6, same_voice=0.5)) == {0}
 
     def test_brief_speaker_joins_the_most_similar_voice_not_the_nearest(self):
         # Voice 3 sounds like voice 1 (similarity 0.45, below the same-speaker cut-off) but is
@@ -66,11 +66,11 @@ class TestAssignSpeakers:
 
         spans = [((0, 5), 1), ((5, 10), 2), ((10, 12), 3), ((12, 17), 2)]
         cues = [_cue(s, e) for (s, e), _ in spans]
-        speakers = assign_speakers(cues, _voices_audio(spans, 17), _RATE, embed, max_speakers=6)
+        speakers = assign_speakers(cues, _voices_audio(spans, 17), _RATE, embed, max_speakers=6, same_voice=0.5)
         assert speakers == [0, 1, 0, 1]
 
     def test_no_cues(self):
-        assert assign_speakers([], np.zeros(10), _RATE, _embed, 6) == []
+        assert assign_speakers([], np.zeros(10), _RATE, _embed, 6, 0.5) == []
 
 
 class TestReferenceClips:

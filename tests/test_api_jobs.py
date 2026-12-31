@@ -170,7 +170,7 @@ class TestStreamJob:
         assert events[2] == {
             "event": "finished", "success": True, "error": "", "error_detail": "", "error_kind": "", "cancelled": False,
             "output_files": ["out.srt"], "detected_language": "en", "warnings": ["No speech"],
-            "output_languages": {"out.srt": "en"},
+            "output_languages": {"out.srt": "en"}, "report": {},
         }
 
     def test_translation_segments_are_labelled(self, client, tmp_path):

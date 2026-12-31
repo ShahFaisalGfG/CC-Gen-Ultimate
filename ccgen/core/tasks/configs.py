@@ -248,17 +248,20 @@ class StudioConfig(TaskConfigBase):
 class SaveVoiceConfig(TaskConfigBase):
     """Save a voice to the user's library.
 
-    `input_path` is a recording of the person, or a project's source together with `project` and
-    the number of the `speaker` to save. `source` says where the voice came from, `library` and
-    `store` name other folders than the app's own.
+    `input_path` is a recording of the person, the reading.json of a guided recording with
+    `reading`, or a project's source together with `project` and the number of the `speaker` to
+    save. `replaces` names a saved voice that this one takes the place of. `source` says where the
+    voice came from, `library` and `store` name other folders than the app's own.
     """
 
     task: Literal["save_voice"] = "save_voice"
     name: str
     permission: bool = False
     source: Literal["microphone", "file", "project"] = "file"
+    reading: bool = False
     project: str = ""
     speaker: int = 0
+    replaces: str = ""
     library: str = ""
     store: str = ""
 
@@ -270,6 +273,47 @@ class SaveVoiceConfig(TaskConfigBase):
             raise ValueError("Confirm that you have permission to use this voice.")
         if is_subtitle(self.input_path):
             raise ValueError("The voice to save must be a video or audio file.")
+
+
+@dataclass(kw_only=True)
+class CheckReadingConfig(TaskConfigBase):
+    """Hear whether `text` was read in the recording at `input_path`."""
+
+    task: Literal["check_reading"] = "check_reading"
+    text: str
+    language: str
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not self.text.strip():
+            raise ValueError("The text that was read is missing.")
+        validate_spoken_language(self.language)
+
+
+@dataclass(kw_only=True)
+class SpeakConfig(TaskConfigBase):
+    """Speak one text into the WAV file `output_path` with any voice, a saved one included."""
+
+    task: Literal["speak"] = "speak"
+    input_path: str = "text"
+    text: str
+    language: str
+    output_path: str
+    voice: str = DubbingDefaults.VOICE_AUTO
+    mode: str = DubbingDefaults.DEFAULT_MODE
+    quality: str = DubbingDefaults.DEFAULT_QUALITY
+    device: str = DubbingDefaults.DEVICE_AUTO
+    library: str = ""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not self.text.strip():
+            raise ValueError("Write something to speak.")
+        validate_spoken_language(self.language)
+        validate_dub(
+            self.language, self.mode, DubbingDefaults.SPEAKERS_SINGLE, 1, 1.0, DubbingDefaults.OUTPUT_WAV, self.device,
+            quality=self.quality, speaker_voices={0: self.voice},
+        )
 
 
 @dataclass(kw_only=True)
@@ -417,7 +461,7 @@ class WorkflowConfig(SubtitleOutputConfig):
 TaskConfig = Annotated[
     Union[
         GenerateConfig, TranslateConfig, TransliterateConfig, DubConfig, WorkflowConfig, StudioConfig, SaveVoiceConfig,
-        VoiceSampleConfig,
+        CheckReadingConfig, SpeakConfig, VoiceSampleConfig,
     ],
     Field(discriminator="task"),
 ]
@@ -513,6 +557,12 @@ def validate_dub(
         # A speaker's own voice may come from any engine, whatever the others use.
         option = voice_by_key(chosen)
         validate_voice(chosen, option.engine if option else mode, language)
+
+
+def validate_spoken_language(language: str) -> None:
+    """Reject a language that no voice speaks."""
+    if language not in {code for _, code in DubbingDefaults.LANGUAGES}:
+        raise ValueError(f"No voice speaks the language '{language}'.")
 
 
 def validate_voice(voice: str, mode: str, language: str) -> None:

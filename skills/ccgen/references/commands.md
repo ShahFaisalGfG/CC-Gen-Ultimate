@@ -169,7 +169,7 @@ A project that is running, here or in the app, can't be edited, run, or deleted 
 |---|---|
 | `ccgen voices list [--language LANG] [--saved]` | The voices the user saved and the stock voices, each with its key; a stock voice's `use` is `any`, `personal`, or `unclear` |
 | `ccgen voices sample VOICE` | Write a stock voice's sample, or name a saved voice's recording |
-| `ccgen voices save RECORDING --name NAME --permission` | Save a voice from an audio or video file where one person speaks for 3 seconds or longer |
+| `ccgen voices save RECORDING --name NAME --permission` | Save a voice from an audio or video file where a person speaks for 3 seconds or longer; of several people, the one who speaks most |
 | `ccgen voices save --project ID --speaker N --name NAME --permission` | Save a voice from a speaker of a project |
 | `ccgen voices rename VOICE NAME` | Give a saved voice another name |
 | `ccgen voices delete VOICE...` | Delete saved voices and their recordings |

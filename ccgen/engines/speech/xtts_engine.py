@@ -51,6 +51,9 @@ _CAP_FACTOR = 1.3
 class XttsEngine(CloningEngine):
     """Clones each registered speaker and speaks text in their voice."""
 
+    # Clips of one voice score about 0.6-0.8 against each other, different voices about 0.0-0.2.
+    same_voice = 0.5
+
     def load(self, status_cb: StatusCb = None, progress_cb: ProgressCb = None) -> None:
         """Download the checkpoint on first use, then move it to the first device that can hold it."""
         def loader() -> tuple[Xtts, str]:

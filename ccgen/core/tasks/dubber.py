@@ -187,15 +187,17 @@ class Dubber:
             return single
         engine = self._engine(self.voice, ctx)
         if isinstance(engine, CloningEngine):
-            embed = engine.embed
+            embed, same_voice = engine.embed, engine.same_voice
         else:
-            from ccgen.engines.speech.speaker_vectors import speaker_vector
+            from ccgen.engines.speech.speaker_vectors import SAME_VOICE, speaker_vector
+
+            same_voice = SAME_VOICE
 
             def embed(audio: np.ndarray) -> np.ndarray:
                 return speaker_vector(audio, REFERENCE_RATE)
         try:
             return assign_speakers(
-                cues, source.voice_audio(), REFERENCE_RATE, embed, self.settings.max_speakers, ctx.progress,
+                cues, source.voice_audio(), REFERENCE_RATE, embed, self.settings.max_speakers, same_voice, ctx.progress,
             )
         except OSError as error:
             if isinstance(engine, CloningEngine):

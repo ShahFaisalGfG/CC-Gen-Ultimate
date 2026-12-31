@@ -18,9 +18,6 @@ _log = logging.getLogger(__name__)
 
 # Shorter cues carry too little voice for a stable embedding.
 MIN_EMBED_SECONDS = 1.0
-# Cosine similarity above which two groups of cues count as the same voice. XTTS embeddings of
-# one voice score about 0.6-0.8 against each other and different voices about 0.0-0.2.
-SAME_SPEAKER_SIMILARITY = 0.5
 # A detected speaker with less speech than this can't be cloned well, so it joins the closest one.
 MIN_SPEAKER_SECONDS = 4.0
 # Reference audio collected per speaker; XTTS conditions on up to about this much.
@@ -49,9 +46,13 @@ def assign_speakers(
     rate: int,
     embed: Embed,
     max_speakers: int,
+    same_voice: float,
     progress: Optional[Callable[[int, int], None]] = None,
 ) -> list[int]:
-    """Return a speaker number (0, 1, ...) for every cue, ordered by first appearance."""
+    """Return a speaker number (0, 1, ...) for every cue, ordered by first appearance.
+
+    `same_voice` is the cosine similarity from which two of `embed`'s vectors count as one voice.
+    """
     if not cues:
         return []
     durations = [cue["end"] - cue["start"] for cue in cues]
@@ -68,7 +69,7 @@ def assign_speakers(
         if progress:
             progress(done, len(eligible))
     matrix = np.stack(vectors)
-    labels = _absorb_small(_cluster(matrix, max_speakers), matrix, [durations[i] for i in eligible])
+    labels = _absorb_small(_cluster(matrix, max_speakers, same_voice), matrix, [durations[i] for i in eligible])
     by_cue = dict(zip(eligible, labels))
     assigned = [by_cue.get(i, _nearest_label(i, cues, by_cue)) for i in range(len(cues))]
     return _renumber(assigned)
@@ -152,10 +153,10 @@ def _normalize(vector: np.ndarray) -> np.ndarray:
     return vector / norm if norm else vector
 
 
-def _cluster(vectors: np.ndarray, max_speakers: int) -> list[int]:
+def _cluster(vectors: np.ndarray, max_speakers: int, same_voice: float) -> list[int]:
     """Average-linkage agglomerative clustering on cosine similarity.
 
-    Merges the two most similar groups until no pair reaches SAME_SPEAKER_SIMILARITY and at
+    Merges the two most similar groups until no pair reaches `same_voice` and at
     most `max_speakers` groups remain.
     """
     groups: list[list[int]] = [[i] for i in range(len(vectors))]
@@ -163,7 +164,7 @@ def _cluster(vectors: np.ndarray, max_speakers: int) -> list[int]:
     np.fill_diagonal(similarity, -np.inf)
     while len(groups) > 1:
         a, b = np.unravel_index(np.argmax(similarity), similarity.shape)
-        if similarity[a, b] < SAME_SPEAKER_SIMILARITY and len(groups) <= max_speakers:
+        if similarity[a, b] < same_voice and len(groups) <= max_speakers:
             break
         a, b = min(a, b), max(a, b)
         size_a, size_b = len(groups[a]), len(groups[b])

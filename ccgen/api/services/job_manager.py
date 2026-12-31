@@ -186,6 +186,7 @@ class JobManager:
                 "detected_language": result.detected_language,
                 "output_languages": result.output_languages,
                 "warnings": result.warnings,
+                "report": result.report,
             })
 
     async def _acquire_run_slot(self, cancelled: asyncio.Event) -> bool:

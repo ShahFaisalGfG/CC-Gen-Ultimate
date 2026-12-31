@@ -33,7 +33,7 @@ from ccgen.engines.speech.base import (
 )
 from ccgen.engines.speech.line_check import load_transcriber
 from ccgen.engines.speech.numbers import spell_numbers, spells_numbers
-from ccgen.engines.speech.speaker_vectors import resample, speaker_vector
+from ccgen.engines.speech.speaker_vectors import SAME_VOICE, resample, speaker_vector
 from ccgen.engines.speech.voice_files import ensure_omnivoice
 from ccgen.utils.callbacks import emit_status
 
@@ -69,6 +69,8 @@ _GPU_HEADROOM_BYTES = 600 * 1024 ** 2
 
 class OmniVoiceEngine(CloningEngine):
     """Clones each registered speaker with OmniVoice and speaks text in their voice."""
+
+    same_voice = SAME_VOICE
 
     def __init__(self, voice: Any, device: str, steps: int = QUALITY_STEPS) -> None:
         super().__init__(voice, device)

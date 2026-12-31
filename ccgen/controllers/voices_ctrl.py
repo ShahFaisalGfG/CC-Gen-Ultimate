@@ -9,7 +9,6 @@ import os
 from typing import Any, Optional
 
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
-from PySide6.QtMultimedia import QAudioInput, QMediaCaptureSession, QMediaDevices, QMediaFormat, QMediaRecorder
 
 from ccgen.config.capabilities import language_name
 from ccgen.config.defaults import DubbingDefaults
@@ -29,15 +28,10 @@ from ccgen.core.errors import describe
 from ccgen.core.jobs import MEDIA_EXTS, ext_of
 from ccgen.core.projects import GOAL_DUB
 from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
-from ccgen.system import ON_WINDOWS
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.helpers import DOT, to_local_path
 
 _log = logging.getLogger(__name__)
-_MICROPHONE_HINT = ("Check that Windows lets desktop apps use it." if ON_WINDOWS
-                    else "Check that it is connected and chosen in the sound settings.")
-
-_RECORDING_FILE = "recording.wav"
 
 
 class VoicesController(QObject):
@@ -45,29 +39,24 @@ class VoicesController(QObject):
 
     voicesChanged = Signal()
     busyChanged = Signal()
-    recordingChanged = Signal()
     notice = Signal(str)
     # A sound to play now, for the page's player: (voice key, file URL).
     playRequested = Signal(str, str)
-    # A voice was added to the library: (its key).
-    saved = Signal(str)
-    # A voice couldn't be saved; its recording is still there for another try.
+    # A voice was added to the library: (its key, where it came from, what to know about it).
+    saved = Signal(str, str, list)
+    # A voice couldn't be saved; what was entered is still there for another try.
     saveFailed = Signal()
 
     def __init__(self, base_url: str, library: Optional[VoiceLibrary] = None, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
-        self._library = library or VoiceLibrary()
+        self.library = library or VoiceLibrary()
         self._runner_api = ApiClient(base_url, self)
         self._runner = JobRunner(lambda: self._runner_api, self)
         self._runner.changed.connect(self.busyChanged)
         self._runner.finished.connect(self._on_finished)
-        # What the running job is for: ("sample", voice key) or ("save", voice name).
+        # What the running job is for: ("sample", voice key) or ("save", its source).
         self._work = ("", "")
         self._saved = self._saved_rows()
-        self._recorder: Optional[QMediaRecorder] = None
-        self._session: Optional[QMediaCaptureSession] = None
-        self._unwanted = False
-        self.discardRecording()  # one that a crash left
 
     # ── Lists ────────────────────────────────────────────────────────────────
 
@@ -88,6 +77,10 @@ class VoicesController(QObject):
             return next((v["name"] for v in self._saved if v["key"] == key), "A voice you removed")
         option = voice_by_key(key)
         return option.name if option else ""
+
+    def languageOf(self, key: str) -> str:
+        """The language a saved voice was recorded in ("" for a voice that is gone)."""
+        return next((v["code"] for v in self._saved if v["key"] == key), "")
 
     @Slot(str, str, bool, result=list)
     def choices(self, goal: str, language: str, for_speaker: bool) -> list:
@@ -118,6 +111,12 @@ class VoicesController(QObject):
         else:
             self.notice.emit("That voice's recording is missing.")
 
+    @Slot(str, result=str)
+    def sampleUrl(self, key: str) -> str:
+        """A saved voice's recording as a URL ("" for a voice that is gone)."""
+        path = next((v["path"] for v in self._saved if v["key"] == key), "")
+        return QUrl.fromLocalFile(path).toString() if path else ""
+
     # ── Saving a voice ───────────────────────────────────────────────────────
 
     @Property(list, constant=True)
@@ -129,7 +128,7 @@ class VoicesController(QObject):
     def nameProblem(self, name: str, key: str) -> str:
         """Why a voice can't be called this ("" when it can); `key` is the voice being renamed."""
         try:
-            self._library.checked_name(name, key.removeprefix(LIBRARY_PREFIX))
+            self.library.checked_name(name, key.removeprefix(LIBRARY_PREFIX))
         except ValueError as error:
             return str(error)
         return ""
@@ -141,120 +140,34 @@ class VoicesController(QObject):
         if ext_of(path) not in MEDIA_EXTS or not os.path.isfile(path):
             self.notice.emit("Choose a video or audio file.")
             return
-        source = "microphone" if path == self._recording_path() else "file"
-        self._start(("save", name), self._save_body(path, name, permission, source))
+        self._start(("save", "file"), self._save_body(path, name, permission, "file"))
 
     @Slot(str, str, int, str, bool)
     def saveSpeaker(self, project_id: str, source: str, speaker: int, name: str, permission: bool) -> None:
         """Save the voice of one speaker of a project."""
         body = self._save_body(source, name, permission, "project")
-        self._start(("save", name), {**body, "project": project_id, "speaker": speaker})
+        self._start(("save", "project"), {**body, "project": project_id, "speaker": speaker})
 
     @Slot(str, str, result=bool)
     def rename(self, key: str, name: str) -> bool:
         """Give a saved voice another name."""
         try:
-            self._library.rename(key, name)
+            self.library.rename(key, name)
         except (OSError, ValueError) as error:
             self.notice.emit(describe(error).message)
             return False
-        self._reload()
+        self.reload()
         return True
 
     @Slot(str)
     def remove(self, key: str) -> None:
         """Delete a saved voice. Finished files made with it stay as they are."""
         try:
-            self._library.remove(key)
+            self.library.remove(key)
         except (OSError, ValueError) as error:
             _log.warning("Voice %s couldn't be removed: %r", key, error)
             self.notice.emit("The voice couldn't be removed. Stop playing it, then try again.")
-        self._reload()
-
-    # ── Microphone ───────────────────────────────────────────────────────────
-
-    @Property(bool, notify=recordingChanged)
-    def recording(self) -> bool:
-        """True while the microphone is recorded."""
-        return self._recorder is not None
-
-    @Property(int, notify=recordingChanged)
-    def recordedSeconds(self) -> int:
-        """How long the recording is so far."""
-        return int(self._recorder.duration() / 1000) if self._recorder else 0
-
-    @Property(str, notify=recordingChanged)
-    def recordingUrl(self) -> str:
-        """The finished recording ("" while there is none)."""
-        path = self._recording_path()
-        return QUrl.fromLocalFile(path).toString() if self._recorder is None and os.path.isfile(path) else ""
-
-    @Slot()
-    def startRecording(self) -> None:
-        """Record the default microphone until stopRecording."""
-        if self._recorder is not None:
-            return
-        device = QMediaDevices.defaultAudioInput()
-        if device.isNull():
-            self.notice.emit("No microphone was found. Connect one, then try again.")
-            return
-        self.discardRecording()
-        os.makedirs(os.path.dirname(self._recording_path()), exist_ok=True)
-        self._session = QMediaCaptureSession(self)
-        self._session.setAudioInput(QAudioInput(device, self._session))
-        recorder = QMediaRecorder(self._session)
-        media_format = QMediaFormat(QMediaFormat.FileFormat.Wave)
-        media_format.setAudioCodec(QMediaFormat.AudioCodec.Wave)
-        recorder.setMediaFormat(media_format)
-        recorder.setQuality(QMediaRecorder.Quality.VeryHighQuality)
-        recorder.setOutputLocation(QUrl.fromLocalFile(self._recording_path()))
-        recorder.durationChanged.connect(self.recordingChanged)
-        recorder.errorOccurred.connect(self._on_recorder_error)
-        recorder.recorderStateChanged.connect(self._on_recorder_state)
-        self._session.setRecorder(recorder)
-        self._recorder = recorder
-        recorder.record()
-        self.recordingChanged.emit()
-
-    @Slot()
-    def stopRecording(self) -> None:
-        """Finish the recording; recordingUrl then names it."""
-        if self._recorder is not None:
-            self._recorder.stop()
-
-    @Slot()
-    def discardRecording(self) -> None:
-        """Delete the last recording, or the one being made."""
-        if self._recorder is not None:
-            self._unwanted = True
-            self._recorder.stop()
-            return
-        try:
-            os.remove(self._recording_path())
-        except FileNotFoundError:
-            pass
-        except OSError as error:
-            _log.warning("The old recording couldn't be deleted: %r", error)
-        self.recordingChanged.emit()
-
-    def _on_recorder_state(self, state: QMediaRecorder.RecorderState) -> None:
-        if state == QMediaRecorder.RecorderState.StoppedState:
-            self._end_recording()
-
-    def _on_recorder_error(self, _error: QMediaRecorder.Error, text: str) -> None:
-        _log.warning("Recording failed: %s", text)
-        self.notice.emit("The microphone couldn't be recorded. " + _MICROPHONE_HINT)
-        self._end_recording()
-
-    def _end_recording(self) -> None:
-        session, self._session, self._recorder = self._session, None, None
-        if session is not None:
-            session.deleteLater()
-        if self._unwanted:
-            self._unwanted = False
-            self.discardRecording()
-        else:
-            self.recordingChanged.emit()
+        self.reload()
 
     # ── Jobs ─────────────────────────────────────────────────────────────────
 
@@ -291,7 +204,7 @@ class VoicesController(QObject):
         self._runner.start(body)
 
     def _on_finished(self, event: dict[str, Any]) -> None:
-        kind, name = self._work
+        kind, about = self._work
         self._work = ("", "")
         self.busyChanged.emit()
         if not event.get("success"):
@@ -299,32 +212,29 @@ class VoicesController(QObject):
                 self.notice.emit(describe(str(event.get("error") or "Unknown error")).message)
                 if kind == "save":
                     self.saveFailed.emit()
-            elif kind == "save":
-                self.discardRecording()
             return
         if kind == "sample":
-            self.play(name)
+            self.play(about)
             return
-        self.discardRecording()
-        self._reload()
-        wanted = " ".join(name.split()).casefold()
-        self.saved.emit(next((v["key"] for v in self._saved if v["name"].casefold() == wanted), ""))
+        self.reload()
+        self.saved.emit(str((event.get("report") or {}).get("voice") or ""), about, list(event.get("warnings") or []))
 
     def _save_body(self, path: str, name: str, permission: bool, source: str) -> dict[str, Any]:
         return {"task": "save_voice", "input_path": path, "name": name, "permission": permission,
-                "source": source, "library": self._library.folder}
+                "source": source, "library": self.library.folder}
 
     # ── Rows ─────────────────────────────────────────────────────────────────
 
-    def _reload(self) -> None:
+    def reload(self) -> None:
+        """Read the saved voices again."""
         self._saved = self._saved_rows()
         self.voicesChanged.emit()
 
     def _saved_rows(self) -> list[dict[str, Any]]:
         return [
-            {"key": v.key, "name": v.name, "language": language_name(v.language), "seconds": v.seconds,
-             "path": self._library.sample_path(v), "text": v.text}
-            for v in self._library.voices()
+            {"key": v.key, "name": v.name, "code": v.language, "language": language_name(v.language), "seconds": v.seconds,
+             "path": self.library.sample_path(v), "text": v.text}
+            for v in self.library.voices()
         ]
 
     @staticmethod
@@ -338,11 +248,6 @@ class VoicesController(QObject):
     def _sample_path(key: str) -> str:
         return os.path.join(voice_samples_dir(), key.replace(":", "-") + ".wav")
 
-    @staticmethod
-    def _recording_path() -> str:
-        return os.path.join(voice_samples_dir(), _RECORDING_FILE)
-
     def shutdown(self) -> None:
-        """Let go of the microphone, delete its recording, and stop a running voice job."""
-        self.discardRecording()
+        """Stop a running voice job."""
         self._runner.cancel()

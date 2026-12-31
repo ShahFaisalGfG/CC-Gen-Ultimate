@@ -8,14 +8,17 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from ccgen.config.reading_texts import SAMPLE_TEXTS
 from ccgen.config.voices import VOICES
 from ccgen.core.projects import Line, ProjectStore
 from ccgen.core.tasks import voices as voice_tasks
-from ccgen.core.tasks.configs import SaveVoiceConfig, VoiceSampleConfig
+from ccgen.core.tasks.configs import SaveVoiceConfig, SpeakConfig, VoiceSampleConfig
 from ccgen.core.tasks.registry import create_task
+from ccgen.core.recording_checks import FILE_NOTES, NOISY, TWO_VOICES
 from ccgen.core.voice_library import VoiceLibrary
 from ccgen.engines.speech import speaker_vectors
 from ccgen.utils import app_dirs
+from tests.test_task_dub import FakeEngine
 
 _RATE = 24000
 
@@ -40,6 +43,7 @@ def heard(monkeypatch):
     engine.transcribe.side_effect = lambda *args, **kwargs: [
         {"id": 0, "start": 0.0, "end": 6.0, "text": "", "words": engine.words, "language": "en"}] if engine.words else []
     monkeypatch.setattr(voice_tasks, "create_caption_engine", lambda **kwargs: engine)
+    monkeypatch.setattr(voice_tasks, "speaker_vectors_cached", lambda: False)
     return engine
 
 
@@ -83,6 +87,27 @@ class TestSaveVoice:
         assert heard.transcribe.call_count == 2 and heard.load.call_count == 1
         assert saved[0].language == "ur" and saved[0].seconds == pytest.approx(12.1, abs=0.3)
 
+    def test_the_one_who_speaks_most_is_saved_from_a_talk(self, tmp_path, heard, monkeypatch):
+        """Nine seconds of one person, broken by a question from another."""
+        parts = [np.full(3 * _RATE, 0.3), np.full(2 * _RATE, 0.1), np.full(6 * _RATE, 0.3)]
+        sf.write(tmp_path / "talk.wav", np.concatenate(parts), _RATE)
+        lines = [(0.0, 3.0, "First."), (3.0, 5.0, "Why?"), (5.0, 11.0, "Because it is glass.")]
+        heard.transcribe.side_effect = lambda *args, **kwargs: [
+            {"id": n, "start": start, "end": end, "text": text, "language": "en",
+             "words": [{"word": f" {text}", "start": start + 0.1, "end": end - 0.1}]}
+            for n, (start, end, text) in enumerate(lines)]
+        monkeypatch.setattr(voice_tasks, "speaker_vectors_cached", lambda: True)
+        monkeypatch.setattr(speaker_vectors, "speaker_vector",
+                            lambda clip, rate: np.array([1.0, 0.0] if np.median(clip) > 0.2 else [0.6, 0.8]))
+        monkeypatch.setattr("ccgen.core.speakers.MIN_SPEAKER_SECONDS", 1.0)
+        result, saved = self._save(tmp_path, str(tmp_path / "talk.wav"), permission=True)
+        assert result.success, result.error
+        assert saved[0].text == "Because it is glass." and TWO_VOICES in result.warnings
+
+    def test_a_noisy_file_is_saved_with_a_note(self, tmp_path, recording, heard):
+        result, saved = self._save(tmp_path, recording, permission=True)  # a tone without a pause is all noise
+        assert result.warnings == [FILE_NOTES[NOISY]] and len(saved) == 1
+
     @pytest.mark.parametrize("speaker, language, works", [(1, "es", True), (4, "", False)])
     def test_a_projects_speaker_becomes_a_voice(self, tmp_path, recording, heard, speaker, language, works):
         store = ProjectStore(str(tmp_path / "projects"))
@@ -113,15 +138,35 @@ class TestVoiceSample:
             for _ in range(2):
                 result = create_task(VoiceSampleConfig(voice=voice.key, folder=str(tmp_path / "samples"))).run()
                 assert result.success, result.error
-        engine.synthesize.assert_called_once_with(voice_tasks.SAMPLE_TEXT["es"])
+        engine.synthesize.assert_called_once_with(SAMPLE_TEXTS["es"])
         assert sf.info(result.output_files[0]).duration == 1.0
 
     def test_every_stock_voice_has_something_to_say(self):
-        assert {voice.language for voice in VOICES} <= set(voice_tasks.SAMPLE_TEXT)
+        assert {voice.language for voice in VOICES} <= set(SAMPLE_TEXTS)
 
     def test_an_unknown_voice_is_refused(self):
         with pytest.raises(ValueError, match="Unknown voice"):
             VoiceSampleConfig(voice="piper:nobody")
+
+
+class TestSpeak:
+    def test_a_text_is_spoken_at_its_own_pace_into_a_file(self, tmp_path):
+        engine = FakeEngine()
+        path = tmp_path / "out" / "line.wav"
+        with patch("ccgen.core.tasks.dubber.create_engine", return_value=engine):
+            task = create_task(SpeakConfig(text=" Hola a todos. ", language="es", output_path=str(path), voice="stock"))
+            task.prepare()
+            result = task.run()
+        assert result.success, result.error
+        assert engine.calls == [("Hola a todos.", 1.0, 0)] and result.report == {"unclear": False}
+        assert sf.info(path).duration == pytest.approx(1.3, abs=0.1)
+
+    @pytest.mark.parametrize("change, message", [
+        ({"text": "  "}, "Write something"), ({"language": "xx"}, "No voice speaks"), ({"voice": "piper:nobody"}, "voice"),
+    ])
+    def test_what_cant_be_spoken_is_refused(self, change, message):
+        with pytest.raises(ValueError, match=message):
+            SpeakConfig(**{"text": "Hola.", "language": "es", "output_path": "x.wav", **change})
 
 
 class TestSpeakerVectors:

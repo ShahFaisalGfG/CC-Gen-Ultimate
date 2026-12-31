@@ -79,7 +79,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 - 🌍 **Built-in translation** - 13 languages with offline models; Automatic picks the best free one for each pair and checks that each line keeps its meaning
 - ✍️ **Natural Roman Urdu** - a converter tuned for everyday spelling ("kya haal hai"), and 14 scripts in all
 - 🗣️ **Dubbing that sounds like the original** - each speaker's voice is cloned in any of the 13 languages, Urdu included, and mixed over the original music and effects
-- 🎤 **Your own voices** - save a voice once from the microphone, a file, or a project, and use it anywhere
+- 🎤 **Your own voices** - record a voice sentence by sentence, with each one checked, or take it from a file or a project, then hear the clone and use it anywhere
 - 🖥️ **Tuned to your PC** - a performance profile picks the models your GPU, memory, and processor run well
 - ⚡ **Uses your GPU** - NVIDIA, AMD, and Intel GPUs speed up dubbing, and the CPU takes over if a GPU fails or runs out of memory
 - 🔄 **Updates itself** - signed updates install when you close the app, and wait on mobile data unless you allow them
@@ -119,7 +119,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 
 **Voices**
 
-- **My voices** - record a voice, take it from a file, or save a speaker of a project, with the person's permission
+- **My voices** - record a voice with a guided text in 13 languages, take it from a file, or save a speaker of a project, with the person's permission; the clone speaks beside the recording before you keep it
 - **Stock voices** - Kokoro and Piper voices, each with a sample to play and a label that says **Any use** or **Personal use only**
 
 **The rest**
@@ -141,6 +141,10 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 | Projects | Voices |
 |---|---|
 | ![Recent projects on Home](./screenshots/home.png) | ![Saved and stock voices](./screenshots/voices.png) |
+
+| Recording a voice | Workflow |
+|---|---|
+| ![A sentence to read aloud, with the ones before it checked](./screenshots/recording.png) | ![A workflow's steps and files](./screenshots/workflow.png) |
 
 | Dark theme | Settings |
 |---|---|

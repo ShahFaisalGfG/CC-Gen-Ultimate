@@ -1,81 +1,99 @@
-# voices.py - save a voice to the user's library, and speak a sample of a stock voice
+# voices.py - save a voice to the user's library, hear whether a sentence was read as written, and
+# speak a text with any voice
 
+import logging
 import os
+from typing import Optional
 
 import numpy as np
 import soundfile as sf
 
-from ccgen.config.profiles import whisper_model
-from ccgen.config.defaults import AUTO, ComputeDefaults
+from ccgen.config.defaults import AUTO, ComputeDefaults, DubbingDefaults
+from ccgen.config.profiles import dub_engine, whisper_model
+from ccgen.config.reading_texts import SAMPLE_TEXTS
 from ccgen.config.voices import ENGINE_LABELS, voice_by_key
 from ccgen.core import Segment
 from ccgen.core.audio import audio_parts, load_audio
+from ccgen.core.guided_reading import GuidedReading, timed_words
 from ccgen.core.projects import ProjectStore, cues_of
-from ccgen.core.speakers import reference_clips
-from ccgen.core.tasks.base import RunContext, Task, TaskResult
-from ccgen.core.tasks.configs import SaveVoiceConfig, VoiceSampleConfig
-from ccgen.core.voice_library import VoiceLibrary, best_part
+from ccgen.core.recording_checks import (
+    FILE_NOTES,
+    TWO_VOICES,
+    sound_problem,
+    speech_seconds,
+    speech_span,
+    words_problem,
+)
+from ccgen.core.speakers import assign_speakers, reference_clips
+from ccgen.core.tasks.base import RunContext, Task, TaskResult, Track
+from ccgen.core.tasks.configs import CheckReadingConfig, SaveVoiceConfig, SpeakConfig, VoiceSampleConfig
+from ccgen.core.tasks.dubber import Dubber, DubSettings, Source, dub_stage_seconds
+from ccgen.core.voice_library import SAMPLE_RATE, VoiceLibrary, best_part
 from ccgen.engines.captions import CaptionEngine
 from ccgen.engines.captions import create_engine as create_caption_engine
 from ccgen.engines.speech import create_engine
 from ccgen.engines.speech.base import REFERENCE_RATE
+from ccgen.engines.speech.line_check import CHECK_TRANSCRIBER, character_error_rate, load_transcriber
+from ccgen.engines.speech.voice_files import speaker_vectors_cached
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.files import replacing
+
+_log = logging.getLogger(__name__)
 
 # A long recording is listened to in parts of this length, until one holds enough speech for a voice.
 _PART_S = 60.0
 _ENOUGH_S = 10.0
-
-# What a stock voice says when the user wants to hear it.
-SAMPLE_TEXT = {
-    "ar": "مرحبا، هكذا يبدو صوتي في مقاطع الفيديو الخاصة بك.",
-    "de": "Hallo, so klingt meine Stimme in deinen Videos.",
-    "en": "Hello, this is how my voice sounds in your videos.",
-    "es": "Hola, así suena mi voz en tus vídeos.",
-    "fr": "Bonjour, voici comment ma voix sonne dans vos vidéos.",
-    "hi": "नमस्ते, आपके वीडियो में मेरी आवाज़ ऐसी सुनाई देगी।",
-    "ja": "こんにちは。あなたの動画では、私の声はこのように聞こえます。",
-    "ko": "안녕하세요. 영상에서 제 목소리는 이렇게 들립니다.",
-    "pt": "Olá, é assim que a minha voz soa nos seus vídeos.",
-    "ru": "Здравствуйте, вот так мой голос звучит в ваших видео.",
-    "tr": "Merhaba, sesim videolarınızda böyle duyulacak.",
-    "ur": "السلام علیکم، آپ کی ویڈیوز میں میری آواز ایسی سنائی دے گی۔",
-    "zh": "你好，我的声音在你的视频里听起来是这样的。",
-}
-
+_HEARING_RATE = 16000
+# The time a single spoken text may take: more than any needs, so none is ever sped up.
+_NO_HURRY_S = 3600.0
 
 class SaveVoiceTask(Task[SaveVoiceConfig]):
-    """Turn a recording, or a speaker of a project, into a saved voice."""
+    """Turn a recording, a guided reading, or a speaker of a project into a saved voice."""
 
     @property
     def stages(self) -> list[str]:
-        """Finding out what is said, then saving."""
-        return ["transcribe", "write"]
+        """Finding out what is said, which a guided reading knows already, then saving."""
+        return ["write"] if self.config.reading else ["transcribe", "write"]
 
     def _run(self, ctx: RunContext) -> TaskResult:
         config = self.config
-        ctx.begin("transcribe", "Listening to the voice...")
-        if config.project:
-            audio, words, language = self._from_project(ctx)
+        reading, rate = None, REFERENCE_RATE
+        if config.reading:
+            read = GuidedReading.load(config.input_path)
+            if not read.sentences:
+                raise ValueError("Nothing was read yet.")
+            (audio, words), language = read.sample(), read.language
+            reading, rate = read.reading(), SAMPLE_RATE
         else:
-            audio, words, language = self._from_recording(ctx)
+            ctx.begin("transcribe", "Listening to the voice...")
+            audio, words, language = self._from_project(ctx) if config.project else self._from_recording(ctx)
         ctx.begin("write", "Saving the voice...")
         library = VoiceLibrary(config.library or None)
-        voice = library.save(config.name, audio, REFERENCE_RATE, words, language, config.source, config.permission)
-        return TaskResult(success=True, input_path=config.input_path, output_files=[library.sample_path(voice)])
+        voice = library.save(config.name, audio, rate, words, language, config.source, config.permission, reading,
+                             config.replaces)
+        return TaskResult(success=True, input_path=config.input_path, output_files=[library.sample_path(voice)],
+                          report={"voice": voice.key})
 
     def _from_recording(self, ctx: RunContext) -> tuple[np.ndarray, list, str]:
         """The clearest stretch of a recording, its words, and its language."""
         engine = self._recogniser(ctx)
         best: tuple[np.ndarray, list, str] = (np.zeros(0, dtype=np.float32), [], "")
+        several = False
         for part in audio_parts(self.config.input_path, REFERENCE_RATE, _PART_S):
             segments, language = self._listen(engine, part, ctx)
-            audio, words = best_part(part, REFERENCE_RATE, segments)
+            runs = _one_speaker(segments, part)
+            several = several or len(runs) > 1
+            found = [best_part(part, REFERENCE_RATE, run) for run in runs]
+            audio, words = max(found, key=lambda one: _spoken(one[1]))
             # Without words the loudest part is kept: it tells silence from sound without speech.
             if words and (not best[1] or audio.size > best[0].size) or not best[1] and _peak(audio) >= _peak(best[0]):
                 best = audio, words, language
             if best[1] and best[0].size >= _ENOUGH_S * REFERENCE_RATE:
                 break
+        note = FILE_NOTES.get(sound_problem(best[0], REFERENCE_RATE)) if best[1] else None
+        for message in (TWO_VOICES if several else None, note):
+            if message:
+                ctx.warn(message)
         return best
 
     def _from_project(self, ctx: RunContext) -> tuple[np.ndarray, list, str]:
@@ -109,13 +127,41 @@ class SaveVoiceTask(Task[SaveVoiceConfig]):
     @staticmethod
     def _listen(engine: CaptionEngine, sound: np.ndarray, ctx: RunContext) -> tuple[list[Segment], str]:
         """What is said in a recording, with word times, and its language."""
-        length = max(1, round(sound.size * 16000 / REFERENCE_RATE))
+        length = max(1, round(sound.size * _HEARING_RATE / REFERENCE_RATE))
         heard = np.interp(np.linspace(0, max(0, sound.size - 1), length), np.arange(sound.size), sound)
         segments = engine.transcribe(
             heard.astype(np.float32), language=None, beam_size=5, vad_filter=True,
             progress_cb=ctx.status, segment_cb=None, progress_num_cb=ctx.progress,
         )
         return segments, segments[0]["language"] if segments else ""
+
+
+def _one_speaker(segments: list[Segment], sound: np.ndarray) -> list[list[Segment]]:
+    """The stretches in which the person who speaks most isn't interrupted by another one.
+
+    Everything is one stretch while the model that tells voices apart isn't on this PC: it comes
+    with voice cloning, and one recording is no reason to download it.
+    """
+    if len(segments) < 2 or not speaker_vectors_cached():
+        return [segments]
+    from ccgen.engines.speech.speaker_vectors import SAME_VOICE, speaker_vector
+
+    speakers = assign_speakers(segments, sound, REFERENCE_RATE, lambda clip: speaker_vector(clip, REFERENCE_RATE),
+                               DubbingDefaults.MAX_SPEAKERS, SAME_VOICE)
+    said = {n: sum(s["end"] - s["start"] for s, who in zip(segments, speakers) if who == n) for n in set(speakers)}
+    main = max(said, key=lambda n: said[n])
+    runs: list[list[Segment]] = [[]]
+    for segment, speaker in zip(segments, speakers):
+        if speaker == main:
+            runs[-1].append(segment)
+        elif runs[-1]:
+            runs.append([])
+    return [run for run in runs if run]
+
+
+def _spoken(words: list) -> float:
+    """How much of a run of words is speech."""
+    return sum(word["end"] - word["start"] for word in words)
 
 
 def _peak(sound: np.ndarray) -> float:
@@ -142,7 +188,74 @@ class VoiceSampleTask(Task[VoiceSampleConfig]):
             engine = create_engine(voice, "auto", True)
             engine.load(ctx.status, ctx.progress)
             ctx.begin("speak", f"Speaking with {voice.label}...")
-            audio, rate = engine.synthesize(SAMPLE_TEXT[voice.language])
+            audio, rate = engine.synthesize(SAMPLE_TEXTS[voice.language])
             with replacing(path) as pending:
                 sf.write(pending, audio, rate, subtype="PCM_16")
         return TaskResult(success=True, input_path=self.config.input_path, output_files=[path])
+
+
+class CheckReadingTask(Task[CheckReadingConfig]):
+    """Hear one sentence that was read aloud: were its words read, and when is each of them said."""
+
+    @property
+    def stages(self) -> list[str]:
+        """Listening is all there is to do."""
+        return ["transcribe"]
+
+    def _run(self, ctx: RunContext) -> TaskResult:
+        config = self.config
+        ctx.begin("transcribe", "Listening to the sentence...")
+        sound = load_audio(config.input_path, _HEARING_RATE)
+        segments = load_transcriber(CHECK_TRANSCRIBER).transcribe(sound, language=config.language, vad_filter=False)
+        ctx.check_cancelled()
+        heard = " ".join(segment["text"].strip() for segment in segments)
+        words = [word for segment in segments for word in segment.get("words") or []]
+        start, end = speech_span(sound, _HEARING_RATE)
+        problem = words_problem(heard, config.text, config.language, speech_seconds(sound, _HEARING_RATE))
+        _log.debug("Reading check: %r heard as %r (%s)", config.text, heard, problem or "good")
+        return TaskResult(success=True, input_path=config.input_path, report={
+            "problem": problem, "error": round(character_error_rate(heard, config.text, config.language), 3),
+            "words": timed_words(words, config.text, config.language, (start / _HEARING_RATE, end / _HEARING_RATE)),
+        })
+
+
+class SpeakTask(Task[SpeakConfig]):
+    """Speak one text with a stock or saved voice, as a dub speaks its lines."""
+
+    reads_input = False
+
+    def __init__(self, config: SpeakConfig) -> None:
+        super().__init__(config)
+        self._dubber: Optional[Dubber] = None
+
+    @property
+    def stages(self) -> list[str]:
+        """Loading the voice, then speaking."""
+        return ["load", "speak"]
+
+    def stage_seconds(self, stage: str) -> float:
+        return dub_stage_seconds(stage, [self.config.voice], self.config.mode, self.config.profile)
+
+    def _prepare(self, ctx: RunContext) -> None:
+        config = self.config
+        choice = dub_engine(config.mode, config.profile, config.quality)
+        settings = DubSettings(
+            mode=choice.mode, fast=choice.fast, voice=config.voice, speakers=DubbingDefaults.SPEAKERS_SINGLE,
+            max_speakers=1, max_speedup=1.0, output=DubbingDefaults.OUTPUT_WAV, default_track=False,
+            device=config.device, automatic=choice.automatic, background=DubbingDefaults.BACKGROUND_REMOVE,
+        )
+        self._dubber = Dubber(settings, config.language, Source(), ctx, VoiceLibrary(config.library or None))
+        self._dubber.load(ctx)
+
+    def _run(self, ctx: RunContext) -> TaskResult:
+        if self._dubber is None:
+            raise RuntimeError("prepare() must run before run().")
+        config = self.config
+        cue = Segment(id=0, start=0.0, end=_NO_HURRY_S, text=config.text.strip(), words=[], language=config.language)
+        source = Source()
+        ctx.begin("speak", "Speaking...")
+        cast = self._dubber.cast([cue], [0], source, ctx)
+        with replacing(config.output_path) as pending:
+            report = self._dubber.speak(Track([cue], config.language), [0], cast, source, pending, ctx)
+        return TaskResult(success=True, input_path=config.input_path, output_files=[config.output_path],
+                          detected_language=config.language, report={"unclear": bool(report.unclear or report.ran_on)})

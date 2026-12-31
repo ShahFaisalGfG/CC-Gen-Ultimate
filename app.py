@@ -82,6 +82,7 @@ class _Startup:
         from ccgen.controllers.performance_ctrl import PerformanceController
         from ccgen.controllers.prefs_ctrl import PrefsController
         from ccgen.controllers.project_ctrl import ProjectController
+        from ccgen.controllers.reading_ctrl import ReadingController
         from ccgen.controllers.studio_ctrl import StudioController
         from ccgen.controllers.update_ctrl import UpdateController
         from ccgen.controllers.voices_ctrl import VoicesController
@@ -105,12 +106,13 @@ class _Startup:
             studio_ctrl = StudioController(engines.access_url, projects, settings=saved)
             project_ctrl = ProjectController(studio_ctrl, projects)
             voices_ctrl = VoicesController(engines.access_url)
+            reading_ctrl = ReadingController(engines.access_url, voices_ctrl)
             workflow_ctrl = WorkflowController(engines.access_url)
             prefs_ctrl = PrefsController(engines.access_url, settings=saved)
             assets_ctrl = AssetsController(engines.access_url)
             performance_ctrl = PerformanceController(engines.access_url)
             update_ctrl = UpdateController(_update_config())
-            update_ctrl.set_busy_sources([studio_ctrl, voices_ctrl, workflow_ctrl, assets_ctrl])
+            update_ctrl.set_busy_sources([studio_ctrl, voices_ctrl, reading_ctrl, workflow_ctrl, assets_ctrl])
             prefs_ctrl.settingsChanged.connect(update_ctrl.preferencesChanged)
 
             # Windows' own frame and Mica for every AppWindow; Mica shows through a window whose
@@ -129,6 +131,7 @@ class _Startup:
             ctx.setContextProperty("studioController", studio_ctrl)
             ctx.setContextProperty("projectController", project_ctrl)
             ctx.setContextProperty("voicesController", voices_ctrl)
+            ctx.setContextProperty("readingController", reading_ctrl)
             ctx.setContextProperty("workflowController", workflow_ctrl)
 
             qml_dir = resource_path("ccgen/qml")
@@ -144,7 +147,7 @@ class _Startup:
             # would leave bound QML text empty.
             self._engine = engine
             self._app_ctrl = app_ctrl
-            self._page_ctrls = [studio_ctrl, voices_ctrl, workflow_ctrl]
+            self._page_ctrls = [studio_ctrl, voices_ctrl, reading_ctrl, workflow_ctrl]
             self._project_ctrl = project_ctrl
             self._studio_ctrl = studio_ctrl
             self._workflow_ctrl = workflow_ctrl

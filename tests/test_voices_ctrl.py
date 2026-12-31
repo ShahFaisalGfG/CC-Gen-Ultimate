@@ -48,7 +48,7 @@ def test_stock_voices_say_what_they_may_be_used_for(voices):
 
 def test_a_dub_offers_the_original_voice_and_a_voice_change_does_not(voices, library):
     voice = _keep(library)
-    voices._reload()
+    voices.reload()
     dub = [row["code"] for row in voices.choices("dub", "ur", False)]
     assert dub[:4] == ["auto", "original", "stock", voice.key]
     assert [row["code"] for row in voices.choices("voice", "ur", False)][:2] == ["stock", voice.key]
@@ -57,7 +57,7 @@ def test_a_dub_offers_the_original_voice_and_a_voice_change_does_not(voices, lib
 
 def test_a_saved_voice_plays_at_once(voices, library):
     voice = _keep(library)
-    voices._reload()
+    voices.reload()
     voices.play(voice.key)
     assert voices.played[0][0] == voice.key and voices._runner_api.jobs() == []
 
@@ -75,7 +75,7 @@ def test_a_stock_voice_speaks_first_and_is_kept(voices, tmp_path):
 
 def test_saving_names_the_new_voice(voices, library, tmp_path):
     made = []
-    voices.saved.connect(made.append)
+    voices.saved.connect(lambda *about: made.append(about))
     recording = tmp_path / "me.wav"
     recording.write_bytes(b"x")
     voices.saveFromFile(str(recording), "Amina", True)
@@ -83,8 +83,8 @@ def test_saving_names_the_new_voice(voices, library, tmp_path):
     assert (job["task"], job["name"], job["permission"], job["source"]) == ("save_voice", "Amina", True, "file")
     assert voices.saving
     key = _keep(library).key
-    _end(voices)
-    assert made == [key] and [row["name"] for row in voices.savedVoices] == ["Amina"]
+    _end(voices, report={"voice": key}, warnings=["It is noisy."])
+    assert made == [(key, "file", ["It is noisy."])] and [row["name"] for row in voices.savedVoices] == ["Amina"]
 
 
 def test_a_project_speaker_is_saved_from_its_project(voices, library):
@@ -101,7 +101,7 @@ def test_one_voice_is_prepared_at_a_time(voices):
 
 def test_a_removed_voice_is_named_as_such(voices, library):
     voice = _keep(library)
-    voices._reload()
+    voices.reload()
     assert voices.nameOf(voice.key) == "Amina"
     voices.remove(voice.key)
     assert voices.nameOf(voice.key) == "A voice you removed" and voices.savedVoices == []
@@ -109,7 +109,7 @@ def test_a_removed_voice_is_named_as_such(voices, library):
 
 def test_two_voices_cannot_be_renamed_alike(voices, library):
     first, _ = _keep(library), _keep(library, "Bilal")
-    voices._reload()
+    voices.reload()
     assert not voices.rename(first.key, "Bilal") and voices.said
     assert voices.rename(first.key, "Sana") and voices.nameOf(first.key) == "Sana"
 
@@ -120,24 +120,14 @@ def test_a_name_that_is_taken_is_said_while_typing(voices, library):
     assert "already have a voice" in voices.nameProblem(" bilal ", first.key) and voices.nameProblem("  ", "")
 
 
-def test_a_recording_is_kept_only_while_it_can_still_be_saved(voices, tmp_path):
+def test_a_voice_that_couldnt_be_saved_can_be_tried_again(voices, tmp_path):
     failed = []
     voices.saveFailed.connect(lambda: failed.append(1))
-    recording = tmp_path / "samples" / "recording.wav"
-    recording.parent.mkdir()
+    recording = tmp_path / "me.wav"
     recording.write_bytes(b"x")
     voices.saveFromFile(str(recording), "Amina", True)
-    assert voices._runner_api.jobs()[0]["source"] == "microphone"
     _end(voices, success=False, error="boom")
-    assert failed == [1] and voices.recordingUrl
+    assert failed == [1] and voices.said
     voices.saveFromFile(str(recording), "Amina", True)
     voices._runner_api.send("job2", {"event": "finished", "success": False, "cancelled": True, "error": ""})
-    assert failed == [1] and not recording.exists()
-
-
-def test_a_recording_left_by_a_crash_is_deleted(voices, library, tmp_path):
-    recording = tmp_path / "samples" / "recording.wav"
-    recording.parent.mkdir()
-    recording.write_bytes(b"x")
-    VoicesController("http://127.0.0.1:1", library)
-    assert not recording.exists()
+    assert failed == [1] and recording.exists()
