@@ -23,13 +23,15 @@ from ccgen.config.voices import (
     voice_by_key,
 )
 from ccgen.controllers.api_client import ApiClient
+from ccgen.controllers.file_work import FileWork
 from ccgen.controllers.job_runner import JobRunner
 from ccgen.core.errors import describe
 from ccgen.core.jobs import MEDIA_EXTS, ext_of
 from ccgen.core.projects import GOAL_DUB
+from ccgen.core.voice_file import VOICE_EXT
 from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
 from ccgen.utils.app_dirs import voice_samples_dir
-from ccgen.utils.helpers import DOT, to_local_path
+from ccgen.utils.helpers import DOT, file_title, to_local_path
 
 _log = logging.getLogger(__name__)
 
@@ -56,6 +58,7 @@ class VoicesController(QObject):
         self._runner.finished.connect(self._on_finished)
         # What the running job is for: ("sample", voice key) or ("save", its source).
         self._work = ("", "")
+        self._filing: Optional[FileWork] = None
         self._saved = self._read_saved()
 
     # ── Lists ────────────────────────────────────────────────────────────────
@@ -172,6 +175,65 @@ class VoicesController(QObject):
             _log.warning("Voice %s couldn't be removed: %r", key, error)
             self.notice.emit("The voice couldn't be removed. Stop playing it, then try again.")
         self.reload()
+
+    # ── Voices as files ──────────────────────────────────────────────────────
+
+    @Slot(str, result=str)
+    def fileName(self, key: str) -> str:
+        """What to call a saved voice's file."""
+        return file_title(self.nameOf(key), "voice") + VOICE_EXT
+
+    @Slot(str, str)
+    def exportTo(self, key: str, url: str) -> None:
+        """Save one voice, with its recording, words, and permission, as the file the user chose."""
+        path = to_local_path(url)
+        if not path.lower().endswith(VOICE_EXT):
+            path += VOICE_EXT
+        name = self.nameOf(key)
+
+        def write() -> str:
+            self.library.export(key, path)
+            return f"{name} is saved as {os.path.basename(path)}. Whoever has the file can speak with this voice."
+
+        self._start_filing(FileWork(write, path))
+
+    @Slot(list)
+    def importFiles(self, urls: list) -> None:
+        """Add the voices in files that exportTo or `ccgen voices export` wrote."""
+        paths = [to_local_path(url) for url in urls]
+
+        def read() -> str:
+            added, problems = [], []
+            for path in paths:
+                try:
+                    added.append(self.library.add_file(path).name)
+                except (OSError, ValueError) as error:
+                    _log.warning("The voice in %s couldn't be added: %r", path, error)
+                    problems.append(describe(error, path).message)
+            return " ".join([f"{', '.join(added)} added to your voices."] * bool(added) + problems)
+
+        if paths:
+            self._start_filing(FileWork(read, paths[0]))
+
+    @Property(bool, notify=busyChanged)
+    def filing(self) -> bool:
+        """True while a voice's file is written or read."""
+        return self._filing is not None
+
+    def _start_filing(self, work: FileWork) -> None:
+        if self._filing:
+            return
+        self._filing = work
+        work.signals.ended.connect(self._on_filed)
+        self.busyChanged.emit()
+        work.start()
+
+    @Slot(object, str)
+    def _on_filed(self, message: Any, error: str) -> None:
+        self._filing = None
+        self.busyChanged.emit()
+        self.reload()
+        self.notice.emit(error or message)
 
     # ── Jobs ─────────────────────────────────────────────────────────────────
 

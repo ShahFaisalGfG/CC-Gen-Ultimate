@@ -172,6 +172,8 @@ A project that is running, here or in the app, can't be edited, run, or deleted 
 | `ccgen voices save RECORDING --name NAME --permission` | Save a voice from an audio or video file where a person speaks for 3 seconds or longer; of several people, the one who speaks most |
 | `ccgen voices save --project ID --speaker N --name NAME --permission` | Save a voice from a speaker of a project |
 | `ccgen voices rename VOICE NAME` | Give a saved voice another name |
+| `ccgen voices export VOICE --out FILE [--replace]` | Save one voice, with its recording, words, and permission, as a `.ccvoice` file |
+| `ccgen voices import FILE...` | Add the voices in `.ccvoice` files; one that is already there or damaged is reported and the others are added |
 | `ccgen voices delete VOICE...` | Delete saved voices and their recordings |
 
 `--permission` says the person agreed to their voice being used; ask the user first.

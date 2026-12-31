@@ -271,3 +271,20 @@ def test_a_voice_is_saved_from_a_recording_or_a_project_s_speaker(dub, monkeypat
     code, events = ccgen(capsys, "voices", "save", "--project", dub.id, "--speaker", "2", "--name", "Ana", "--permission")
     assert code == cli.EXIT_OK and next(e for e in events if e["event"] == "voice")["name"] == "Ana"
     assert (made[0].project, made[0].speaker, made[0].source) == (dub.id, 1, "project")
+
+
+def test_a_voice_goes_to_a_file_and_back(tmp_path, capsys):
+    sound = 0.3 * np.sin(np.arange(4 * 24000) * 0.05).astype(np.float32)
+    voice = VoiceLibrary().save("Ali", sound, 24000, [{"word": " Hi.", "start": 0.0, "end": 1.0}], "en", "file", True)
+    file = tmp_path / "ali.ccvoice"
+    code, [made] = ccgen(capsys, "voices", "export", "ali", "--out", str(tmp_path / "ali"))
+    assert code == cli.EXIT_OK and made == {"ok": True, "key": voice.key, "name": "Ali", "path": str(file)}
+    assert ccgen(capsys, "voices", "export", "Ali", "--out", str(file))[0] == cli.EXIT_INVALID
+    assert ccgen(capsys, "voices", "export", "Ali", "--out", str(file), "--replace")[0] == cli.EXIT_OK
+
+    code, [again] = ccgen(capsys, "voices", "import", str(file))
+    assert code == cli.EXIT_FAILED and "You already have this voice" in again["failed"][0]["error"]
+    ccgen(capsys, "voices", "delete", "Ali")
+    code, [added] = ccgen(capsys, "voices", "import", str(file), str(tmp_path / "missing.ccvoice"))
+    assert code == cli.EXIT_FAILED and len(added["failed"]) == 1
+    assert added["added"] == [{"key": voice.key, "name": "Ali", "language": "en", "path": str(file)}]

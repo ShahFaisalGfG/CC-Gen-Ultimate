@@ -13,12 +13,13 @@ import os
 from dataclasses import asdict
 from typing import Any, Optional
 
-from ccgen.cli import EXIT_OK, Console, UsageError, chosen_options, speech_settings
+from ccgen.cli import EXIT_FAILED, EXIT_OK, Console, UsageError, chosen_options, speech_settings
 from ccgen.config import licences
 from ccgen.config.capabilities import language_name, scheme_name
 from ccgen.config.defaults import DubbingDefaults, LanguageOptions, TransliterationDefaults
 from ccgen.config.voices import ENGINE_LABELS, USE_LABELS, stock_voices, voice_by_key
 from ccgen.core import jobs
+from ccgen.core.errors import describe
 from ccgen.core.projects import (
     GOAL_CAPTIONS,
     GOAL_DUB,
@@ -30,6 +31,7 @@ from ccgen.core.projects import (
     Project,
     ProjectStore,
 )
+from ccgen.core.voice_file import VOICE_EXT
 from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.helpers import plural
@@ -52,7 +54,7 @@ def voice_choice(text: str) -> str:
 
 
 def run_voices(args: argparse.Namespace, _settings: dict[str, Any], console: Console) -> int:
-    """List, hear, save, rename, or delete voices, as the Voices page does."""
+    """List, hear, save, export, import, rename, or delete voices, as the Voices page does."""
     action = args.voices_action
     try:
         if action == "list":
@@ -66,6 +68,10 @@ def run_voices(args: argparse.Namespace, _settings: dict[str, Any], console: Con
             voice = library.rename(args.voice, args.name)
             console.result({"ok": True, "key": voice.key, "name": voice.name}, f"{voice.name} ({voice.key})")
             return EXIT_OK
+        if action == "export":
+            return _export_voice(args, library, console)
+        if action == "import":
+            return _import_voices(args, library, console)
         # Every voice is looked up before the first one is deleted, so a wrong name deletes nothing.
         found = [library.get(name) for name in args.voices]
         for voice in found:
@@ -134,6 +140,34 @@ def _save_voice(args: argparse.Namespace, console: Console) -> int:
                              language=voice.language)
 
     return cli_tasks.run_bodies(args, "voices", [body], console, saved)
+
+
+def _export_voice(args: argparse.Namespace, library: VoiceLibrary, console: Console) -> int:
+    """Write one voice to a file."""
+    path = os.path.abspath(args.out)
+    if not path.lower().endswith(VOICE_EXT):
+        path += VOICE_EXT
+    voice = library.get(args.voice)
+    if os.path.exists(path) and not args.replace:
+        raise UsageError(f"{path} is already there. Use --replace to write over it.")
+    library.export(voice.key, path)
+    console.result({"ok": True, "key": voice.key, "name": voice.name, "path": path}, path)
+    return EXIT_OK
+
+
+def _import_voices(args: argparse.Namespace, library: VoiceLibrary, console: Console) -> int:
+    """Add the voice of every file; one that can't be used doesn't stop the others."""
+    added, failed = [], []
+    for file in args.files:
+        path = os.path.abspath(file)
+        try:
+            voice = library.add_file(path)
+            added.append({"key": voice.key, "name": voice.name, "language": voice.language, "path": path})
+        except (OSError, ValueError) as error:
+            failed.append({"path": path, "error": describe(error, path).message})
+    lines = [f"Added {row['name']} ({row['key']})" for row in added] + [row["error"] for row in failed]
+    console.result({"ok": not failed, "added": added, "failed": failed}, "\n".join(lines))
+    return EXIT_FAILED if failed else EXIT_OK
 
 
 # ── Projects ──────────────────────────────────────────────────────────────────

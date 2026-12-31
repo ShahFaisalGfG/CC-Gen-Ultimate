@@ -1,6 +1,6 @@
 # The Voice Format
 
-This page describes the files of a saved voice, for programs that read them. It is format **1**.
+This page describes the files of a saved voice, and the `.ccvoice` file that takes one to another PC, for programs that read or write them. It is format **1**.
 
 [Back to the README](../readme.md)
 
@@ -52,6 +52,17 @@ UTF-8 JSON, one object:
 | `created` | text | When it was saved (ISO 8601, UTC) |
 | `words` | list | The words of `sample.wav`, each with `word`, `start`, and `end` in seconds. A word that starts after a space begins with one |
 | `sentences` | list | The sentences of `reading.wav`, each with `text`, `start`, and `end` in seconds; empty without that file |
+
+## The .ccvoice File
+
+**Voices > My voices > Export** and `ccgen voices export` write one voice to one file: a ZIP that holds `voice.json`, `sample.wav`, and `reading.wav` when the voice has one, without a folder around them. Whoever has the file can speak with the voice, so give it only to people who may.
+
+A file is added to a library with **Import** or `ccgen voices import`:
+
+- The voice keeps its `id`, so projects that name it find it again. A voice whose id is already there isn't added.
+- A name that is taken gets a number: `My voice (2)`.
+- `seconds` is measured from the recording. Other entries in the ZIP are ignored.
+- A file is refused when an entry is damaged, `sample.wav` or `reading.wav` isn't the kind of sound described above, an entry is larger than 4 MB (`voice.json`), 18 MB (`sample.wav`), or 180 MB (`reading.wav`), or an entry is packed with something other than Stored or Deflate.
 
 ## Reading and Changing It
 

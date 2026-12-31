@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 
 // One voice in the Voices page: a Play button, its name, and what it may be used for. A saved voice
-// can also be renamed and removed.
+// can also be saved to a file, renamed, and removed.
 Item {
     id: item
 
@@ -23,6 +23,7 @@ Item {
     signal playRequested()
     signal speakRequested()
     signal licenceRequested()
+    signal exportRequested()
     signal renameRequested()
     signal removeRequested()
 
@@ -96,6 +97,14 @@ Item {
             iconName: "speaker"
             toolTipText: "Speak a text with " + item.name
             onClicked: item.speakRequested()
+        }
+        AppButton {
+            visible: item.own
+            kind: "ghost"
+            compact: true
+            iconName: "save"
+            toolTipText: "Export " + item.name + " to a file"
+            onClicked: item.exportRequested()
         }
         AppButton {
             visible: item.own

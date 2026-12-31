@@ -29,6 +29,16 @@ def plural(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
 
+def file_title(text: str, fallback: str, longest: int = 60) -> str:
+    """A name for a new file from the first words of a text, without what file names can't hold."""
+    name = ""
+    for word in "".join(char if char.isalnum() or char in "-_" else " " for char in text).split():
+        if len(name) + len(word) > longest:
+            break
+        name = f"{name} {word}".strip()
+    return name or fallback
+
+
 def to_local_path(value: Any) -> str:
     """Convert a QUrl, file:// URL string, or plain path into a normalized local path."""
     if hasattr(value, "toLocalFile"):

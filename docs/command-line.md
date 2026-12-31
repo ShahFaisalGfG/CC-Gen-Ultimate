@@ -40,6 +40,8 @@ ccgen projects run ID                                                # speak it,
 ccgen projects export ID --formats srt,vtt                           # its lines as subtitle files
 ccgen voices list --language ur                                      # saved and stock voices, with what each may be used for
 ccgen voices save "D:\Audio\me.wav" --name "My voice" --permission    # then --voice "My voice" in any dub
+ccgen voices export "My voice" --out "D:\Backup\me.ccvoice"          # a backup, or for another PC
+ccgen voices import "D:\Backup\me.ccvoice"
 ```
 
 `--permission` says that the person agreed to their voice being used.

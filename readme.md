@@ -119,7 +119,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 
 **Voices**
 
-- **My voices** - record a voice with a guided text in 13 languages, take it from a file, or save a speaker of a project, with the person's permission; the clone speaks beside the recording before you keep it
+- **My voices** - record a voice with a guided text in 13 languages, take it from a file, or save a speaker of a project, with the person's permission; the clone speaks beside the recording before you keep it. Export a voice to a file for a backup or another PC
 - **Speak** - any text in your own voice or a stock voice, saved as MP3 or WAV; a change speaks only the sentences it touched. `ccgen speak` does it for scripts, one file for every line
 - **Stock voices** - Kokoro and Piper voices, each with a sample to play and a label that says **Any use** or **Personal use only**
 
@@ -328,7 +328,7 @@ CC-Gen-Ultimate is a Python 3.12 app with a PySide6 + QML interface. Contributio
 - [Settings](docs/settings.md) - every setting, its key, and its default
 - [Command Line](docs/command-line.md) - `ccgen` examples, output, and the Agent Skill; the full reference is [commands.md](skills/ccgen/references/commands.md)
 - [CC-Gen-Ultimate on Linux](docs/linux.md) - packages, the command, and where the files are
-- [The voice format](docs/voice-format.md) - the files of a saved voice, for programs that read them
+- [The voice format](docs/voice-format.md) - the files of a saved or exported voice, for programs that read them
 - [Development](docs/development.md) - running from source, tests and checks, building installers, and contributing
 - [Troubleshooting](docs/troubleshooting.md) - every known problem and its fix
 

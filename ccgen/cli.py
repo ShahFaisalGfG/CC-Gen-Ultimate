@@ -385,7 +385,7 @@ def _project_options(parser: argparse.ArgumentParser, left_out: str = "the saved
 
 
 def _voices_parser(commands: Any) -> None:
-    voices = commands.add_parser("voices", help="list, hear, save, rename, or delete voices",
+    voices = commands.add_parser("voices", help="list, hear, save, export, import, rename, or delete voices",
                                  description="The voices the user saved, and the stock voices, as on the app's Voices "
                                              "page.")
     actions = voices.add_subparsers(dest="voices_action", required=True, metavar="ACTION")
@@ -408,6 +408,14 @@ def _voices_parser(commands: Any) -> None:
     rename.add_argument("voice", metavar="VOICE")
     rename.add_argument("name", metavar="NAME")
     _json_option(rename)
+    export = actions.add_parser("export", help="save one voice as a file, for a backup or another PC")
+    export.add_argument("voice", metavar="VOICE")
+    export.add_argument("--out", required=True, metavar="FILE", help="the .ccvoice file to write")
+    export.add_argument("--replace", action="store_true", help="write over a file that is there")
+    _json_option(export)
+    adding = actions.add_parser("import", help="add voices from files that export wrote")
+    adding.add_argument("files", nargs="+", metavar="FILE")
+    _json_option(adding)
     delete = actions.add_parser("delete", help="delete saved voices and their recordings")
     delete.add_argument("voices", nargs="+", metavar="VOICE")
     _json_option(delete)

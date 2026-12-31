@@ -9,12 +9,12 @@ import os
 import shutil
 from typing import Any, Optional
 
-import av
-from PySide6.QtCore import Property, QObject, QRunnable, QThreadPool, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.voices import stock_voices, voice_by_key
 from ccgen.controllers.api_client import ApiClient
+from ccgen.controllers.file_work import FileWork
 from ccgen.controllers.job_runner import JobRunner
 from ccgen.controllers.voices_ctrl import VoicesController
 from ccgen.core.cues import text_sentences
@@ -25,7 +25,7 @@ from ccgen.core.tasks.configs import SPEECH_EXTS
 from ccgen.core.text_language import guess_language
 from ccgen.utils.app_dirs import speaking_dir
 from ccgen.utils.files import read_json, write_json
-from ccgen.utils.helpers import to_local_path
+from ccgen.utils.helpers import file_title, to_local_path
 from ccgen.utils.model_needs import speech_needs
 
 _log = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ class SpeakController(QObject):
         self._draft_file = os.path.join(self._folder, "draft.json")
         self._sound = os.path.join(self._folder, "speech.wav")
         self._takes = os.path.join(self._folder, "takes")
-        self._exporting: Optional[_Export] = None
+        self._exporting: Optional[FileWork] = None
         self._reset()
         self._restore()
 
@@ -257,14 +257,7 @@ class SpeakController(QObject):
     @Property(str, notify=spokenChanged)
     def fileName(self) -> str:
         """What to call the saved file: the first words that were spoken."""
-        words = "".join(char if char.isalnum() or char in "-_" else " "
-                        for char in (self._sentences[0]["text"] if self._sentences else "")).split()
-        name = ""
-        for word in words:
-            if len(name) + len(word) > 40:
-                break
-            name = f"{name} {word}".strip()
-        return name or "speech"
+        return file_title(self._sentences[0]["text"] if self._sentences else "", "speech", 40)
 
     @Slot(str)
     def exportTo(self, url: str) -> None:
@@ -274,12 +267,14 @@ class SpeakController(QObject):
             return
         if os.path.splitext(path)[1].lower() not in SPEECH_EXTS:
             path += SPEECH_EXTS[0]
-        self._exporting = _Export(self._sound, path, self._spoken_from["language"])
+        language = self._spoken_from["language"]
+        self._exporting = FileWork(lambda: write_sound(self._sound, path, language), path)
         self._exporting.signals.ended.connect(self._on_exported)
         self.busyChanged.emit()
-        QThreadPool.globalInstance().start(self._exporting)
+        self._exporting.start()
 
-    def _on_exported(self, path: str, error: str) -> None:
+    def _on_exported(self, _result: Any, error: str) -> None:
+        path = self._exporting.path if self._exporting else ""
         self._exporting = None
         self.busyChanged.emit()
         if error:
@@ -343,29 +338,3 @@ class SpeakController(QObject):
 def _sentence(text: str, start: float = 0.0, seconds: float = 0.0, file: str = "", unclear: bool = False) -> dict[str, Any]:
     """One row of the page's list."""
     return {"text": text, "start": start, "seconds": seconds, "file": file, "unclear": unclear}
-
-
-class _ExportSignals(QObject):
-    # (the file, what went wrong or "").
-    ended = Signal(str, str)
-
-
-class _Export(QRunnable):
-    """Writes the speech to the user's file on a pool thread: an MP3 takes a moment to encode."""
-
-    def __init__(self, sound: str, path: str, language: str) -> None:
-        super().__init__()
-        self.setAutoDelete(False)  # the controller owns the worker
-        self._sound, self._path, self._language = sound, path, language
-        self.signals = _ExportSignals()
-
-    @Slot()
-    def run(self) -> None:
-        """Write the file and say how it went."""
-        try:
-            write_sound(self._sound, self._path, self._language)
-        except (OSError, ValueError, av.FFmpegError) as error:
-            _log.warning("The speech couldn't be saved: %r", error)
-            self.signals.ended.emit(self._path, describe(error, self._path).message)
-        else:
-            self.signals.ended.emit(self._path, "")

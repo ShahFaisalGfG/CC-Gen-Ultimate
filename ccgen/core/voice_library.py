@@ -13,13 +13,15 @@ import logging
 import os
 import shutil
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, NamedTuple, Optional
+from typing import Any, Iterator, NamedTuple, Optional
 
 import numpy as np
 import soundfile as sf
 
 from ccgen.core.audio import load_audio
+from ccgen.core.voice_file import read_voice_file, unpack_sounds, write_voice_file
 from ccgen.core.voice_format import (
     LIBRARY_PREFIX,
     READING_FILE,
@@ -129,22 +131,12 @@ class VoiceLibrary:
             source=source, permission=now, created=now, words=list(words),
             sentences=list(reading.sentences) if reading else [],
         )
-        folder = os.path.join(self.folder, voice.id)
-        unfinished = folder + _UNFINISHED
-        shutil.rmtree(unfinished, ignore_errors=True)  # one that a crash left
-        try:
-            os.makedirs(unfinished)
+        with self._writing(os.path.join(self.folder, voice.id)) as unfinished:
             sf.write(os.path.join(unfinished, SAMPLE_FILE), _resample(audio * (_PEAK / peak), rate), SAMPLE_RATE,
                      subtype="PCM_16")
             if reading:
                 sf.write(os.path.join(unfinished, READING_FILE), reading.audio, SAMPLE_RATE, subtype="PCM_16")
             write_json(os.path.join(unfinished, VOICE_FILE), voice_data(voice))
-            if old:
-                shutil.rmtree(folder)
-            replace_file(unfinished, folder)
-        except OSError:
-            shutil.rmtree(unfinished, ignore_errors=True)
-            raise
         return voice
 
     def rename(self, key: str, name: str) -> SavedVoice:
@@ -154,6 +146,24 @@ class VoiceLibrary:
         path = os.path.join(self.folder, voice.id, VOICE_FILE)
         # What a newer version wrote about the voice stays.
         write_json(path, {**read_json(path), **voice_data(voice)})
+        return voice
+
+    def export(self, key: str, path: str) -> None:
+        """Write a saved voice, with its recording, its words, and its permission, to one file."""
+        write_voice_file(os.path.join(self.folder, self.get(key).id), path)
+
+    def add_file(self, path: str) -> SavedVoice:
+        """Add the voice in a file that export() wrote. It keeps its id, so projects that name it find
+        it again. Raises ValueError when it can't be used or is here already."""
+        voice, data = read_voice_file(path)
+        folder = os.path.join(self.folder, voice.id)
+        if os.path.isdir(folder):
+            here = next((v.name for v in self.voices() if v.id == voice.id), "")
+            raise ValueError(f"You already have this voice, called {here or voice.name}. Remove it first to take the file's copy.")
+        voice.name = self._free_name(voice.name)
+        with self._writing(folder) as unfinished:
+            unpack_sounds(path, voice, unfinished)
+            write_json(os.path.join(unfinished, VOICE_FILE), {**data, **voice_data(voice)})
         return voice
 
     def remove(self, key: str) -> None:
@@ -170,6 +180,31 @@ class VoiceLibrary:
         if any(v.name.casefold() == name.casefold() and v.id != own_id for v in self.voices()):
             raise ValueError(f"You already have a voice called {name}. Choose another name.")
         return name
+
+    def _free_name(self, name: str) -> str:
+        """The name, or "name (2)" when another voice has it."""
+        name = " ".join(name.split())[:MAX_NAME_LENGTH].rstrip()
+        taken = {v.name.casefold() for v in self.voices()}
+        free, number = name, 2
+        while free.casefold() in taken:
+            ending = f" ({number})"
+            free, number = name[:MAX_NAME_LENGTH - len(ending)].rstrip() + ending, number + 1
+        return free
+
+    @contextmanager
+    def _writing(self, folder: str) -> Iterator[str]:
+        """A new folder for a voice's files, which takes the place of `folder` once all are written."""
+        unfinished = folder + _UNFINISHED
+        shutil.rmtree(unfinished, ignore_errors=True)  # one that a crash left
+        try:
+            os.makedirs(unfinished)
+            yield unfinished
+            if os.path.isdir(folder):
+                shutil.rmtree(folder)
+            replace_file(unfinished, folder)
+        except BaseException:
+            shutil.rmtree(unfinished, ignore_errors=True)
+            raise
 
     def _read(self, voice_id: str) -> SavedVoice:
         voice = read_voice(read_json(os.path.join(self.folder, voice_id, VOICE_FILE)))

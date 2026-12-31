@@ -58,6 +58,8 @@ The other commands print one JSON object:
 - `models delete`: `{"ok", "deleted": [ids], "failed": [{"id", "error"}]}`
 - `options`: every option list by name (`languages`, `translation_targets`, `translation_engines`, `translit_schemes`, `dub_modes`, `voices`, `profiles`, `licences`, ...), each item with `label` and `code`
 - `hardware`: `{"gpu", "vram_gb", "ram_gb", "physical_cores", "gpu_note", "summary", "recommended", "profile", "effective_profile"}`
+- `voices export`: `{"ok", "key", "name", "path"}`
+- `voices import`: `{"ok", "added": [{"key", "name", "language", "path"}], "failed": [{"path", "error"}]}`; exit 1 when any failed
 - `projects list`: `{"projects": [{"id", "name", "goal", "status", "error", "changed", "source", "updated", "outputs"}]}`; `changed` is true while edits wait for the next run
 - `projects show`: the same fields with `language`, `result_language`, `script`, `warnings`, `options`, `speakers` (`id` from 1, `name`, `voice`), and `lines` (`line` from 1, `start`, `end`, `speaker`, `text`, `result`, `edited`)
 - `projects edit`: `{"ok", "id", "edited", "changed"}`; `projects export`: `{"ok", "files", "warnings"}`; `projects delete`: `{"ok", "deleted": [ids]}`

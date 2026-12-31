@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from PySide6.QtCore import QThreadPool, QUrl
 
 from ccgen.config.voices import USE_ANY, USE_PERSONAL, USE_UNCLEAR
 from ccgen.controllers import voices_ctrl
@@ -131,3 +132,35 @@ def test_a_voice_that_couldnt_be_saved_can_be_tried_again(voices, tmp_path):
     voices.saveFromFile(str(recording), "Amina", True)
     voices._runner_api.send("job2", {"event": "finished", "success": False, "cancelled": True, "error": ""})
     assert failed == [1] and recording.exists()
+
+
+def _finish_filing(voices):
+    QThreadPool.globalInstance().waitForDone(5000)
+    ensure_app().processEvents()
+
+
+def test_a_voice_is_exported_and_imported(voices, library, tmp_path):
+    voice = _keep(library)
+    voices.reload()
+    assert voices.fileName(voice.key) == "Amina.ccvoice"
+    voices.exportTo(voice.key, QUrl.fromLocalFile(str(tmp_path / "Amina")).toString())
+    assert voices.filing
+    _finish_filing(voices)
+    file = tmp_path / "Amina.ccvoice"
+    assert file.is_file() and not voices.filing and "saved as Amina.ccvoice" in voices.said[0]
+
+    voices.remove(voice.key)
+    (tmp_path / "other.ccvoice").write_bytes(b"nothing")
+    voices.importFiles([QUrl.fromLocalFile(str(path)).toString() for path in (file, tmp_path / "other.ccvoice")])
+    _finish_filing(voices)
+    assert [row["key"] for row in voices.savedVoices] == [voice.key]
+    assert voices.said[1] == ("Amina added to your voices. other.ccvoice isn't a voice file, or it is damaged.")
+
+
+def test_an_export_that_fails_says_why(voices, library, tmp_path):
+    voice = _keep(library)
+    voices.reload()
+    (tmp_path / "taken").write_text("a file, not a folder")
+    voices.exportTo(voice.key, QUrl.fromLocalFile(str(tmp_path / "taken" / "a.ccvoice")).toString())
+    _finish_filing(voices)
+    assert len(voices.said) == 1 and "saved as" not in voices.said[0] and not voices.filing

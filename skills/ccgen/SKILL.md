@@ -77,6 +77,8 @@ ccgen voices list --language ur --json
 ccgen voices sample piper:ur_PK-fasih-medium --json
 ccgen voices save "D:\Audio\me.wav" --name "My voice" --permission --json
 ccgen voices save --project ID --speaker 1 --name Marta --permission --json
+ccgen voices export "My voice" --out "D:\Backup\me.ccvoice" --json
+ccgen voices import "D:\Backup\me.ccvoice" --json
 ```
 
 A dub's `--voice` takes `original` (clone each speaker), `stock` (the best ready-made voice for the language, a different one for each speaker), a saved voice's name, or a key from `voices list`. Each stock voice says what it may be used for: `any`, `personal`, or `unclear`.

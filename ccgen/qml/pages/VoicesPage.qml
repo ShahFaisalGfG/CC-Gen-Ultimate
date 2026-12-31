@@ -78,6 +78,22 @@ Item {
         onAccepted: page._saveFile(selectedFile.toString())
     }
 
+    FileDialog {
+        id: exportPicker
+        property string key: ""
+        title: "Export the voice"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["CC-Gen-Ultimate voice (*.ccvoice)"]
+        onAccepted: voicesController.exportTo(exportPicker.key, selectedFile.toString())
+    }
+    FileDialog {
+        id: importPicker
+        title: "Import voices"
+        fileMode: FileDialog.OpenFiles
+        nameFilters: ["CC-Gen-Ultimate voices (*.ccvoice)", "All files (*)"]
+        onAccepted: voicesController.importFiles(selectedFiles.map(url => url.toString()))
+    }
+
     AppDialog {
         id: saveDialog
         property var speaker: null
@@ -202,6 +218,7 @@ Item {
                 spacing: Theme.spaceSm
                 AppButton { kind: "primary"; iconName: "mic"; text: "Record"; enabled: !voicesController.busy; onClicked: { sound.stop(); guided.start() } }
                 AppButton { iconName: "add"; text: "From a file"; enabled: !voicesController.busy; onClicked: recordingPicker.open() }
+                AppButton { iconName: "folder"; text: "Import"; toolTipText: "Add a voice exported from another PC"; enabled: !voicesController.filing; onClicked: importPicker.open() }
                 Spinner { visible: voicesController.saving; running: voicesController.saving }
                 Text {
                     visible: voicesController.saving
@@ -236,6 +253,11 @@ Item {
                     detail: modelData.language + Theme.dot + Math.round(modelData.seconds) + " s"
                     playing: page._playingKey === modelData.key
                     onPlayRequested: page._toggle(modelData.key)
+                    onExportRequested: {
+                        exportPicker.key = modelData.key
+                        exportPicker.currentFile = exportPicker.currentFolder + "/" + encodeURIComponent(voicesController.fileName(modelData.key))
+                        exportPicker.open()
+                    }
                     onRenameRequested: { renameDialog.key = modelData.key; renameDialog.name = modelData.name; renameDialog.open() }
                     onRemoveRequested: { removeDialog.key = modelData.key; removeDialog.name = modelData.name; removeDialog.open() }
                 }
