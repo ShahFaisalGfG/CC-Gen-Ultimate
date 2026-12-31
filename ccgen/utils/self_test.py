@@ -50,6 +50,10 @@ def _check_lazy_modules() -> None:
 
     from torchaudio.compliance.kaldi import fbank  # noqa: F401 - comparing voices for consent
 
+    from ccgen.engines.speech.watermark import mark
+
+    if not np.any(mark(np.sin(np.arange(48_000) / 20).astype(np.float32), 48_000)):
+        raise RuntimeError("The watermark network returned no sound")
     if not llama_print_system_info():
         raise RuntimeError("llama.cpp reported no system information")
     # Transliteration (M2M100), OPUS-MT (Marian), NLLB, and OmniVoice (Qwen2) tokenizers are

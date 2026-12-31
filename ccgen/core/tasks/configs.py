@@ -147,6 +147,7 @@ class DubConfig(TaskConfigBase):
     device: str = DubbingDefaults.DEVICE_AUTO
     quality: str = DubbingDefaults.DEFAULT_QUALITY
     background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    watermark: bool = DubbingDefaults.WATERMARK
     # Voices for single speakers, by speaker number from 0; the others use `voice`.
     speaker_voices: dict[int, str] = field(default_factory=dict)
     reference_audio: Optional[str] = None
@@ -210,6 +211,7 @@ class StudioOptions:
     # With the original audio kept as well, whether players start with the new one.
     default_track: bool = DubbingDefaults.DEFAULT_TRACK
     background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    watermark: bool = DubbingDefaults.WATERMARK
     formats: list[str] = field(default_factory=lambda: [OutputDefaults.DEFAULT_FORMAT])
     max_line_length: int = OutputDefaults.MAX_LINE_LENGTH
     max_lines: int = OutputDefaults.MAX_LINES
@@ -326,6 +328,7 @@ class SpeakConfig(TaskConfigBase):
     mode: str = DubbingDefaults.DEFAULT_MODE
     quality: str = DubbingDefaults.DEFAULT_QUALITY
     device: str = DubbingDefaults.DEVICE_AUTO
+    watermark: bool = DubbingDefaults.WATERMARK
     library: str = ""
     takes: str = ""
     tries: list[int] = field(default_factory=list)
@@ -442,6 +445,7 @@ class DubStep:
     device: str = DubbingDefaults.DEVICE_AUTO
     quality: str = DubbingDefaults.DEFAULT_QUALITY
     background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    watermark: bool = DubbingDefaults.WATERMARK
     speaker_voices: dict[int, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

@@ -8,7 +8,7 @@ from typing import Optional
 
 import numpy as np
 
-from ccgen.engines.speech.base import ProgressCb, SpeechEngine, StatusCb
+from ccgen.engines.speech.base import CloningEngine, ProgressCb, SpeechEngine, StatusCb
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,10 @@ class Cast(SpeechEngine):
         """True when the speaker's lines have to be heard back."""
         role = self.roles[speaker]
         return role.engine.needs_check(role.number)
+
+    def clones(self, speaker: int = 0) -> bool:
+        """True when the speaker's voice imitates a person."""
+        return isinstance(self.roles[speaker].engine, CloningEngine)
 
     def fingerprint(self, speaker: int = 0) -> str:
         """Identifies the speaker's voice in saved lines."""

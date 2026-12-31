@@ -78,5 +78,6 @@ def dub_settings(cfg: Union[DubConfig, DubStep], profile: str) -> DubSettings:
     return DubSettings(
         mode=choice.mode, fast=choice.fast, voice=cfg.voice, speakers=cfg.speakers, max_speakers=cfg.max_speakers,
         max_speedup=cfg.max_speedup, output=cfg.output, default_track=cfg.default_track, device=cfg.device,
-        automatic=choice.automatic, background=cfg.background, speaker_voices=dict(cfg.speaker_voices),
+        automatic=choice.automatic, background=cfg.background, watermark=cfg.watermark,
+        speaker_voices=dict(cfg.speaker_voices),
     )

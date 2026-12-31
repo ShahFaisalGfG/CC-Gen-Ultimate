@@ -375,6 +375,7 @@ class StudioTask(Task[StudioConfig]):
             mode=choice.mode, fast=choice.fast, voice=options.voice, speakers=options.speakers,
             max_speakers=options.max_speakers, max_speedup=options.max_speedup, output=options.audio,
             default_track=options.default_track, device=options.device, automatic=choice.automatic, background=options.background,
+            watermark=options.watermark,
         )
 
     # ── Files ────────────────────────────────────────────────────────────────

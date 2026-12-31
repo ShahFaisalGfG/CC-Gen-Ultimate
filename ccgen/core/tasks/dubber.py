@@ -35,7 +35,7 @@ from ccgen.config.voices import (
 )
 from ccgen.core import Segment, SpokenSegment
 from ccgen.core.audio import has_sound, load_audio
-from ccgen.core.dubbing import SpokenSentence, TrackReport, speak_text, synthesize_track
+from ccgen.core.dubbing import TRACK_RATE, Finish, SpokenSentence, TrackReport, speak_text, synthesize_track
 from ccgen.core.mixdown import background_gain, file_voice_level, matching_gain, mix, voice_level
 from ccgen.core.muxing import FALLBACK_VIDEO_EXT, NewAudio, has_video, media_seconds, output_ext, write_media
 from ccgen.core.speakers import assign_speakers, reference_clips, voice_pitch
@@ -93,6 +93,8 @@ class DubSettings:
     # Automatic chose the engine, so falling back to another stock voice for a language is expected.
     automatic: bool = False
     background: str = DubbingDefaults.DEFAULT_BACKGROUND
+    # Cloned speech gets an inaudible mark that says a computer made it.
+    watermark: bool = DubbingDefaults.WATERMARK
     # Voice choices for single speakers, by speaker number; the others use `voice`.
     speaker_voices: dict[int, str] = field(default_factory=dict)
 
@@ -254,7 +256,7 @@ class Dubber:
             track.cues, speakers, cast, self.settings.max_speedup, wav_path,
             progress=ctx.progress, cancelled=ctx.is_cancelled, checker=self._checker(cast), language=self.language,
             planned=_planned(ctx, "lines"), end=media_seconds(source.media_path) if source.media_path else None,
-            takes=takes, tries=tries,
+            takes=takes, tries=tries, finish=self._mark(cast),
         )
 
     def say(
@@ -273,8 +275,17 @@ class Dubber:
         ctx.status(f"Speaking on {cast.device_label}...")
         return speak_text(
             paragraphs, cast, self.language, wav_path, ctx.progress, ctx.is_cancelled, self._checker(cast), takes, tries,
-            _planned(ctx, "sentences"), spoken,
+            _planned(ctx, "sentences"), spoken, self._mark(cast),
         )
+
+    def _mark(self, cast: Cast) -> Finish:
+        """What puts the watermark into a cloned line on its way to the track. The saved lines don't have
+        it, so turning it on or off never makes a line new."""
+        if not self.settings.watermark or not any(cast.clones(n) for n in cast.roles):
+            return None
+        from ccgen.engines.speech.watermark import mark
+
+        return lambda clip, speaker: mark(clip, TRACK_RATE) if cast.clones(speaker) else clip
 
     def _checker(self, cast: Cast) -> Optional[LineChecker]:
         """Cloned voices are sampled, so their lines are heard back and retaken when garbled."""

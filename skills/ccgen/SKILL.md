@@ -126,6 +126,7 @@ With `--json`, stdout carries one JSON object per line and nothing else. Read th
 - **Time and downloads.** A first run downloads its models (Whisper small 466 MB; voice cloning 3.7 GB, or 2 GB for ZONOS3-Mini; separating music 81 MB), and long videos take minutes to hours on a CPU. Run commands in the background or with a long timeout, and don't restart them to "fix" slowness. `ccgen models list --json` shows what is downloaded; `ccgen models download ID` fetches one ahead of time.
 - **Folders.** A folder is searched with all its subfolders. Ask before running on a large folder, and prefer `--output-dir` when the user's folders shouldn't get new files.
 - **One at a time.** Run one ccgen task at a time; the models share the GPU.
+- **Watermark.** Cloned speech carries an inaudible mark that says a computer made it (`dubbing.watermark`). Leave it on unless the user asks to turn it off.
 - **Settings.** `ccgen settings set` changes the defaults the app uses too. Change them only when the user asks; use command options for one run.
 
 ## The skill itself

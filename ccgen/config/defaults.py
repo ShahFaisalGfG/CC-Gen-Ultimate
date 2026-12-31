@@ -383,6 +383,8 @@ class DubbingDefaults:
         ("Remove", BACKGROUND_REMOVE),
     ]
     DEFAULT_TRACK = False
+    # Cloned speech carries an inaudible mark that says a computer made it.
+    WATERMARK = True
     DEVICE_AUTO = "auto"
     DEVICE_CPU = "cpu"
     DEVICES: list[tuple[str, str]] = [
@@ -453,6 +455,7 @@ def get_default_settings() -> dict[str, Any]:
             "output": DubbingDefaults.DEFAULT_OUTPUT,
             "background": DubbingDefaults.DEFAULT_BACKGROUND,
             "default_track": DubbingDefaults.DEFAULT_TRACK,
+            "watermark": DubbingDefaults.WATERMARK,
             "device": DubbingDefaults.DEVICE_AUTO,
             "quality": DubbingDefaults.DEFAULT_QUALITY,
             "xtts_terms_accepted": False,

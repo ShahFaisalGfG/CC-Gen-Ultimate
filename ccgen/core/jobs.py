@@ -313,6 +313,11 @@ def transliterate_step_options(settings: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def watermarked(settings: dict[str, Any]) -> bool:
+    """True when cloned speech gets its inaudible mark."""
+    return bool((settings.get("dubbing") or {}).get("watermark", DubbingDefaults.WATERMARK))
+
+
 def dub_step_options(settings: dict[str, Any]) -> dict[str, Any]:
     """Dubbing options from saved preferences ("auto" language speaks the input's language)."""
     dubbing = settings.get("dubbing", {})
@@ -328,6 +333,7 @@ def dub_step_options(settings: dict[str, Any]) -> dict[str, Any]:
         "device": dubbing.get("device", DubbingDefaults.DEVICE_AUTO),
         "quality": dubbing.get("quality", DubbingDefaults.DEFAULT_QUALITY),
         "background": dubbing.get("background", DubbingDefaults.DEFAULT_BACKGROUND),
+        "watermark": watermarked(settings),
     }
 
 
@@ -394,6 +400,7 @@ def studio_options(settings: dict[str, Any]) -> dict[str, Any]:
         "voice": dub["voice"], "mode": dub["mode"], "quality": dub["quality"], "device": dub["device"],
         "speakers": dub["speakers"], "max_speakers": dub["max_speakers"], "max_speedup": dub["max_speedup"],
         "audio": dub["output"], "default_track": dub["default_track"], "background": dub["background"],
+        "watermark": dub["watermark"],
         **subtitle_output_from_settings(settings),
         "existing": EXISTING_KEEP_BOTH, "review": False, "profile": effective_profile(settings),
     }
@@ -583,6 +590,7 @@ def dub_job(item: dict[str, Any], options: dict[str, Any], settings: dict[str, A
         "device": options["device"],
         "quality": options["quality"],
         "background": options["background"],
+        "watermark": watermarked(settings),
     })
     return {**body, "steps": steps}
 
@@ -638,7 +646,7 @@ def set_project_option(project: Project, key: str, value: Any) -> bool:
 _LISTENING_OPTIONS = ("model_name", "whisper_device", "compute_type", "beam_size", "vad_filter", "max_line_length",
                       "max_lines")
 _ENGINE_OPTIONS = ("translation_engine", "transliteration_engine", "mode", "quality", "device", "max_speakers",
-                   "max_speedup", "default_track", "profile")
+                   "max_speedup", "default_track", "watermark", "profile")
 
 
 def settings_changes(project: Project, settings: dict[str, Any]) -> dict[str, Any]:
@@ -646,7 +654,8 @@ def settings_changes(project: Project, settings: dict[str, Any]) -> dict[str, An
     listens is left out once its text is written down, because listening again drops the user's edits."""
     keys = _ENGINE_OPTIONS if project.stages.get(STAGE_TEXT) else (*_LISTENING_OPTIONS, *_ENGINE_OPTIONS)
     now = studio_options(settings)
-    return {key: now[key] for key in keys if project.options.get(key) != now[key]}
+    # An option that is newer than the project has its default there.
+    return {key: now[key] for key in keys if project.options.get(key, getattr(StudioOptions, key)) != now[key]}
 
 
 def use_settings(project: Project, settings: dict[str, Any]) -> bool:
@@ -712,13 +721,17 @@ def studio_job(project: Project) -> dict[str, Any]:
     return {"task": "studio", "input_path": project.source, "project": project.id}
 
 
-def workflow_job(item: dict[str, Any], options: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]:
+def workflow_job(
+    item: dict[str, Any], options: dict[str, Any], steps: list[dict[str, Any]], settings: dict[str, Any],
+) -> dict[str, Any]:
     """Run the workflow's steps on one file; steps on Automatic read a queued subtitle's language."""
     bodies = []
     for step in steps:
         body = dict(step)
         if step["kind"] == "generate":
             body.update(generate_step_body(step))
+        elif step["kind"] == "dub":
+            body["watermark"] = watermarked(settings)  # a saved workflow follows Settings too
         bodies.append(body)
     return {
         "task": "workflow",
@@ -743,7 +756,7 @@ def task_job(
     elif task == "dub":
         body = dub_job(item, options, settings)
     elif task == "workflow":
-        body = workflow_job(item, options, steps or [])
+        body = workflow_job(item, options, steps or [], settings)
     else:
         raise ValueError(f"Unknown task: {task}.")
     return {**body, "profile": effective_profile(settings)}
@@ -788,7 +801,8 @@ def speak_job(
         "task": "speak", "text": text, "voice": voice, "language": language, "output_path": output_path,
         "mode": mode if dub_engine(mode, profile).mode == engine else engine,
         "quality": str(dubbing.get("quality") or AUTO),
-        "device": str(dubbing.get("device") or DubbingDefaults.DEVICE_AUTO), "profile": profile, **more,
+        "device": str(dubbing.get("device") or DubbingDefaults.DEVICE_AUTO), "watermark": watermarked(settings),
+        "profile": profile, **more,
     }
 
 

@@ -63,6 +63,7 @@ ccgen speak --lines lines.txt --voice "My voice" --to ur --output-dir lines     
 - Results already there are skipped; `--existing replace` writes over them and `--existing keep-both` saves the new ones as `talk (2).srt`.
 - `--json` prints one JSON event per line on stdout (progress, each file written, problems, and a closing `done`), for scripts. Words for people go to stderr.
 - Exit status: `0` every file done, `1` some failed, `2` the input, an option, a licence, or a folder can't be used, `130` stopped with Ctrl+C (run the same command again to finish).
+- Cloned speech gets an inaudible watermark. `ccgen settings set dubbing.watermark false` turns it off.
 - `ccgen speak` and `ccgen voices export` say when speech is for non-commercial use only.
 - NLLB-200, OmniVoice, and XTTS-v2 allow non-commercial use only. A command that would use one stops and says so; `--accept-terms nllb` (or `omnivoice`, `xtts`) accepts its licence on this PC, as the app's licence notice does. `--voices zonos` clones voices with ZONOS3-Mini, which allows any use.
 - `ccgen options` lists every language, model, script, and voice code; `ccgen hardware` shows the GPU and the recommended performance profile.

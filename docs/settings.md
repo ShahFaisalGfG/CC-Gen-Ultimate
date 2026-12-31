@@ -94,6 +94,7 @@ The model pickers under **Advanced** set `model.name`, `translation.engine`, `tr
 | `dubbing.output` | `replace` | `replace` (the original audio), `track` (a second audio track), `wav` (a separate WAV file) | Audio |
 | `dubbing.background` | `keep` | `keep`, `quieter`, `remove` | Music and effects |
 | `dubbing.default_track` | `false` | `true`, `false` | **Play the dub by default** |
+| `dubbing.watermark` | `true` | `true`, `false` | **Watermark cloned voices** |
 | `dubbing.device` | `auto` | `auto` (best device), `cpu` | Speech runs on |
 | `dubbing.quality` | `auto` | `auto`, `full`, `fast` | Voice cloning quality |
 | `dubbing.xtts_terms_accepted` | `false` | set when you accept XTTS-v2's licence | XTTS-v2 licence notice |

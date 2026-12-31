@@ -37,6 +37,7 @@ below.
 | [pypinyin](https://github.com/mozillazg/python-pinyin), [spacy-pkuseg](https://github.com/explosion/spacy-pkuseg) | MIT | Chinese text for voice cloning |
 | [ko-speech-tools](https://github.com/eginhard/ko-speech-tools), [mecab-ko](https://github.com/NoUnique/pymecab-ko) | Apache-2.0; BSD | Korean text for voice cloning |
 | [num2words](https://github.com/savoirfairelinux/num2words) | LGPL | Spelling out numbers for voice cloning |
+| [Perth](https://github.com/resemble-ai/Perth) (Resemble AI), the half of its network that writes the mark, in half precision (`ccgen/assets/watermark.npz`) | MIT, in `ccgen/assets/LICENSE-Perth.txt` | The inaudible watermark in cloned speech |
 | [PyAV](https://github.com/PyAV-Org/PyAV) and its FFmpeg libraries | BSD-3-Clause (FFmpeg: LGPL-2.1-or-later) | Audio decoding, adding the dub track |
 | [indic-transliteration](https://github.com/indic-transliteration/indic_transliteration_py) | MIT | Rule-based transliteration |
 | [PySide6 / Qt](https://www.qt.io/qt-for-python) | LGPL-3.0 | User interface |

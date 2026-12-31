@@ -304,6 +304,7 @@ class SpeakTask(Task[SpeakConfig]):
             mode=choice.mode, fast=choice.fast, voice=config.voice, speakers=DubbingDefaults.SPEAKERS_SINGLE,
             max_speakers=1, max_speedup=1.0, output=DubbingDefaults.OUTPUT_WAV, default_track=False,
             device=config.device, automatic=choice.automatic, background=DubbingDefaults.BACKGROUND_REMOVE,
+            watermark=config.watermark,
         )
         self._dubber = Dubber(settings, config.language, Source(), ctx, VoiceLibrary(config.library or None))
         self._dubber.load(ctx)

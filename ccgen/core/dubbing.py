@@ -55,6 +55,8 @@ Progress = Optional[Callable[[int, int], None]]
 CancelCheck = Callable[[], bool]
 # Told how many of how many lines a run speaks, and which part of the whole work that is.
 Planned = Optional[Callable[[int, int, float], None]]
+# Changes a speaker's finished line on its way to the track, without changing its length.
+Finish = Optional[Callable[[np.ndarray, int], np.ndarray]]
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,7 @@ def synthesize_track(
     takes: Optional[TakeStore] = None,
     tries: Optional[list[int]] = None,
     planned: Planned = None,
+    finish: Finish = None,
 ) -> TrackReport:
     """Speak every sentence at its first cue's time and write the mono 16-bit track to `output_path`.
 
@@ -132,7 +135,7 @@ def synthesize_track(
     Notes name each sentence by its first subtitle's number.
     Lines already in `takes` aren't spoken again; `tries` counts, per cue, how often the user asked
     for another try, which makes a line new. `planned` is told how many of how many lines this run speaks,
-    and which part of the whole work that is.
+    and which part of the whole work that is. `finish` changes each line on the track, not in `takes`.
     """
     report = TrackReport()
     units = spoken_units(cues, speakers, language)
@@ -168,7 +171,7 @@ def synthesize_track(
                 clip = _line_audio(engine, line, max_speedup, report, number_of(members), checker, takes, keys[number])
                 report.lines.append(SpokenLine(tuple(members), start / TRACK_RATE, clip.size / TRACK_RATE, keys[number]))
                 _write_silence(track, start - written)
-                track.writeframes(_to_pcm(clip))
+                track.writeframes(_to_pcm(_finished(clip, line.speaker, finish)))
                 written = start + clip.size
                 report.spoken += 1
             done += work[number]
@@ -201,11 +204,12 @@ def speak_text(
     tries: Sequence[int] = (),
     planned: Planned = None,
     spoken: Optional[Callable[[int, SpokenSentence], None]] = None,
+    finish: Finish = None,
 ) -> list[SpokenSentence]:
     """Speak the sentences of a plain text one after another, each at its own pace, and write the
     mono 16-bit track to `output_path`.
 
-    `takes`, `checker`, and `planned` work as in synthesize_track(); `tries` counts by the sentence's
+    `takes`, `checker`, `planned`, and `finish` work as in synthesize_track(); `tries` counts by the sentence's
     number how often the user asked for another one. `spoken` gets every sentence once it is there.
     """
     texts = [text for paragraph in paragraphs for text in paragraph]
@@ -227,7 +231,7 @@ def speak_text(
                 take.clip = _without_edges(take.clip)
                 if takes is not None:
                     takes.put(keys[number], _NO_HURRY, _NO_HURRY, take)
-            track.writeframes(_to_pcm(take.clip))
+            track.writeframes(_to_pcm(_finished(take.clip, 0, finish)))
             sentence = SpokenSentence(
                 text, written / TRACK_RATE, take.clip.size / TRACK_RATE,
                 takes.audio_path(keys[number]) if takes is not None else "", take.error >= FAILED_CER or take.ran_on,
@@ -370,10 +374,18 @@ def _speak_to_fit(engine: SpeechEngine, line: _Line, max_speedup: float) -> Take
     trimmed = clip.size > line.room
     if trimmed:
         clip = _fade_out(clip[:line.room])
+    return Take(_not_too_loud(clip), speed > 1.0, trimmed, ran_on)
+
+
+def _finished(clip: np.ndarray, speaker: int, finish: Finish) -> np.ndarray:
+    """A line as it goes on the track."""
+    return clip if finish is None else _not_too_loud(finish(clip, speaker))
+
+
+def _not_too_loud(clip: np.ndarray) -> np.ndarray:
+    """A clip that stays below the level where it would distort."""
     peak = float(np.max(np.abs(clip))) if clip.size else 0.0
-    if peak > _LOUDEST:
-        clip = clip * (_LOUDEST / peak)  # louder would distort
-    return Take(clip, speed > 1.0, trimmed, ran_on)
+    return clip * (_LOUDEST / peak) if peak > _LOUDEST else clip
 
 
 def _resample(samples: np.ndarray, rate: int) -> np.ndarray:

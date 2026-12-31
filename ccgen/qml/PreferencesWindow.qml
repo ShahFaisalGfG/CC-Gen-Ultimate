@@ -147,6 +147,7 @@ AppWindow {
         dubOutputCombo.selectCode(prefsWin.value("dubbing.output", "replace"))
         backgroundChoice.value = prefsWin.value("dubbing.background", "keep")
         defaultTrackSwitch.checked = prefsWin.value("dubbing.default_track", false)
+        watermarkSwitch.checked = prefsWin.value("dubbing.watermark", true)
         dubDeviceCombo.selectCode(prefsWin.value("dubbing.device", "auto"))
         lineLengthSpin.value = prefsWin.value("output.max_line_length", 42)
         maxLinesSpin.value = prefsWin.value("output.max_lines", 2)
@@ -469,6 +470,15 @@ AppWindow {
                                 valueFromText: (text, locale) => Math.round(parseFloat(text) * 100)
                                 onValueModified: prefsWin.set("dubbing.max_speedup", value / 100)
                                 Accessible.name: "Fastest speech"
+                            }
+                        }
+                        SettingRow {
+                            label: "Watermark cloned voices"
+                            hint: "You can't hear it. It lets others check that a computer made the speech."
+                            AppSwitch {
+                                id: watermarkSwitch
+                                onToggled: prefsWin.set("dubbing.watermark", checked)
+                                accessibleName: "Watermark cloned voices"
                             }
                         }
                     }

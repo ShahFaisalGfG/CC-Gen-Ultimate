@@ -223,7 +223,7 @@ def _reference_dub(
         "max_speakers": int(options["max_speakers"]), "max_speedup": float(options["max_speedup"]),
         "output": DubbingDefaults.OUTPUT_WAV, "default_track": False, "device": options["device"],
         "quality": options["quality"], "reference_audio": os.path.abspath(args.reference),
-        "profile": effective_profile(settings),
+        "watermark": jobs.watermarked(settings), "profile": effective_profile(settings),
     }
 
 
