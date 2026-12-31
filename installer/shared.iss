@@ -37,13 +37,32 @@ Type: files; Name: "{app}\ccgen_shell.*.old"
 #include "update_support.iss"
 
 [Code]
-#ifdef PathRoot
+// The uninstaller runs the code of the installer that ran last, which can be the patch. Everything it
+// needs is therefore here, and works out at run time whether the copy is for one user or for all.
+
+// The PATH of this kind of install: where it is in the registry.
+function PathRoot(): Integer;
+begin
+  if IsAdminInstallMode() then
+    Result := HKLM
+  else
+    Result := HKCU;
+end;
+
+function PathKey(): String;
+begin
+  if IsAdminInstallMode() then
+    Result := 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+  else
+    Result := 'Environment';
+end;
+
 // True when Folder is not already on PATH (compared without case and trailing backslashes).
 function NeedsAddPath(Folder: String): Boolean;
 var
   Paths: String;
 begin
-  if not RegQueryStringValue({#PathRoot}, '{#PathKey}', 'Path', Paths) then
+  if not RegQueryStringValue(PathRoot(), PathKey(), 'Path', Paths) then
   begin
     Result := True;
     Exit;
@@ -57,7 +76,7 @@ var
   Paths, Entry, Kept: String;
   Separator: Integer;
 begin
-  if not RegQueryStringValue({#PathRoot}, '{#PathKey}', 'Path', Paths) then
+  if not RegQueryStringValue(PathRoot(), PathKey(), 'Path', Paths) then
     Exit;
   Kept := '';
   Paths := Paths + ';';
@@ -73,7 +92,7 @@ begin
       Kept := Kept + Entry;
     end;
   end;
-  RegWriteExpandStringValue({#PathRoot}, '{#PathKey}', 'Path', Kept);
+  RegWriteExpandStringValue(PathRoot(), PathKey(), 'Path', Kept);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -81,7 +100,39 @@ begin
   if CurUninstallStep = usPostUninstall then
     RemoveFromPath(ExpandConstant('{app}'));
 end;
-#endif
+
+var
+  DeleteOwnWork: Boolean;
+
+// One of the two folders that hold the user's own work: projects and my-voices.
+function OwnWorkDir(const Name: String): String;
+begin
+  Result := ExpandConstant('{localappdata}\{#MyAppName}\') + Name;
+end;
+
+// Asks what to do with the user's projects and saved voices. A silent uninstall, such as the one the
+// system installer runs, keeps them, and so does uninstalling the copy for all users.
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if IsAdminInstallMode() or UninstallSilent()
+    or not (DirExists(OwnWorkDir('projects')) or DirExists(OwnWorkDir('my-voices'))) then
+    Exit;
+  DeleteOwnWork := MsgBox(
+    'Also delete your CC-Gen-Ultimate projects and saved voices?' + #13#10#13#10 +
+    'Your finished videos and subtitles stay either way.',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+<event('CurUninstallStepChanged')>
+procedure RemoveOwnWork(CurUninstallStep: TUninstallStep);
+begin
+  if (CurUninstallStep = usUninstall) and DeleteOwnWork then
+  begin
+    DelTree(OwnWorkDir('projects'), True, True, True);
+    DelTree(OwnWorkDir('my-voices'), True, True, True);
+  end;
+end;
 
 // Explorer keeps ccgen_shell.dll loaded, so it can't be overwritten, but a loaded DLL can be
 // renamed. The old copy moves aside as ccgen_shell.<n>.old and the new one is copied as usual, so

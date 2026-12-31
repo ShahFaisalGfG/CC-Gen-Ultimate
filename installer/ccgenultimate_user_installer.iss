@@ -287,9 +287,9 @@ Filename: "{sys}\regsvr32.exe"; Parameters: "/s /u ""{app}\ccgen_shell.dll"""; F
 
 [UninstallDelete]
 ; Installed files are removed by the uninstaller itself. This user's settings, workflows, update
-; state, and logs (Roaming) and the downloaded updates, translation models, and stock voices (Local)
+; state, and logs (Roaming) and the downloaded updates, Qt's cache, translation models, and stock voices (Local)
 ; go too. Projects and saved voices are the user's own work: they go only when the user says so
-; (InitializeUninstall). The Hugging Face, Argos, and Coqui caches other programs can share stay, and
+; (InitializeUninstall in shared.iss). The Hugging Face, Argos, and Coqui caches other programs can share stay, and
 ; so do the subtitles and dubbed files the app made. Folders go only when empty, so a folder that
 ; held other files keeps them.
 Type: files; Name: "{userappdata}\{#MyAppName}\settings.json"
@@ -301,6 +301,7 @@ Type: files; Name: "{userappdata}\{#MyAppName}\updates.json.tmp"
 Type: filesandordirs; Name: "{userappdata}\{#MyAppName}\logs"
 Type: dirifempty; Name: "{userappdata}\{#MyAppName}"
 Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\updates"
+Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\cache"
 Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\translation"
 Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\voices"
 Type: filesandordirs; Name: "{localappdata}\{#MyAppName}\voice-samples"
@@ -315,38 +316,6 @@ function SystemInstallExists(): Boolean;
 var S: String;
 begin
   Result := RegQueryStringValue(HKLM, 'SOFTWARE\gfgRoyal\CC-Gen-Ultimate', 'InstallPath', S);
-end;
-
-var
-  DeleteOwnWork: Boolean;
-
-// One of the two folders that hold the user's own work: projects and my-voices.
-function OwnWorkDir(const Name: String): String;
-begin
-  Result := ExpandConstant('{localappdata}\{#MyAppName}\') + Name;
-end;
-
-// Asks what to do with the user's projects and saved voices. A silent uninstall, such as the one the
-// system installer runs, keeps them.
-function InitializeUninstall(): Boolean;
-begin
-  Result := True;
-  if UninstallSilent() or not (DirExists(OwnWorkDir('projects')) or DirExists(OwnWorkDir('my-voices'))) then
-    Exit;
-  DeleteOwnWork := MsgBox(
-    'Also delete your CC-Gen-Ultimate projects and saved voices?' + #13#10#13#10 +
-    'Your finished videos and subtitles stay either way.',
-    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
-end;
-
-<event('CurUninstallStepChanged')>
-procedure RemoveOwnWork(CurUninstallStep: TUninstallStep);
-begin
-  if (CurUninstallStep = usUninstall) and DeleteOwnWork then
-  begin
-    DelTree(OwnWorkDir('projects'), True, True, True);
-    DelTree(OwnWorkDir('my-voices'), True, True, True);
-  end;
 end;
 
 function InitializeSetup(): Boolean;
