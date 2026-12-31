@@ -7,40 +7,41 @@
 #
 # Every voice has a folder of its own: voice.json and sample.wav (48 kHz mono). A voice made with
 # the guided recording also keeps everything that was read, in reading.wav, for engines that learn
-# from more than a sample.
+# from more than a sample. voice_format.py says what is in them.
 
 import logging
 import os
-import re
 import shutil
 import uuid
-from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
 import soundfile as sf
 
-from ccgen.config.defaults import DubbingDefaults
 from ccgen.core.audio import load_audio
+from ccgen.core.voice_format import (
+    LIBRARY_PREFIX,
+    READING_FILE,
+    SAMPLE_FILE,
+    SAMPLE_RATE,
+    VOICE_FILE,
+    VOICE_ID,
+    SavedVoice,
+    read_voice,
+    voice_data,
+)
 from ccgen.engines.speech.base import ReferenceClip
 from ccgen.utils.app_dirs import saved_voices_dir
 from ccgen.utils.files import digest, file_stamp, read_json, replace_file, write_json
 
 _log = logging.getLogger(__name__)
 
-# How a saved voice is named in settings and jobs: "library:<id>".
-LIBRARY_PREFIX = DubbingDefaults.VOICE_LIBRARY_PREFIX
-SAMPLE_RATE = DubbingDefaults.TRACK_RATE
 MAX_NAME_LENGTH = 60
 MIN_SAMPLE_S = 3.0
 # Cloning engines use at most about this much of a recording.
 MAX_SAMPLE_S = 15.0
 SOURCES = ("microphone", "file", "project")
-_VOICE_FILE = "voice.json"
-_SAMPLE_FILE = "sample.wav"
-_READING_FILE = "reading.wav"
-_ID = re.compile(r"^[0-9a-f]{12}$")
 _PEAK = 0.95
 # A voice's folder while it is written, so a half-written one is never taken for a voice.
 _UNFINISHED = ".new"
@@ -56,30 +57,6 @@ class Reading(NamedTuple):
     sentences: list[dict[str, Any]]
 
 
-@dataclass
-class SavedVoice:
-    """One voice in the library."""
-
-    id: str
-    name: str
-    language: str
-    # What is said in the sample, word for word.
-    text: str
-    seconds: float
-    source: str
-    # When the user confirmed that the voice's owner agreed to it being used.
-    permission: str
-    created: str
-    words: list[dict[str, Any]] = field(default_factory=list)
-    # The sentences in reading.wav, each with its text, start, and end (none without a reading).
-    sentences: list[dict[str, Any]] = field(default_factory=list)
-
-    @property
-    def key(self) -> str:
-        """How settings and jobs name this voice."""
-        return f"{LIBRARY_PREFIX}{self.id}"
-
-
 class VoiceLibrary:
     """The user's saved voices in one folder."""
 
@@ -92,10 +69,10 @@ class VoiceLibrary:
             return []
         found = []
         for name in os.listdir(self.folder):
-            if _ID.match(name):
+            if VOICE_ID.fullmatch(name):
                 try:
                     found.append(self._read(name))
-                except (OSError, ValueError, TypeError) as error:
+                except (OSError, ValueError) as error:
                     _log.warning("The saved voice in %s can't be read: %r", name, error)
         return sorted(found, key=lambda v: v.name.casefold())
 
@@ -109,11 +86,11 @@ class VoiceLibrary:
 
     def sample_path(self, voice: SavedVoice) -> str:
         """The voice's recording."""
-        return os.path.join(self.folder, voice.id, _SAMPLE_FILE)
+        return os.path.join(self.folder, voice.id, SAMPLE_FILE)
 
     def reading_path(self, voice: SavedVoice) -> str:
         """The recording of everything that was read for the voice ("" when it has none)."""
-        path = os.path.join(self.folder, voice.id, _READING_FILE)
+        path = os.path.join(self.folder, voice.id, READING_FILE)
         return path if voice.sentences and os.path.isfile(path) else ""
 
     def fingerprint(self, voice: SavedVoice) -> str:
@@ -157,11 +134,11 @@ class VoiceLibrary:
         shutil.rmtree(unfinished, ignore_errors=True)  # one that a crash left
         try:
             os.makedirs(unfinished)
-            sf.write(os.path.join(unfinished, _SAMPLE_FILE), _resample(audio * (_PEAK / peak), rate), SAMPLE_RATE,
+            sf.write(os.path.join(unfinished, SAMPLE_FILE), _resample(audio * (_PEAK / peak), rate), SAMPLE_RATE,
                      subtype="PCM_16")
             if reading:
-                sf.write(os.path.join(unfinished, _READING_FILE), reading.audio, SAMPLE_RATE, subtype="PCM_16")
-            write_json(os.path.join(unfinished, _VOICE_FILE), asdict(voice))
+                sf.write(os.path.join(unfinished, READING_FILE), reading.audio, SAMPLE_RATE, subtype="PCM_16")
+            write_json(os.path.join(unfinished, VOICE_FILE), voice_data(voice))
             if old:
                 shutil.rmtree(folder)
             replace_file(unfinished, folder)
@@ -174,7 +151,9 @@ class VoiceLibrary:
         """Give a saved voice another name."""
         voice = self.get(key)
         voice.name = self.checked_name(name, voice.id)
-        write_json(os.path.join(self.folder, voice.id, _VOICE_FILE), asdict(voice))
+        path = os.path.join(self.folder, voice.id, VOICE_FILE)
+        # What a newer version wrote about the voice stays.
+        write_json(path, {**read_json(path), **voice_data(voice)})
         return voice
 
     def remove(self, key: str) -> None:
@@ -193,10 +172,7 @@ class VoiceLibrary:
         return name
 
     def _read(self, voice_id: str) -> SavedVoice:
-        # A voice from a newer version may say more about itself; what this one knows is enough.
-        known = {f.name for f in fields(SavedVoice)}
-        data = read_json(os.path.join(self.folder, voice_id, _VOICE_FILE))
-        voice = SavedVoice(**{key: value for key, value in data.items() if key in known})
+        voice = read_voice(read_json(os.path.join(self.folder, voice_id, VOICE_FILE)))
         if voice.id != voice_id or not os.path.isfile(self.sample_path(voice)):
             raise ValueError("its files don't belong together")
         return voice

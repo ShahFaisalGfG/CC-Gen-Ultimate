@@ -175,7 +175,7 @@ Once published, installers will be available on the [Releases](https://github.co
 
 The installers show the [privacy policy](PRIVACY.md) before they install.
 
-The system installer puts the app in `C:\Program Files\CC-Gen-Ultimate` and the per-user installer in `%LOCALAPPDATA%\Programs\CC-Gen-Ultimate`. Uninstalling a per-user copy also removes your settings, workflows, and logs (`%APPDATA%\CC-Gen-Ultimate`) and the translation models, stock voices, and downloaded updates (`%LOCALAPPDATA%\CC-Gen-Ultimate`), and asks before it removes your projects and saved voices. Uninstalling the all-users copy keeps each user's data, and the system installer keeps your settings, projects, voices, and models when it replaces a per-user copy. The Hugging Face and Argos model caches, which other programs can share, and the subtitles and dubbed files you made always stay.
+The system installer puts the app in `C:\Program Files\CC-Gen-Ultimate` and the per-user installer in `%LOCALAPPDATA%\Programs\CC-Gen-Ultimate`. Uninstalling a per-user copy also removes your settings, workflows, and logs (`%APPDATA%\CC-Gen-Ultimate`) and the translation models, stock voices, downloaded updates, and the text on **Speak** (`%LOCALAPPDATA%\CC-Gen-Ultimate`), and asks before it removes your projects and saved voices. Uninstalling the all-users copy keeps each user's data, and the system installer keeps your settings, projects, voices, and models when it replaces a per-user copy. The Hugging Face and Argos model caches, which other programs can share, and the subtitles and dubbed files you made always stay.
 
 GitHub accepts release files under 2 GiB, so an installer above that size comes with parts named `..._installer-1.bin`, `-2.bin`, and so on: download them into the same folder as the `.exe` and run the `.exe`. A large portable archive is split the same way into `.7z.001`, `.7z.002`, ...; open the `.001` with 7-Zip. The `..._patch_installer.exe` files are small updates for the in-app updater, not for installing from scratch.
 
@@ -328,6 +328,7 @@ CC-Gen-Ultimate is a Python 3.12 app with a PySide6 + QML interface. Contributio
 - [Settings](docs/settings.md) - every setting, its key, and its default
 - [Command Line](docs/command-line.md) - `ccgen` examples, output, and the Agent Skill; the full reference is [commands.md](skills/ccgen/references/commands.md)
 - [CC-Gen-Ultimate on Linux](docs/linux.md) - packages, the command, and where the files are
+- [The voice format](docs/voice-format.md) - the files of a saved voice, for programs that read them
 - [Development](docs/development.md) - running from source, tests and checks, building installers, and contributing
 - [Troubleshooting](docs/troubleshooting.md) - every known problem and its fix
 

@@ -83,6 +83,8 @@ class TestManage:
         path = os.path.join(library.folder, _save(library).id, "voice.json")
         write_json(path, {**read_json(path), "something_new": 1})
         assert [v.name for v in library.voices()] == ["Amina"]
+        library.rename("Amina", "Zara")
+        assert (read_json(path)["name"], read_json(path)["something_new"]) == ("Zara", 1)
 
     def test_a_damaged_voice_is_left_out(self, library, tmp_path):
         voice = _save(library)
