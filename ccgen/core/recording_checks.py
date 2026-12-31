@@ -108,7 +108,7 @@ def sound_problem(audio: np.ndarray, rate: int) -> str:
     return NOISY if voice - between < _MIN_CLEARANCE_DB else ""
 
 
-def sentence_problem(audio: np.ndarray, rate: int) -> str:
+def sentence_problem(audio: np.ndarray, rate: int, longest: float = _MAX_SPEECH_S) -> str:
     """What is wrong with the sound of one sentence read aloud, before anyone listens to its words."""
     problem = sound_problem(audio, rate)
     if problem:
@@ -116,7 +116,7 @@ def sentence_problem(audio: np.ndarray, rate: int) -> str:
     seconds = speech_seconds(audio, rate)
     if seconds < _MIN_SPEECH_S:
         return SHORT
-    return SLOW if seconds > _MAX_SPEECH_S else ""
+    return SLOW if seconds > longest else ""
 
 
 def words_problem(heard: str, text: str, language: str, seconds: float) -> str:

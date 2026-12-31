@@ -10,6 +10,10 @@ from typing import Any, Iterable
 
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.translation_models import ENGINE_NLLB, NLLB_TERMS_SETTING
+from ccgen.config.voices import ENGINE_LABELS, USE_ANY, USE_PERSONAL, VoiceOption
+
+# What speech may be used for when its engine forbids commercial use; stock voices have USE_* of their own.
+USE_NON_COMMERCIAL = "non-commercial"
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,29 @@ TERMS: dict[str, ModelTerms] = {
         blocker="Accept the XTTS-v2 licence to use voice cloning.",
     ),
 }
+
+
+def use_of(voice: VoiceOption) -> str:
+    """What the speech of a voice may be used for: "any", "non-commercial", "personal", or "unclear"."""
+    return USE_NON_COMMERCIAL if voice.engine in TERMS else voice.use
+
+
+def use_note(voice: VoiceOption) -> str:
+    """The same in plain words ("" when any use is allowed)."""
+    use = use_of(voice)
+    if use == USE_ANY:
+        return ""
+    if use == USE_NON_COMMERCIAL:
+        return non_commercial_note([voice.engine])
+    if use == USE_PERSONAL:
+        return f"{voice.name}'s licence allows personal use only. Don't sell or advertise with this speech."
+    return f"{voice.name}'s licence doesn't say clearly what its speech may be used for. Read it before any commercial use."
+
+
+def non_commercial_note(engines: Iterable[str]) -> str:
+    """What to know about speech made with these cloning engines ("" when all of them allow any use)."""
+    names = " and ".join(ENGINE_LABELS[engine] for engine in engines if engine in TERMS and engine in ENGINE_LABELS)
+    return f"Speech made with {names} is for non-commercial use only. ZONOS3-Mini speaks for any use." if names else ""
 
 
 def accepted(settings: dict[str, Any], key: str) -> bool:

@@ -266,6 +266,7 @@ Item {
                         text: modelData
                     }
                 }
+                Note { text: speakController.useNote }
                 Note {
                     text: speakController.changed && !speakController.busy && speakController.sentences.length > 0
                         ? "Below is what was spoken before your change." : ""

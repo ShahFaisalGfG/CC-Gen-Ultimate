@@ -31,7 +31,8 @@ def other(tmp_path):
 def _save(library, name="Amina", reading=False):
     sound = (0.3 * np.sin(np.arange(4 * _RATE) * 0.05)).astype(np.float32)
     read = Reading(np.tile(sound, 3), [{"text": "Good morning.", "start": 0.0, "end": 4.0}]) if reading else None
-    return library.save(name, sound, _RATE, _WORDS, "en", "microphone", True, read)
+    voice = library.save(name, sound, _RATE, _WORDS, "en", "microphone", True, read)
+    return library.give_consent(voice.key, sound, "Good morning.", 0.9)
 
 
 @pytest.fixture
@@ -72,8 +73,10 @@ def _refusal(library, path):
 def test_a_voice_arrives_whole_on_another_pc(library, other, exported):
     first, [second] = library.get("Amina"), [other.add_file(exported)]
     assert second == first == other.get(first.key) and second.permission == first.permission
-    for path in (VoiceLibrary.sample_path, VoiceLibrary.reading_path):
-        with open(path(library, first), "rb") as here, open(path(other, second), "rb") as there:
+    assert first.consent
+    for name in ("sample.wav", "reading.wav", "consent.wav"):
+        with open(os.path.join(library.folder, first.id, name), "rb") as here, \
+                open(os.path.join(other.folder, second.id, name), "rb") as there:
             assert here.read() == there.read()
     assert os.listdir(other.folder) == [first.id]
 
@@ -109,7 +112,7 @@ def test_what_a_newer_version_adds_is_kept(other, exported):
     folder = os.path.join(other.folder, voice.id)
     with open(os.path.join(folder, "voice.json"), encoding="utf-8") as fh:
         assert json.load(fh)["mood"] == "calm"
-    assert sorted(os.listdir(folder)) == ["reading.wav", "sample.wav", "voice.json"]
+    assert sorted(os.listdir(folder)) == ["consent.wav", "reading.wav", "sample.wav", "voice.json"]
 
 
 def test_a_newer_format_says_to_update(other, exported):
@@ -121,6 +124,11 @@ def test_the_length_comes_from_the_recording(other, exported):
     _rewrite(exported, _changed_json(exported, seconds=9000), drop=["reading.wav"])
     voice = other.add_file(exported)
     assert (voice.seconds, voice.sentences) == (4.0, [])
+
+
+def test_a_consent_without_its_recording_doesnt_count(other, exported):
+    _rewrite(exported, drop=["consent.wav"])
+    assert other.add_file(exported).consent == {}
 
 
 @pytest.mark.parametrize("spoil", [
@@ -137,6 +145,8 @@ def test_the_length_comes_from_the_recording(other, exported):
     lambda path: _rewrite(path, {"sample.wav": _sound(kind="FLAC")}),
     lambda path: _rewrite(path, {"sample.wav": _sound(seconds=0)}),
     lambda path: _rewrite(path, {"reading.wav": b"not a sound"}),
+    lambda path: _rewrite(path, {"consent.wav": b"not a sound"}),
+    lambda path: _rewrite(path, _changed_json(path, consent={"text": 1})),
     lambda path: _rewrite(path, compression=zipfile.ZIP_LZMA),
     lambda path: open(path, "wb").close(),
     lambda path: os.truncate(path, os.path.getsize(path) // 2),

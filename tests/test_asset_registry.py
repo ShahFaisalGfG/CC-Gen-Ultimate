@@ -76,6 +76,7 @@ class TestListAssets:
                     patch("ccgen.utils.asset_registry.translation_files.is_ready", return_value=False),
                     patch("ccgen.utils.asset_registry.voice_files.engine_files_cached", return_value=False),
                     patch("ccgen.utils.asset_registry.voice_files.separator_cached", return_value=False),
+                    patch("ccgen.utils.asset_registry.voice_files.voice_print_cached", return_value=False),
                 ):
                     assets = list_assets()
 
@@ -99,7 +100,7 @@ class TestListAssets:
         assert {a["engine"] for a in voices} == {
             "Voice cloning (OmniVoice)", "Voice cloning for any use (ZONOS3-Mini)", "Voice cloning (XTTS-v2)",
             "Natural voices (Kokoro)", "Light voices (Piper)",
-            "Background sound",
+            "Background sound", "Consent",
         }
         assert sum(a["engine"] == "Light voices (Piper)" for a in voices) > 50
         assert all(a["downloaded"] is False and a["size_bytes"] is None for a in assets)

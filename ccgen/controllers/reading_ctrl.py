@@ -1,5 +1,6 @@
 # reading_ctrl.py - the guided recording: a person reads sentence after sentence, each is checked, and
-# the clone made from them speaks beside the recording
+# the clone made from them speaks beside the recording. A voice's owner also agrees here to its use
+# outside the app.
 #
 # A sentence's sound is checked the moment it ends. Its words are checked by speech recognition in
 # the background, so the next one can be read meanwhile; one that wasn't read as written comes back
@@ -13,24 +14,27 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import numpy as np
+import soundfile as sf
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from ccgen.config.reading_texts import QUICK_COUNT, READING_TEXTS, SAMPLE_TEXTS
 from ccgen.controllers.api_client import ApiClient
 from ccgen.controllers.job_runner import JobRunner
 from ccgen.controllers.voices_ctrl import VoicesController
+from ccgen.core.consent import LONGEST_S, ConsentQuestion
 from ccgen.core.errors import describe
 from ccgen.core.guided_reading import GuidedReading, ReadSentence
-from ccgen.core.jobs import speak_job
+from ccgen.core.jobs import MEDIA_EXTS, ext_of, speak_job
 from ccgen.core.recording_checks import level_db, room_level, room_problem, sentence_problem
 from ccgen.services.microphone import Microphone, microphones
 from ccgen.system import ON_WINDOWS
 from ccgen.utils.app_dirs import voice_samples_dir
+from ccgen.utils.helpers import to_local_path
 from ccgen.utils.model_needs import speech_needs
 
 _log = logging.getLogger(__name__)
 
-STEP_NONE, STEP_ROOM, STEP_READ, STEP_COMPARE = "", "room", "read", "compare"
+STEP_NONE, STEP_ROOM, STEP_READ, STEP_COMPARE, STEP_CONSENT = "", "room", "read", "compare", "consent"
 WAITING, CHECKING, GOOD, AGAIN = "waiting", "checking", "good", "again"
 
 _ROOM_S = 3.0
@@ -75,6 +79,7 @@ class ReadingController(QObject):
     levelChanged = Signal()
     busyChanged = Signal()
     cloneChanged = Signal()
+    consentChanged = Signal()
     notice = Signal(str)
 
     def __init__(self, base_url: str, voices: VoicesController, parent: Optional[QObject] = None) -> None:
@@ -91,9 +96,10 @@ class ReadingController(QObject):
         self._device = ""
         self._reading = GuidedReading(os.path.join(voice_samples_dir(), "reading"), "")
         self._clone_file = os.path.join(voice_samples_dir(), "clone.wav")
+        self._consent_file = os.path.join(voice_samples_dir(), "consent.wav")
         # What a crash left.
         self._reading.discard()
-        _delete(self._clone_file)
+        self._delete_sounds()
         self._reset()
 
     def _reset(self) -> None:
@@ -114,12 +120,16 @@ class ReadingController(QObject):
         self._notes: list[str] = []
         self._clone = ""
         self._unclear = False
+        self._question: Optional[ConsentQuestion] = None
+        self._consent_problem = ""
+        # The consent was asked for from the comparison, which comes back after it.
+        self._from_compare = False
 
     # ── What the page shows ──────────────────────────────────────────────────
 
     @Property(str, notify=stepChanged)
     def step(self) -> str:
-        """Where the recording is: "room", "read", "compare", or "" when none is under way."""
+        """Where the recording is: "room", "read", "compare", "consent", or "" when none is under way."""
         return self._step
 
     @Property(str, notify=stepChanged)
@@ -177,7 +187,7 @@ class ReadingController(QObject):
 
     @Property(bool, notify=busyChanged)
     def busy(self) -> bool:
-        """True while sentences are checked, the voice is saved, or the clone speaks."""
+        """True while a sentence is checked, the voice is saved, or the clone speaks."""
         return self._runner.active
 
     @Property(bool, notify=busyChanged)
@@ -220,6 +230,18 @@ class ReadingController(QObject):
         """What the clone says: a sentence that wasn't read."""
         return self._clone_text()
 
+    @Property("QVariantMap", notify=consentChanged)  # type: ignore[arg-type]
+    def consent(self) -> dict:
+        """The sentence of consent, and what was wrong with how it was read."""
+        question = self._question
+        return {"text": question.text, "roman": question.roman, "language": question.language,
+                "problem": self._consent_problem} if question else {}
+
+    @Property(bool, notify=consentChanged)
+    def agreed(self) -> bool:
+        """True when the owner of the voice agreed to its use outside the app."""
+        return self._voices.has_consent(self._voice)
+
     # ── Setting out ──────────────────────────────────────────────────────────
 
     @Slot(result=list)
@@ -249,8 +271,12 @@ class ReadingController(QObject):
 
     @Slot()
     def startReading(self) -> None:
-        """Go on to the sentences, whatever the room is like."""
+        """Go on to the sentences, or the one of consent, whatever the room is like."""
         self._failure = ""
+        if self._question:
+            self._show(STEP_CONSENT)
+            self._listen()
+            return
         self._show(STEP_READ)
         self._listen()
         self._next()
@@ -258,7 +284,7 @@ class ReadingController(QObject):
     @Slot(bool)
     def setShown(self, shown: bool) -> None:
         """The page came into view, or went out of it: the microphone is open only while it is seen."""
-        if shown and self._step in (STEP_ROOM, STEP_READ):
+        if shown and self._step in (STEP_ROOM, STEP_READ, STEP_CONSENT) and not (self._question and self.agreed):
             self._listen()
         elif not shown:
             self._drop_recording()
@@ -270,9 +296,10 @@ class ReadingController(QObject):
         self._microphone.stop()
         self._runner.cancel()
         self._reading.discard()
-        _delete(self._clone_file)
+        self._delete_sounds()
         self._reset()
-        for signal in (self.stepChanged, self.sentencesChanged, self.recordingChanged, self.cloneChanged):
+        for signal in (self.stepChanged, self.sentencesChanged, self.recordingChanged, self.cloneChanged,
+                       self.consentChanged):
             signal.emit()
 
     # ── Reading ──────────────────────────────────────────────────────────────
@@ -282,7 +309,7 @@ class ReadingController(QObject):
         """Start recording the sentence, or end it."""
         if self._recording:
             self._end_recording()
-        elif self._step == STEP_READ and self._current >= 0:
+        elif self._step == STEP_READ and self._current >= 0 or self._awaits_consent():
             if not self._microphone.open and not self._listen():
                 return
             lead = np.concatenate(self._parts) if self._parts else np.zeros(0, dtype=np.float32)
@@ -358,6 +385,9 @@ class ReadingController(QObject):
         audio = np.concatenate(self._parts) if self._parts else np.zeros(0, dtype=np.float32)
         self._parts = []
         self.recordingChanged.emit()
+        if self._question:
+            self._take_consent(audio, rate)
+            return
         number, now = self._current, self._sentences[self._current]
         problem = sentence_problem(audio, rate)
         if problem:
@@ -416,7 +446,7 @@ class ReadingController(QObject):
                 # The click that opened the page is over by the first half second.
                 self._judge_room(self._room[rate // 2:], rate)
             return
-        if self._step != STEP_READ:
+        if self._step not in (STEP_READ, STEP_CONSENT):
             return
         self._parts.append(sound)
         if not self._recording:
@@ -429,7 +459,8 @@ class ReadingController(QObject):
         else:
             self._silent += seconds
         done = self._spoken >= _SPOKEN_S and self._silent >= _QUIET_S
-        if done or sum(p.size for p in self._parts) >= _LONGEST_S * rate:
+        longest = _LONGEST_S if self._step == STEP_READ else LONGEST_S
+        if done or sum(p.size for p in self._parts) >= longest * rate:
             self._end_recording()
 
     def _judge_room(self, sound: np.ndarray, rate: int) -> None:
@@ -491,6 +522,94 @@ class ReadingController(QObject):
     def _voice_language(self) -> str:
         return self._reading.language if self._sentences else self._voices.languageOf(self._voice)
 
+    # ── Consent to use the voice outside the app ─────────────────────────────
+
+    @Slot(str, str, str)
+    def askConsent(self, key: str, name: str, device: str) -> None:
+        """Have a saved voice's owner read their sentence. From the comparison, that comes back afterwards."""
+        from_compare = self._step == STEP_COMPARE and key == self._voice
+        if from_compare:
+            self._runner.cancel()
+        else:
+            self.close()
+        try:
+            self._question = self._voices.library.consent_question(key)
+        except (OSError, ValueError) as error:
+            self.notice.emit(describe(error).message)
+            return
+        self._voice, self._name, self._from_compare = key, name, from_compare
+        self._device = device or self._device
+        self._consent_problem = ""
+        self.consentChanged.emit()
+        self.measureRoom()
+
+    @Slot(str)
+    def setConsentLanguage(self, language: str) -> None:
+        """Show the sentence in the language its reader reads."""
+        if self._awaits_consent() and not self._recording:
+            try:
+                self._question = self._voices.library.consent_question(self._voice, language)
+            except (OSError, ValueError) as error:
+                self.notice.emit(describe(error).message)
+            self._consent_problem = ""
+            self.consentChanged.emit()
+
+    @Slot(str)
+    def consentFromFile(self, url: str) -> None:
+        """Check a recording of the sentence that its reader sent."""
+        path = to_local_path(url)
+        if ext_of(path) not in MEDIA_EXTS or not os.path.isfile(path):
+            self.notice.emit("Choose a video or audio file.")
+        elif self._awaits_consent():
+            self._drop_recording()
+            self._check_consent(path)
+
+    @Slot(result=bool)
+    def leaveConsent(self) -> bool:
+        """Go back to the comparison; False when the consent wasn't asked for from there."""
+        if not self._from_compare:
+            return False
+        self._drop_recording()
+        self._microphone.stop()
+        self._runner.cancel()
+        self._question, self._from_compare = None, False
+        _delete(self._consent_file)
+        self.consentChanged.emit()
+        self._show(STEP_COMPARE)
+        return True
+
+    def _awaits_consent(self) -> bool:
+        return self._step == STEP_CONSENT and not self._runner.active and not self.agreed
+
+    def _take_consent(self, audio: np.ndarray, rate: int) -> None:
+        """Check the sound at once, then have the words and the voice checked."""
+        self._consent_problem = sentence_problem(audio, rate, LONGEST_S)
+        self.consentChanged.emit()
+        if self._consent_problem:
+            return
+        try:
+            os.makedirs(os.path.dirname(self._consent_file), exist_ok=True)
+            sf.write(self._consent_file, audio, rate, subtype="PCM_16")
+        except OSError as error:
+            self._fail(error)
+            return
+        self._check_consent(self._consent_file)
+
+    def _check_consent(self, path: str) -> None:
+        self._consent_problem = ""
+        self.consentChanged.emit()
+        self._run("consent", {"task": "check_consent", "input_path": path, "voice": self._voice,
+                              "library": self._voices.library.folder})
+
+    def _on_consent(self, problem: str) -> None:
+        """Say what to do about the recording, or that the voice may be used elsewhere now."""
+        self._consent_problem = problem
+        if not problem:
+            self._microphone.stop()
+            _delete(self._consent_file)
+            self._voices.reload()
+        self.consentChanged.emit()
+
     # ── Jobs ─────────────────────────────────────────────────────────────────
 
     def _run(self, work: str, body: dict[str, Any]) -> None:
@@ -509,6 +628,8 @@ class ReadingController(QObject):
         report = event.get("report") or {}
         if work == "check":
             self._take_check(report)
+        elif work == "consent":
+            self._on_consent(str(report.get("problem") or ""))
         elif work == "save":
             self._voice = str(report.get("voice") or "")
             self._voices.reload()
@@ -533,12 +654,16 @@ class ReadingController(QObject):
     def _fail(self, error: Any) -> None:
         self._failure = describe(error).message
         self.sentencesChanged.emit()
-        if self._step == STEP_COMPARE:
+        if self._step in (STEP_COMPARE, STEP_CONSENT):
             self.notice.emit(self._failure)
 
     def _show(self, step: str) -> None:
         self._step = step
         self.stepChanged.emit()
+
+    def _delete_sounds(self) -> None:
+        _delete(self._clone_file)
+        _delete(self._consent_file)
 
     def shutdown(self) -> None:
         """Let go of the microphone and delete what was read."""

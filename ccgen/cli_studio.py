@@ -32,7 +32,7 @@ from ccgen.core.projects import (
     ProjectStore,
 )
 from ccgen.core.voice_file import VOICE_EXT
-from ccgen.core.voice_library import LIBRARY_PREFIX, VoiceLibrary
+from ccgen.core.voice_library import LIBRARY_PREFIX, SavedVoice, VoiceLibrary
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.helpers import plural
 
@@ -50,11 +50,20 @@ def voice_choice(text: str) -> str:
         raise UsageError(f"There's no voice called {text}. `ccgen voices list` shows the voices.") from error
 
 
+def outside_voice(name: str) -> SavedVoice:
+    """A saved voice for use outside the app. Raises UsageError without its owner's spoken consent."""
+    try:
+        return VoiceLibrary().for_outside(name)
+    except ValueError as error:
+        raise UsageError(f"{error} `ccgen voices consent VOICE` shows the sentence, and in the app Voices > My voices > "
+                         "Export records it.") from error
+
+
 # ── Voices ────────────────────────────────────────────────────────────────────
 
 
 def run_voices(args: argparse.Namespace, _settings: dict[str, Any], console: Console) -> int:
-    """List, hear, save, export, import, rename, or delete voices, as the Voices page does."""
+    """List, hear, save, export, import, rename, or delete voices and record consent, as the Voices page does."""
     action = args.voices_action
     try:
         if action == "list":
@@ -64,6 +73,8 @@ def run_voices(args: argparse.Namespace, _settings: dict[str, Any], console: Con
         if action == "save":
             return _save_voice(args, console)
         library = VoiceLibrary()
+        if action == "consent":
+            return _consent(args, library, console)
         if action == "rename":
             voice = library.rename(args.voice, args.name)
             console.result({"ok": True, "key": voice.key, "name": voice.name}, f"{voice.name} ({voice.key})")
@@ -88,7 +99,7 @@ def _list_voices(args: argparse.Namespace, console: Console) -> int:
     library = VoiceLibrary()
     saved = [
         {"key": v.key, "name": v.name, "language": v.language, "seconds": v.seconds, "text": v.text,
-         "fingerprint": library.fingerprint(v)}
+         "fingerprint": library.fingerprint(v), "consent": bool(v.consent)}
         for v in library.voices()
     ]
     stock = [] if args.saved else [
@@ -144,16 +155,41 @@ def _save_voice(args: argparse.Namespace, console: Console) -> int:
     return cli_tasks.run_bodies(args, "voices", [body], console, saved)
 
 
+def _consent(args: argparse.Namespace, library: VoiceLibrary, console: Console) -> int:
+    """Show the sentence of consent, or check a recording of it."""
+    voice = library.get(args.voice)
+    if args.recording and args.language:
+        raise UsageError("--language chooses the sentence to read. Leave it out with --recording.")
+    if args.recording is None:
+        question = library.consent_question(voice.key, args.language or "")
+        console.result({"ok": True, "key": voice.key, "name": voice.name, "consent": bool(voice.consent),
+                        "language": question.language, "text": question.text, "roman": question.roman},
+                       "\n".join(filter(None, [question.text, question.roman])))
+        return EXIT_OK
+    from ccgen import cli_tasks
+
+    path = os.path.abspath(args.recording)
+
+    def heard() -> None:
+        if library.get(voice.key).consent.get("given") != voice.consent.get("given"):
+            console.note("consent", f"{voice.name} can now be used outside CC-Gen-Ultimate.", key=voice.key, name=voice.name)
+
+    return cli_tasks.run_bodies(args, "voices", [{"task": "check_consent", "input_path": path, "voice": voice.key}],
+                                console, heard)
+
+
 def _export_voice(args: argparse.Namespace, library: VoiceLibrary, console: Console) -> int:
     """Write one voice to a file."""
     path = os.path.abspath(args.out)
     if not path.lower().endswith(VOICE_EXT):
         path += VOICE_EXT
-    voice = library.get(args.voice)
+    voice = outside_voice(args.voice)
     if os.path.exists(path) and not args.replace:
         raise UsageError(f"{path} is already there. Use --replace to write over it.")
     library.export(voice.key, path)
-    console.result({"ok": True, "key": voice.key, "name": voice.name, "path": path}, path)
+    note = licences.non_commercial_note(voice.engines)
+    console.result({"ok": True, "key": voice.key, "name": voice.name, "path": path, "engines": voice.engines, "note": note},
+                   "\n".join(filter(None, [path, note])))
     return EXIT_OK
 
 

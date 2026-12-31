@@ -30,6 +30,7 @@ _XTTS = (ModelRepos.XTTS, ModelRepos.XTTS_REVISION, ModelRepos.XTTS_FILES)
 _OMNIVOICE = (ModelRepos.OMNIVOICE, ModelRepos.OMNIVOICE_REVISION, ModelRepos.OMNIVOICE_FILES)
 _ZONOS = (ModelRepos.ZONOS, ModelRepos.ZONOS_REVISION, ModelRepos.ZONOS_FILES)
 _SPEAKER_VECTORS = (ModelRepos.SPEAKER_VECTORS, ModelRepos.SPEAKER_VECTORS_REVISION, ModelRepos.SPEAKER_VECTORS_FILES)
+_VOICE_PRINT = (ModelRepos.VOICE_PRINT, ModelRepos.VOICE_PRINT_REVISION, ModelRepos.VOICE_PRINT_FILES)
 _SEPARATOR = (ModelRepos.SEPARATOR, ModelRepos.SEPARATOR_REVISION, ModelRepos.SEPARATOR_FILES)
 # The one program of the llama.cpp build that is needed, beside its libraries and licences.
 _SPEECH_SERVER = f"llama-server{PROGRAM_ENDING}"
@@ -141,6 +142,11 @@ def ensure_speaker_vectors(progress_num_cb: ProgressCb = None) -> str:
     return _ensure_hub(_SPEAKER_VECTORS, progress_num_cb)
 
 
+def ensure_voice_print(progress_num_cb: ProgressCb = None) -> str:
+    """Download the model that compares two people's voices when needed; return its path."""
+    return os.path.join(_ensure_hub(_VOICE_PRINT, progress_num_cb), ModelRepos.VOICE_PRINT_FILES[0])
+
+
 def ensure_separator(progress_num_cb: ProgressCb = None) -> str:
     """Download the voice separation model when needed; return its folder."""
     return _ensure_hub(_SEPARATOR, progress_num_cb)
@@ -149,6 +155,11 @@ def ensure_separator(progress_num_cb: ProgressCb = None) -> str:
 def separator_cached() -> bool:
     """True when the voice separation model is on this PC."""
     return _hub_paths(*_SEPARATOR, local_only=True) is not None
+
+
+def voice_print_cached() -> bool:
+    """True when the model that compares two people's voices is on this PC."""
+    return _hub_paths(*_VOICE_PRINT, local_only=True) is not None
 
 
 def speaker_vectors_cached() -> bool:

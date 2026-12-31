@@ -2,13 +2,15 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtMultimedia
 import "../components"
 
 // Recording a voice, one sentence at a time: who and in which language, a moment of quiet to hear
 // the room, the sentences, and the clone beside the recording. The last step also opens for a voice
-// that came from a file (compare). It covers the Voices page while `active`.
+// that came from a file (compare). The consent to use a voice outside the app is read here too
+// (askConsent). It covers the Voices page while `active`.
 Item {
     id: page
 
@@ -16,12 +18,17 @@ Item {
     property bool _setup: false
     readonly property string step: readingController.step
     readonly property bool active: page._setup || page.step !== ""
+    readonly property bool consenting: readingController.consent.text !== undefined
     property string _language: "en"
     property bool _best: true
     // Urdu and other texts that people also read in Latin letters.
     property bool _roman: false
 
+    // The consent was asked for because the voice is to be exported.
+    property bool _exporting: false
+
     signal removeRequested(string key, string name)
+    signal exportRequested(string key)
 
     function start() {
         voiceName.text = ""
@@ -30,7 +37,17 @@ Item {
         page._setup = true
         voiceName.selectInput()
     }
+    function askConsent(key, name) {
+        page._exporting = true
+        page._loadMicrophones()
+        readingController.askConsent(key, name, microphone.currentIndex >= 0 ? microphone.currentValue : "")
+    }
+    function _leaveConsent() {
+        page._exporting = false
+        if (!readingController.leaveConsent()) page.leave()
+    }
     function leave() {
+        page._exporting = false
         sound.stop()
         page._setup = false
         readingController.close()
@@ -81,8 +98,9 @@ Item {
                 AppButton {
                     kind: "ghost"
                     iconName: "back"
-                    toolTipText: page.step === "compare" ? "Back to Voices" : "Stop and go back to Voices"
-                    onClicked: page.step === "room" || page.step === "read" ? leaveDialog.open() : page.leave()
+                    toolTipText: page.step === "compare" ? "Back to Voices" : page.consenting ? "Back" : "Stop and go back to Voices"
+                    onClicked: page.consenting ? page._leaveConsent()
+                        : page.step === "room" || page.step === "read" ? leaveDialog.open() : page.leave()
                 }
                 Text {
                     Layout.fillWidth: true
@@ -201,14 +219,7 @@ Item {
                         delegate: SentenceDot {}
                     }
                     Item { Layout.fillWidth: true }
-                    SegmentedChoice {
-                        visible: reading.hasRoman
-                        compact: true
-                        accessibleName: "Script"
-                        options: [{ label: "اردو", code: "script" }, { label: "Roman", code: "roman" }]
-                        value: page._roman ? "roman" : "script"
-                        onActivated: code => page._roman = code === "roman"
-                    }
+                    ScriptChoice { visible: reading.hasRoman }
                 }
 
                 Big {
@@ -219,31 +230,10 @@ Item {
                     text: !reading.more ? "" : page._roman && reading.hasRoman ? reading.now.roman : reading.now.text
                 }
                 LevelBar { Layout.alignment: Qt.AlignHCenter; visible: reading.more }
-                AppButton {
-                    id: recordButton
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: reading.more
-                    kind: "primary"
-                    iconName: readingController.recording ? "stop" : "mic"
-                    text: readingController.recording ? "Done" : "Record"
-                    toolTipText: readingController.recording ? "It also ends by itself when you stop speaking (Space)"
-                                                             : "Read the sentence aloud (Space)"
-                    onClicked: readingController.toggleRecording()
-                }
-                Text {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    textFormat: Text.PlainText
-                    readonly property string problem: reading.more ? reading.now.problem : ""
-                    text: readingController.recording ? "Read it aloud. It ends by itself when you stop."
-                        : problem.length > 0 ? problem
-                        : reading.more && readingController.goodCount === 0 ? "Press Record, then read the sentence in your usual voice."
-                        : ""
-                    visible: text.length > 0
-                    wrapMode: Text.WordWrap
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontBody
-                    color: problem.length > 0 && !readingController.recording ? Theme.warning : Theme.textMuted
+                RecordButton { visible: reading.more }
+                Advice {
+                    problem: reading.more ? reading.now.problem : ""
+                    hint: reading.more && readingController.goodCount === 0 ? "Press Record, then read the sentence in your usual voice." : ""
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
@@ -263,25 +253,88 @@ Item {
                     }
                 }
 
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.topMargin: Theme.spaceXl
-                    visible: !reading.more && readingController.failure.length === 0
-                    spacing: Theme.spaceSm
-                    Spinner { running: parent.visible }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: readingController.stage || "Listening to the last sentence..."
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontBody
-                        color: Theme.text
-                    }
-                }
+                Working { visible: !reading.more && readingController.failure.length === 0 }
                 WarningNotice {
                     Layout.fillWidth: true
                     visible: readingController.failure.length > 0
                     text: readingController.failure
                     AppButton { compact: true; text: "Try again"; onClicked: readingController.retry() }
+                }
+            }
+
+            // ── Consent to use the voice outside the app ─────────────────────
+            ColumnLayout {
+                id: consent
+                visible: page.step === "consent"
+                Layout.fillWidth: true
+                spacing: Theme.spaceLg
+
+                readonly property var now: readingController.consent
+                readonly property bool hasRoman: (consent.now.roman || "").length > 0
+                readonly property bool asking: !readingController.agreed
+                readonly property bool checking: readingController.busy
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: consent.asking
+                    textFormat: Text.PlainText
+                    text: "To use this voice in a file or another program, the person whose voice it is reads this aloud."
+                    wrapMode: Text.WordWrap
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontBody
+                    color: Theme.textMuted
+                }
+                RowLayout {
+                    visible: consent.asking
+                    spacing: Theme.spaceSm
+                    StyledComboBox {
+                        Layout.preferredWidth: 200
+                        accessibleName: "Language of the sentence"
+                        enabled: !consent.checking && !readingController.recording
+                        model: prefsController.targetOptions
+                        value: consent.now.language || "en"
+                        onActivated: readingController.setConsentLanguage(currentValue)
+                    }
+                    ScriptChoice { visible: consent.hasRoman }
+                }
+                Big {
+                    Layout.topMargin: Theme.spaceMd
+                    visible: consent.asking
+                    text: (page._roman && consent.hasRoman ? consent.now.roman : consent.now.text) || ""
+                }
+                LevelBar { Layout.alignment: Qt.AlignHCenter; visible: consent.asking && !consent.checking }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: consent.asking && !consent.checking
+                    spacing: Theme.spaceSm
+                    RecordButton {}
+                    AppButton {
+                        visible: !readingController.recording
+                        iconName: "add"
+                        text: "From a file"
+                        toolTipText: "Use a recording of this sentence that its reader sent you"
+                        onClicked: consentPicker.open()
+                    }
+                }
+                Advice { problem: consent.asking && !consent.checking ? consent.now.problem || "" : "" }
+                Working { visible: consent.asking && consent.checking }
+                Big {
+                    Layout.topMargin: Theme.spaceXl
+                    visible: !consent.asking
+                    text: readingController.name + " can now be used outside CC-Gen-Ultimate"
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: !consent.asking
+                    spacing: Theme.spaceSm
+                    AppButton {
+                        visible: page._exporting
+                        kind: "primary"
+                        iconName: "save"
+                        text: "Export"
+                        onClicked: { var key = readingController.voice; page._leaveConsent(); page.exportRequested(key) }
+                    }
+                    AppButton { kind: page._exporting ? "ghost" : "primary"; text: "Done"; onClicked: page._leaveConsent() }
                 }
             }
 
@@ -361,6 +414,12 @@ Item {
                     spacing: Theme.spaceSm
                     AppButton { kind: "primary"; text: "Keep it"; onClicked: page.leave() }
                     AppButton {
+                        visible: !readingController.agreed
+                        text: "Allow use outside CC-Gen-Ultimate"
+                        toolTipText: "The person reads one sentence. Then the voice can be exported and used by other programs"
+                        onClicked: { sound.stop(); readingController.askConsent(readingController.voice, readingController.name, "") }
+                    }
+                    AppButton {
                         kind: "ghost"
                         text: "Remove this voice"
                         onClicked: { sound.stop(); page.removeRequested(readingController.voice, readingController.name) }
@@ -373,8 +432,15 @@ Item {
     Shortcut {
         sequence: "Space"
         // A focused button takes Space for itself, Record included.
-        enabled: page.visible && page.step === "read" && !leaveDialog.opened && !(page.Window.activeFocusItem instanceof AbstractButton)
+        enabled: page.visible && (page.step === "read" || page.step === "consent") && !leaveDialog.opened && !(page.Window.activeFocusItem instanceof AbstractButton)
         onActivated: readingController.toggleRecording()
+    }
+
+    FileDialog {
+        id: consentPicker
+        title: "Choose the recording of the sentence"
+        nameFilters: [voicesController.recordingFilter, "All files (*)"]
+        onAccepted: readingController.consentFromFile(selectedFile.toString())
     }
 
     AppDialog {
@@ -403,6 +469,57 @@ Item {
         color: Theme.text
         Accessible.role: Accessible.StaticText
         Accessible.name: text
+    }
+
+    component RecordButton: AppButton {
+        Layout.alignment: Qt.AlignHCenter
+        kind: "primary"
+        iconName: readingController.recording ? "stop" : "mic"
+        text: readingController.recording ? "Done" : "Record"
+        toolTipText: readingController.recording ? "It also ends by itself when you stop speaking (Space)"
+                                                 : "Read the sentence aloud (Space)"
+        onClicked: readingController.toggleRecording()
+    }
+
+    // What to do now, or what to do better after a recording that wasn't good.
+    component Advice: Text {
+        id: advice
+        property string problem: ""
+        property string hint: ""
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        text: readingController.recording ? "Read it aloud. It ends by itself when you stop." : advice.problem || advice.hint
+        visible: text.length > 0
+        wrapMode: Text.WordWrap
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontBody
+        color: advice.problem.length > 0 && !readingController.recording ? Theme.warning : Theme.textMuted
+    }
+
+    // A check that takes a moment.
+    component Working: RowLayout {
+        id: working
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: Theme.spaceXl
+        spacing: Theme.spaceSm
+        Spinner { running: working.visible }
+        Text {
+            textFormat: Text.PlainText
+            text: readingController.stage || "Listening to the last sentence..."
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontBody
+            color: Theme.text
+        }
+    }
+
+    // Urdu in its own script or in Latin letters.
+    component ScriptChoice: SegmentedChoice {
+        compact: true
+        accessibleName: "Script"
+        options: [{ label: "اردو", code: "script" }, { label: "Roman", code: "roman" }]
+        value: page._roman ? "roman" : "script"
+        onActivated: code => page._roman = code === "roman"
     }
 
     // How loud the microphone hears the room or the reader.

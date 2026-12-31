@@ -7,13 +7,16 @@
 #
 # Every voice has a folder of its own: voice.json and sample.wav (48 kHz mono). A voice made with
 # the guided recording also keeps everything that was read, in reading.wav, for engines that learn
-# from more than a sample. voice_format.py says what is in them.
+# from more than a sample. A voice whose owner agreed to it being used outside the app has that sentence in
+# consent.wav (consent.py); without it the voice can't be exported or spoken for other programs.
+# voice_format.py says what is in the files.
 
 import logging
 import os
 import shutil
 import uuid
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Iterator, NamedTuple, Optional
 
@@ -21,8 +24,10 @@ import numpy as np
 import soundfile as sf
 
 from ccgen.core.audio import load_audio
+from ccgen.core.consent import NEEDED, ConsentQuestion, new_question
 from ccgen.core.voice_file import read_voice_file, unpack_sounds, write_voice_file
 from ccgen.core.voice_format import (
+    CONSENT_FILE,
     LIBRARY_PREFIX,
     READING_FILE,
     SAMPLE_FILE,
@@ -35,7 +40,7 @@ from ccgen.core.voice_format import (
 )
 from ccgen.engines.speech.base import ReferenceClip
 from ccgen.utils.app_dirs import saved_voices_dir
-from ccgen.utils.files import digest, file_stamp, read_json, replace_file, write_json
+from ccgen.utils.files import digest, file_stamp, read_json, replace_file, replacing, write_json
 
 _log = logging.getLogger(__name__)
 
@@ -45,6 +50,8 @@ MIN_SAMPLE_S = 3.0
 MAX_SAMPLE_S = 15.0
 SOURCES = ("microphone", "file", "project")
 _PEAK = 0.95
+# The sentence a voice's owner was asked to read, until they have read it.
+_QUESTION_FILE = "consent-question.json"
 # A voice's folder while it is written, so a half-written one is never taken for a voice.
 _UNFINISHED = ".new"
 # Below this peak a recording is taken for silence.
@@ -95,6 +102,51 @@ class VoiceLibrary:
         path = os.path.join(self.folder, voice.id, READING_FILE)
         return path if voice.sentences and os.path.isfile(path) else ""
 
+    def consent_question(self, key: str, language: str = "") -> ConsentQuestion:
+        """The sentence this voice's owner has to read, in the voice's language or the one named. It stays the
+        same until it was read or is asked for in another language, so a recording can be sent from elsewhere."""
+        voice = self.get(key)
+        path = os.path.join(self.folder, voice.id, _QUESTION_FILE)
+        try:
+            question = ConsentQuestion(**read_json(path))
+            if language in ("", question.language):
+                return question
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError) as error:
+            _log.warning("The consent sentence of %s can't be read, so a new one is made: %r", voice.id, error)
+        question = new_question(language or voice.language)
+        write_json(path, asdict(question))
+        return question
+
+    def give_consent(self, key: str, audio: np.ndarray, heard: str, similar: float) -> SavedVoice:
+        """Keep the recording (at SAMPLE_RATE) in which a voice's owner read their sentence."""
+        voice, question = self.get(key), self.consent_question(key)
+        folder = os.path.join(self.folder, voice.id)
+        with replacing(os.path.join(folder, CONSENT_FILE)) as pending:
+            sf.write(pending, audio, SAMPLE_RATE, subtype="PCM_16", format="WAV")
+        voice.consent = {"text": question.text, "heard": heard, "similar": round(float(similar), 3), "given": _now()}
+        self._update(voice)
+        os.remove(os.path.join(folder, _QUESTION_FILE))
+        return voice
+
+    def note_engine(self, key: str, engine: str) -> None:
+        """Remember that a voice engine speaks with a voice."""
+        voice = self.get(key)
+        if engine not in voice.engines:
+            voice.engines.append(engine)
+            try:
+                self._update(voice)
+            except OSError as error:
+                _log.warning("%s couldn't be added to the voice %s: %r", engine, voice.id, error)
+
+    def for_outside(self, key: str) -> SavedVoice:
+        """The voice, for use outside the app. Raises ValueError without its owner's spoken consent."""
+        voice = self.get(key)
+        if not voice.consent:
+            raise ValueError(NEEDED.format(name=voice.name))
+        return voice
+
     def fingerprint(self, voice: SavedVoice) -> str:
         """Changes when the voice's recording or its text changes."""
         return digest(voice.id, voice.text, file_stamp(self.sample_path(voice))[1:])
@@ -124,7 +176,7 @@ class VoiceLibrary:
             raise ValueError("No clear speech was heard in the recording. Use one where only this person speaks.")
         if audio.size < MIN_SAMPLE_S * rate:
             raise ValueError(f"The recording is too short. Use at least {MIN_SAMPLE_S:g} seconds of clear speech.")
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        now = _now()
         voice = SavedVoice(
             id=old.id if old else uuid.uuid4().hex[:12], name=name, language=language,
             text="".join(str(w["word"]) for w in words).strip(), seconds=round(audio.size / rate, 2),
@@ -143,14 +195,13 @@ class VoiceLibrary:
         """Give a saved voice another name."""
         voice = self.get(key)
         voice.name = self.checked_name(name, voice.id)
-        path = os.path.join(self.folder, voice.id, VOICE_FILE)
-        # What a newer version wrote about the voice stays.
-        write_json(path, {**read_json(path), **voice_data(voice)})
+        self._update(voice)
         return voice
 
     def export(self, key: str, path: str) -> None:
-        """Write a saved voice, with its recording, its words, and its permission, to one file."""
-        write_voice_file(os.path.join(self.folder, self.get(key).id), path)
+        """Write a saved voice, with its recording, its words, and its owner's consent, to one file. Raises
+        ValueError without that consent."""
+        write_voice_file(os.path.join(self.folder, self.for_outside(key).id), path)
 
     def add_file(self, path: str) -> SavedVoice:
         """Add the voice in a file that export() wrote. It keeps its id, so projects that name it find
@@ -206,11 +257,23 @@ class VoiceLibrary:
             shutil.rmtree(unfinished, ignore_errors=True)
             raise
 
+    def _update(self, voice: SavedVoice) -> None:
+        """Write what changed about a voice. What a newer version wrote about it stays."""
+        path = os.path.join(self.folder, voice.id, VOICE_FILE)
+        write_json(path, {**read_json(path), **voice_data(voice)})
+
     def _read(self, voice_id: str) -> SavedVoice:
         voice = read_voice(read_json(os.path.join(self.folder, voice_id, VOICE_FILE)))
         if voice.id != voice_id or not os.path.isfile(self.sample_path(voice)):
             raise ValueError("its files don't belong together")
+        if voice.consent and not os.path.isfile(os.path.join(self.folder, voice_id, CONSENT_FILE)):
+            voice.consent = {}  # without the recording nobody can hear that they agreed
         return voice
+
+
+def _now() -> str:
+    """The time as voice.json writes it."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def best_part(audio: np.ndarray, rate: int, segments: list[Any]) -> tuple[np.ndarray, list[dict[str, Any]]]:

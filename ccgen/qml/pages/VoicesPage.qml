@@ -35,6 +35,11 @@ Item {
         speakController.speakWith(key)
         page.view = "speak"
     }
+    function _export(key) {
+        exportPicker.key = key
+        exportPicker.currentFile = exportPicker.currentFolder + "/" + encodeURIComponent(voicesController.fileName(key))
+        exportPicker.open()
+    }
     onViewChanged: sound.stop()
     // The window's Ctrl+Enter.
     function start() { if (speakView.visible) speakView.start() }
@@ -71,10 +76,7 @@ Item {
     FileDialog {
         id: recordingPicker
         title: "Choose a recording of the voice"
-        nameFilters: [
-            "Video and audio (" + voicesController.acceptedExtensions.map(ext => "*." + ext).join(" ") + ")",
-            "All files (*)"
-        ]
+        nameFilters: [voicesController.recordingFilter, "All files (*)"]
         onAccepted: page._saveFile(selectedFile.toString())
     }
 
@@ -175,6 +177,7 @@ Item {
         anchors.fill: parent
         visible: guided.active && page.visible
         onRemoveRequested: (key, name) => { removeDialog.key = key; removeDialog.name = name; removeDialog.open() }
+        onExportRequested: key => page._export(key)
     }
 
     SegmentedChoice {
@@ -254,9 +257,9 @@ Item {
                     playing: page._playingKey === modelData.key
                     onPlayRequested: page._toggle(modelData.key)
                     onExportRequested: {
-                        exportPicker.key = modelData.key
-                        exportPicker.currentFile = exportPicker.currentFolder + "/" + encodeURIComponent(voicesController.fileName(modelData.key))
-                        exportPicker.open()
+                        sound.stop()
+                        if (modelData.consent) page._export(modelData.key)
+                        else guided.askConsent(modelData.key, modelData.name)
                     }
                     onRenameRequested: { renameDialog.key = modelData.key; renameDialog.name = modelData.name; renameDialog.open() }
                     onRemoveRequested: { removeDialog.key = modelData.key; removeDialog.name = modelData.name; removeDialog.open() }

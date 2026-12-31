@@ -134,14 +134,14 @@ def _line_error(transcript: str, text: str, language: str) -> float:
     heard = normalize(_LATIN_WORD.sub(" ", transcript), language).replace(" ", "")
     if not rest:
         return 0.0  # the line is all names: nothing left that can be checked
-    error = 1.0 - _common_length(heard, rest) / len(rest)
+    error = 1.0 - common_length(heard, rest) / len(rest)
     allowance = sum(len(name) for name in names) * 1.5
     if (len(heard) - len(rest) - allowance) / len(rest) > RUN_ON:
         error = max(error, FAILED_CER)
     return error
 
 
-def _common_length(a: str, b: str) -> int:
+def common_length(a: str, b: str) -> int:
     """Length of the longest common subsequence of two strings."""
     previous = [0] * (len(b) + 1)
     for ca in a:

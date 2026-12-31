@@ -1,7 +1,7 @@
 # voice_file.py - one saved voice as a file to keep or to take to another PC (docs/voice-format.md)
 #
 # A .ccvoice file is a ZIP of the voice's folder. It can come from anywhere, so everything in it is
-# checked before it joins the library, and only the three files the format names are ever written.
+# checked before it joins the library, and only the files the format names are ever written.
 
 import json
 import logging
@@ -15,6 +15,7 @@ from typing import Any
 import soundfile as sf
 
 from ccgen.core.voice_format import (
+    CONSENT_FILE,
     READING_FILE,
     SAMPLE_FILE,
     SAMPLE_RATE,
@@ -29,8 +30,8 @@ from ccgen.utils.files import read_json, replacing
 VOICE_EXT = ".ccvoice"
 _log = logging.getLogger(__name__)
 _MB = 1024 * 1024
-# Far more than any voice needs: 3 minutes for the sample, and half an hour for the reading.
-_LIMITS = {VOICE_FILE: 4 * _MB, SAMPLE_FILE: 18 * _MB, READING_FILE: 180 * _MB}
+# Far more than any voice needs: 3 minutes for the sample and the consent, and half an hour for the reading.
+_LIMITS = {VOICE_FILE: 4 * _MB, SAMPLE_FILE: 18 * _MB, CONSENT_FILE: 18 * _MB, READING_FILE: 180 * _MB}
 # What a file that isn't a voice, or that was cut off or changed, makes the readers raise.
 _DAMAGED = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, KeyError, ValueError, RuntimeError)
 
@@ -42,8 +43,9 @@ def write_voice_file(folder: str, path: str) -> None:
     with replacing(path) as pending, zipfile.ZipFile(pending, "w", strict_timestamps=False) as pack:
         pack.writestr(VOICE_FILE, json.dumps({**data, **voice_data(voice)}, ensure_ascii=False, indent=1))
         pack.write(os.path.join(folder, SAMPLE_FILE), SAMPLE_FILE)
-        if voice.sentences and os.path.isfile(os.path.join(folder, READING_FILE)):
-            pack.write(os.path.join(folder, READING_FILE), READING_FILE)
+        for name, said in ((READING_FILE, voice.sentences), (CONSENT_FILE, voice.consent)):
+            if said and os.path.isfile(os.path.join(folder, name)):
+                pack.write(os.path.join(folder, name), name)
 
 
 def read_voice_file(path: str) -> tuple[SavedVoice, dict[str, Any]]:
@@ -67,6 +69,10 @@ def unpack_sounds(path: str, voice: SavedVoice, folder: str) -> None:
                 _unpack(pack, READING_FILE, folder)
             else:
                 voice.sentences = []
+            if voice.consent and CONSENT_FILE in pack.namelist():
+                _unpack(pack, CONSENT_FILE, folder)
+            else:
+                voice.consent = {}
     except _DAMAGED as error:
         raise _damaged(path, error) from None
 

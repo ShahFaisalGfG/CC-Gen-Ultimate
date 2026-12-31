@@ -142,7 +142,10 @@ def _finish_filing(voices):
 def test_a_voice_is_exported_and_imported(voices, library, tmp_path):
     voice = _keep(library)
     voices.reload()
-    assert voices.fileName(voice.key) == "Amina.ccvoice"
+    assert not voices.has_consent(voice.key)
+    voice = library.give_consent(voice.key, np.zeros(48000, np.float32), "", 0.9)
+    voices.reload()
+    assert voices.has_consent(voice.key) and voices.fileName(voice.key) == "Amina.ccvoice"
     voices.exportTo(voice.key, QUrl.fromLocalFile(str(tmp_path / "Amina")).toString())
     assert voices.filing
     _finish_filing(voices)

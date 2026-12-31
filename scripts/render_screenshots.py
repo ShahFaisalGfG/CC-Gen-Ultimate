@@ -45,7 +45,7 @@ SETTLE_S = 0.5
 # Preferences' sections, as file-name parts, in the window's order.
 PREFERENCES = ("general", "dubbing", "subtitles", "performance", "advanced", "updates", "logs")
 # Every state rendered, in order; each is saved as <state><suffix>.png.
-STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "recording", "speak", "workflow", "about", "models",
+STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "recording", "consent", "speak", "workflow", "about", "models",
           *(f"preferences_{name}" for name in PREFERENCES))
 README = ROOT / "readme.md"
 README_SHOTS = ROOT / "screenshots"
@@ -222,6 +222,19 @@ class Renderer:
         self.reading._level = 0.6
         self.reading.startReading()
 
+    def add_consent(self) -> None:
+        """Show the sentence a voice's owner reads, after a recording that was cut short."""
+        from ccgen.core.recording_checks import INCOMPLETE
+
+        if not self.library.voices():
+            self.add_voices()
+        voice = self.library.voices()[0]
+        self.reading._microphone.start = lambda _code="": True  # type: ignore[method-assign]
+        self.reading.askConsent(voice.key, voice.name, "")
+        self.reading._level = 0.6
+        self.reading.startReading()
+        self.reading._on_consent(INCOMPLETE)
+
     def add_speech(self) -> None:
         """Show a text that was spoken, with files that stand in for its sentences."""
         text = ("Welcome to the workshop. Today we make a small glass bowl, from the first gather to the last polish.\n\n"
@@ -305,6 +318,12 @@ def _render_states(renderer: Renderer, wanted: list[str], out: Path, suffix: str
         renderer.run_js("mainWin.page = mainWin.voicesPage")
         renderer.add_reading()
         renderer.save(out / f"recording{suffix}.png")
+        renderer.reading.close()
+        renderer.run_js("mainWin.showHome()")
+    if "consent" in wanted:
+        renderer.run_js("mainWin.page = mainWin.voicesPage")
+        renderer.add_consent()
+        renderer.save(out / f"consent{suffix}.png")
         renderer.reading.close()
         renderer.run_js("mainWin.showHome()")
     if "speak" in wanted:

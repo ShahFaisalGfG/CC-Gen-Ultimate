@@ -14,6 +14,7 @@ FORMAT = 1
 VOICE_FILE = "voice.json"
 SAMPLE_FILE = "sample.wav"
 READING_FILE = "reading.wav"
+CONSENT_FILE = "consent.wav"
 SAMPLE_RATE = DubbingDefaults.TRACK_RATE
 VOICE_ID = re.compile(r"[0-9a-f]{12}")
 
@@ -43,6 +44,11 @@ class SavedVoice:
     words: list[dict[str, Any]] = field(default_factory=list)
     # The sentences in reading.wav, each with its text, start, and end (none without a reading).
     sentences: list[dict[str, Any]] = field(default_factory=list)
+    # The person's own words in consent.wav that the voice may be used outside the app: what they read
+    # (`text`), what was `heard`, how `similar` the two recordings are, and when it was `given`.
+    consent: dict[str, Any] = field(default_factory=dict)
+    # The voice engines that spoke with this voice, for what their speech may be used for.
+    engines: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -80,6 +86,12 @@ def read_voice(data: Any) -> SavedVoice:
         raise ValueError("voice.json has no length")
     _check_timed(given.get("words", []), "word")
     _check_timed(given.get("sentences", []), "text")
+    consent = given.get("consent", {})
+    if not isinstance(consent, dict) or consent and not all(isinstance(consent.get(k), str) for k in ("text", "given")):
+        raise ValueError("voice.json has a consent without its text or its time")
+    engines = given.get("engines", [])
+    if not isinstance(engines, list) or not all(isinstance(engine, str) for engine in engines):
+        raise ValueError("voice.json has an engine without a name")
     return SavedVoice(**given)
 
 
@@ -96,5 +108,5 @@ def _is_time(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
 
 
-__all__ = ["FORMAT", "LIBRARY_PREFIX", "NewerFormat", "READING_FILE", "SAMPLE_FILE", "SAMPLE_RATE", "SavedVoice",
+__all__ = ["CONSENT_FILE", "FORMAT", "LIBRARY_PREFIX", "NewerFormat", "READING_FILE", "SAMPLE_FILE", "SAMPLE_RATE", "SavedVoice",
            "VOICE_FILE", "VOICE_ID", "read_voice", "voice_data"]

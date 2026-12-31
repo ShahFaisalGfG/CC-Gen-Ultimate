@@ -385,7 +385,7 @@ def _project_options(parser: argparse.ArgumentParser, left_out: str = "the saved
 
 
 def _voices_parser(commands: Any) -> None:
-    voices = commands.add_parser("voices", help="list, hear, save, export, import, rename, or delete voices",
+    voices = commands.add_parser("voices", help="list, hear, save, export, import, rename, or delete voices, and record consent",
                                  description="The voices the user saved, and the stock voices, as on the app's Voices "
                                              "page.")
     actions = voices.add_subparsers(dest="voices_action", required=True, metavar="ACTION")
@@ -408,6 +408,16 @@ def _voices_parser(commands: Any) -> None:
     rename.add_argument("voice", metavar="VOICE")
     rename.add_argument("name", metavar="NAME")
     _json_option(rename)
+    consent = actions.add_parser(
+        "consent", help="show or check the sentence a person reads so their voice can be used outside the app",
+        description="Export and speak need the spoken consent of the person whose voice it is. Without --recording this "
+                    "shows the sentence they read aloud, which ends with a one-time code; with it, their recording is "
+                    "checked and kept with the voice.")
+    consent.add_argument("voice", metavar="VOICE")
+    consent.add_argument("--language", choices=[code for _, code in DubbingDefaults.LANGUAGES], metavar="LANG",
+                         help="show the sentence in this language (default: the voice's own)")
+    consent.add_argument("--recording", metavar="FILE", help="audio or video in which the person reads the sentence")
+    _run_options(consent, lines=False)
     export = actions.add_parser("export", help="save one voice as a file, for a backup or another PC")
     export.add_argument("voice", metavar="VOICE")
     export.add_argument("--out", required=True, metavar="FILE", help="the .ccvoice file to write")

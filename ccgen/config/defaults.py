@@ -132,6 +132,11 @@ class ModelRepos:
     SPEAKER_VECTORS_REVISION = "feb593a6c23c1cc3d9510425c29b0a14d2b07b1e"
     SPEAKER_VECTORS_FILES = ("config.json", "preprocessor_config.json", "pytorch_model.bin")
     SPEAKER_VECTORS_SIZE_BYTES = 404_606_000
+    # Tells whether the person who agrees to a voice's use outside the app is the one it came from.
+    VOICE_PRINT = "Wespeaker/wespeaker-voxceleb-resnet34-LM"
+    VOICE_PRINT_REVISION = "f0c48c298fd835726c27956a5d617bad7115627e"
+    VOICE_PRINT_FILES = ("voxceleb_resnet34_LM.onnx",)
+    VOICE_PRINT_SIZE_BYTES = 26_530_309
     # Bandit v2's speech head, which finds the voices in a soundtrack so the rest can be kept.
     SEPARATOR = "rostrumstudios/bandit-v2"
     SEPARATOR_REVISION = "45ebc82c605dd67b730a357ff0917cf1add6e2a6"

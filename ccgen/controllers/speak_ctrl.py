@@ -72,6 +72,7 @@ class SpeakController(QObject):
         self._sentences: list[dict[str, Any]] = []
         self._complete = False
         self._warnings: list[str] = []
+        self._use_note = ""
         # How often another try was asked for, by sentence.
         self._tries: dict[str, int] = {}
         self._choose_voice()
@@ -227,6 +228,11 @@ class SpeakController(QObject):
         """What to know about the speech."""
         return self._warnings
 
+    @Property(str, notify=spokenChanged)
+    def useNote(self) -> str:
+        """What the speech may not be used for ("" when any use is allowed)."""
+        return self._use_note if self._complete else ""
+
     @Property(bool, notify=draftChanged)
     def changed(self) -> bool:
         """True when the text or the voice is no longer what was spoken."""
@@ -243,7 +249,9 @@ class SpeakController(QObject):
 
     def _on_finished(self, event: dict[str, Any]) -> None:
         if event.get("success"):
-            self._sentences = [_sentence(**s) for s in (event.get("report") or {}).get("sentences") or []]
+            report = event.get("report") or {}
+            self._sentences = [_sentence(**s) for s in report.get("sentences") or []]
+            self._use_note = str(report.get("use_note") or "")
             self._complete = True
             self._warnings = [str(warning) for warning in event.get("warnings") or []]
         elif not event.get("cancelled"):
@@ -305,6 +313,7 @@ class SpeakController(QObject):
             write_json(self._draft_file, {
                 **self._draft(), "chosen": self._language_chosen, "spoken_from": self._spoken_from,
                 "sentences": self._sentences, "complete": self._complete, "warnings": self._warnings, "tries": self._tries,
+                "use_note": self._use_note,
             })
         except OSError as error:
             _log.warning("The text to speak couldn't be kept: %r", error)
@@ -317,7 +326,7 @@ class SpeakController(QObject):
             self._text, self._language = str(kept["text"]), str(kept["language"])
             self._voice, self._language_chosen = str(kept["voice"]), bool(kept["chosen"])
             self._spoken_from, self._tries = dict(kept["spoken_from"]), dict(kept["tries"])
-            self._warnings = list(kept["warnings"])
+            self._warnings, self._use_note = list(kept["warnings"]), str(kept.get("use_note") or "")
         except FileNotFoundError:
             return
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:

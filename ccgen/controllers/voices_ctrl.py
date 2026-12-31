@@ -12,6 +12,7 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from ccgen.config.capabilities import language_name
 from ccgen.config.defaults import DubbingDefaults
+from ccgen.config.licences import non_commercial_note
 from ccgen.config.voices import (
     ENGINE_LABELS,
     ENGINE_PIPER,
@@ -89,6 +90,10 @@ class VoicesController(QObject):
         """The language a saved voice was recorded in ("" for a voice that is gone)."""
         return next((v["code"] for v in self._saved if v["key"] == key), "")
 
+    def has_consent(self, key: str) -> bool:
+        """True when a saved voice's owner agreed aloud to its use outside the app."""
+        return any(v["consent"] for v in self._saved if v["key"] == key)
+
     @Slot(str, str, bool, result=list)
     def choices(self, goal: str, language: str, for_speaker: bool) -> list:
         """The voices to offer for a goal: automatic ones, the user's own, then the language's stock
@@ -126,10 +131,10 @@ class VoicesController(QObject):
 
     # ── Saving a voice ───────────────────────────────────────────────────────
 
-    @Property(list, constant=True)
-    def acceptedExtensions(self) -> list:
-        """File extensions a voice can be taken from, without dots, for the file picker."""
-        return sorted(ext.lstrip(".") for ext in MEDIA_EXTS)
+    @Property(str, constant=True)
+    def recordingFilter(self) -> str:
+        """The files a voice can be taken from, for a file picker."""
+        return f"Video and audio ({' '.join(f'*{ext}' for ext in sorted(MEDIA_EXTS))})"
 
     @Slot(str, str, result=str)
     def nameProblem(self, name: str, key: str) -> str:
@@ -185,7 +190,7 @@ class VoicesController(QObject):
 
     @Slot(str, str)
     def exportTo(self, key: str, url: str) -> None:
-        """Save one voice, with its recording, words, and permission, as the file the user chose."""
+        """Save one voice, with its recording, words, and consent, as the file the user chose."""
         path = to_local_path(url)
         if not path.lower().endswith(VOICE_EXT):
             path += VOICE_EXT
@@ -193,7 +198,9 @@ class VoicesController(QObject):
 
         def write() -> str:
             self.library.export(key, path)
-            return f"{name} is saved as {os.path.basename(path)}. Whoever has the file can speak with this voice."
+            note = non_commercial_note(self.library.get(key).engines)
+            return " ".join(filter(None, [f"{name} is saved as {os.path.basename(path)}. Whoever has the file can speak "
+                                          "with this voice.", note]))
 
         self._start_filing(FileWork(write, path))
 
@@ -299,7 +306,7 @@ class VoicesController(QObject):
     def _read_saved(self) -> list[dict[str, Any]]:
         return [
             {"key": v.key, "name": v.name, "code": v.language, "language": language_name(v.language), "seconds": v.seconds,
-             "path": self.library.sample_path(v), "text": v.text}
+             "path": self.library.sample_path(v), "text": v.text, "consent": bool(v.consent)}
             for v in self.library.voices()
         ]
 

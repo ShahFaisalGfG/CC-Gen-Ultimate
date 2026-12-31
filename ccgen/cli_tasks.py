@@ -249,6 +249,7 @@ def _run_bodies(
     clear_leftovers()  # someone who never opens the window has only these runs to do it
     done = failed = skipped = 0
     written: list[str] = []
+    use_notes: set[str] = set()
     started = time.monotonic()
     waiting = iter(bodies)
     for index in itertools.count(1):
@@ -278,10 +279,18 @@ def _run_bodies(
             return _finish(console, EXIT_STOPPED, done, failed, skipped, written, started, stopped=True)
         for warning in result.warnings:
             _warn(console, path, warning)
-        if result.success:
+        if result.success and result.report.get("problem"):  # a recording that isn't what it should be
+            failed += 1
+            _report_error(console, path, KIND_INVALID, result.report["problem"], result.report.get("heard", ""))
+        elif result.success:
             done += 1
-            if console.json and "sentences" in result.report:
-                _emit_speech(console, path, result)
+            if "sentences" in result.report:
+                note = result.report["use_note"]
+                if note and note not in use_notes:  # once, not with every line
+                    use_notes.add(note)
+                    console.note("use", note, use=result.report["use"], message=note)
+                if console.json:
+                    _emit_speech(console, path, result)
             for output in result.output_files:
                 written.append(output)
                 language = result.output_languages.get(output, "")
@@ -312,6 +321,7 @@ def _emit_speech(console: Console, name: str, result: TaskResult) -> None:
     sentences = [{key: value for key, value in sentence.items() if key != "file"} for sentence in result.report["sentences"]]
     last = sentences[-1]
     console.emit("speech", input=name, path=result.output_files[0], unclear=result.report["unclear"],
+                 use=result.report["use"],
                  seconds=round(last["start"] + last["seconds"], 3),
                  sentences=[{**s, "start": round(s["start"], 3), "seconds": round(s["seconds"], 3)} for s in sentences])
 

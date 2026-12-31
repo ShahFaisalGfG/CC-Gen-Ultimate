@@ -14,7 +14,7 @@ from typing import Any, Callable, Iterator, NamedTuple, Optional
 
 from ccgen.api.schemas.job import parse_task_config
 from ccgen.cli import EXISTING, Console, UsageError, chosen_options
-from ccgen.cli_studio import voice_choice
+from ccgen.cli_studio import outside_voice, voice_choice
 from ccgen.cli_tasks import Unusable, accept_terms, refuse_licence, run_bodies
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.config.voices import voice_by_key
@@ -48,6 +48,8 @@ def run_speak(args: argparse.Namespace, settings: dict[str, Any], console: Conso
     voice = voice_choice(args.voice)
     if voice in (DubbingDefaults.VOICE_AUTO, DubbingDefaults.VOICE_ORIGINAL):
         raise UsageError("A text has no original speaker. Use stock, a saved voice, or a voice's key.")
+    if voice.startswith(LIBRARY_PREFIX):
+        outside_voice(voice)
     language = args.speech_language or _language_of(voice, " ".join(line.text for line in lines))
 
     def body_of(line: _Line) -> dict[str, Any]:

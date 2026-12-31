@@ -71,6 +71,7 @@ Models are not bundled. Each downloads from its original host when first needed 
 | [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) (k2-fsa) | Creative Commons Attribution-NonCommercial (CC-BY-NC), because of its training data: non-commercial use of the model and the audio it creates. The app asks you to accept it before the first download. |
 | OmniVoice's audio codec (Higgs Audio V2 tokenizer, Boson AI; downloaded with OmniVoice) | Boson Higgs Audio 2 Community License, based on the Meta Llama 3 Community License; its full text downloads with the model (`audio_tokenizer/LICENSE`). See the attribution below. |
 | [WavLM Base Plus SV](https://huggingface.co/microsoft/wavlm-base-plus-sv) (Microsoft; tells speakers apart) | [CC-BY-SA-3.0](https://github.com/microsoft/UniSpeech/blob/main/LICENSE) |
+| [WeSpeaker ResNet34-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM) (WeSpeaker; compares two people's voices for the consent to use a voice outside the app) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Bandit v2](https://huggingface.co/rostrumstudios/bandit-v2), speech model (Karn N. Watcharasupat, Chih-Wei Wu, and Iroro Orife; separates voices from music and effects) | [CC-BY-SA-4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | [ZONOS3-Mini](https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF) (Zyphra) | Apache-2.0 |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) (the program that runs ZONOS3-Mini; downloaded with it) | MIT; the licences of the libraries in it are kept beside it |

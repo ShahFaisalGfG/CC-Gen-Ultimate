@@ -55,7 +55,7 @@ def _finish(control, tmp_path, *texts, **more):
     api = control._runner_api
     rows = [_sentence(tmp_path / "speaking" / "takes", number, text) for number, text in enumerate(texts)]
     sf.write(tmp_path / "speaking" / "speech.wav", np.zeros(48000, dtype=np.int16), 48000)
-    api.send(f"job{len(api.jobs())}", {"event": "finished", "success": True, "error": "", "report": {"sentences": rows}, **more})
+    api.send(f"job{len(api.jobs())}", {"event": "finished", "success": True, "error": "", "report": {"sentences": rows, "use_note": "Not for sale."}, **more})
     return rows
 
 
@@ -134,6 +134,7 @@ def test_sentences_come_in_and_one_is_said_again(make, tmp_path):
     assert [bool(s["url"]) for s in control.sentences] == [True, False] and control.soundUrl == ""
     _finish(control, tmp_path, *texts, warnings=["Listen to it."])
     assert control.soundUrl.endswith("speech.wav") and control.warnings == ["Listen to it."] and not control.busy
+    assert control.useNote == "Not for sale."
 
     control.sayAgain(1, _SETTINGS)
     assert control._runner_api.jobs()[1]["tries"] == [0, 1]
@@ -169,6 +170,7 @@ def test_the_text_and_its_speech_are_there_after_a_restart(make, tmp_path):
     again = make()
     assert again.text == _ENGLISH and [s["file"] for s in again.sentences] == [r["file"] for r in rows]
     assert again.soundUrl and not again.changed
+    assert again.useNote == "Not for sale."
     again.clear()
     assert again.text == "" and again.sentences == [] and not (tmp_path / "speaking").exists()
     assert make().text == ""

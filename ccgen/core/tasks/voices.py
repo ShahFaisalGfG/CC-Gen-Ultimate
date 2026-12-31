@@ -1,20 +1,22 @@
-# voices.py - save a voice to the user's library, hear whether a sentence was read as written, and
-# speak a text with any voice
+# voices.py - save a voice to the user's library, hear whether a sentence was read as written and whether
+# its owner agrees to its use elsewhere, and speak a text with any voice
 
 import logging
 import os
 from dataclasses import asdict
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import soundfile as sf
 
 from ccgen.config.defaults import AUTO, ComputeDefaults, DubbingDefaults
+from ccgen.config.licences import use_note, use_of
 from ccgen.config.profiles import dub_engine, whisper_model
 from ccgen.config.reading_texts import SAMPLE_TEXTS
 from ccgen.config.voices import ENGINE_LABELS, voice_by_key
 from ccgen.core import Segment
 from ccgen.core.audio import audio_parts, load_audio
+from ccgen.core.consent import LONGEST_S, OTHER_VOICE, consent_problem
 from ccgen.core.cues import text_sentences
 from ccgen.core.guided_reading import GuidedReading, timed_words
 from ccgen.core.muxing import write_sound
@@ -22,6 +24,7 @@ from ccgen.core.projects import ProjectStore, cues_of
 from ccgen.core.recording_checks import (
     FILE_NOTES,
     TWO_VOICES,
+    sentence_problem,
     sound_problem,
     speech_seconds,
     speech_span,
@@ -30,7 +33,13 @@ from ccgen.core.recording_checks import (
 from ccgen.core.speakers import assign_speakers, reference_clips
 from ccgen.core.takes import TakeStore
 from ccgen.core.tasks.base import RunContext, Task, TaskResult
-from ccgen.core.tasks.configs import CheckReadingConfig, SaveVoiceConfig, SpeakConfig, VoiceSampleConfig
+from ccgen.core.tasks.configs import (
+    CheckConsentConfig,
+    CheckReadingConfig,
+    SaveVoiceConfig,
+    SpeakConfig,
+    VoiceSampleConfig,
+)
 from ccgen.core.tasks.dubber import Dubber, DubSettings, Source, dub_stage_seconds, work_folder
 from ccgen.core.tasks.outputs import place
 from ccgen.core.voice_library import SAMPLE_RATE, VoiceLibrary, best_part
@@ -39,7 +48,7 @@ from ccgen.engines.captions import create_engine as create_caption_engine
 from ccgen.engines.speech import create_engine
 from ccgen.engines.speech.base import REFERENCE_RATE
 from ccgen.engines.speech.line_check import CHECK_TRANSCRIBER, character_error_rate, load_transcriber
-from ccgen.engines.speech.voice_files import speaker_vectors_cached
+from ccgen.engines.speech.voice_files import ensure_voice_print, speaker_vectors_cached, voice_print_cached
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.files import replacing
 
@@ -212,9 +221,8 @@ class CheckReadingTask(Task[CheckReadingConfig]):
         config = self.config
         ctx.begin("transcribe", "Listening to the sentence...")
         sound = load_audio(config.input_path, _HEARING_RATE)
-        segments = load_transcriber(CHECK_TRANSCRIBER).transcribe(sound, language=config.language, vad_filter=False)
+        heard, segments = _heard(sound, config.language)
         ctx.check_cancelled()
-        heard = " ".join(segment["text"].strip() for segment in segments)
         words = [word for segment in segments for word in segment.get("words") or []]
         start, end = speech_span(sound, _HEARING_RATE)
         problem = words_problem(heard, config.text, config.language, speech_seconds(sound, _HEARING_RATE))
@@ -223,6 +231,53 @@ class CheckReadingTask(Task[CheckReadingConfig]):
             "problem": problem, "error": round(character_error_rate(heard, config.text, config.language), 3),
             "words": timed_words(words, config.text, config.language, (start / _HEARING_RATE, end / _HEARING_RATE)),
         })
+
+
+def _heard(sound: np.ndarray, language: str) -> tuple[str, list[Any]]:
+    """The words of a sentence read aloud, as one text and with their times."""
+    segments = load_transcriber(CHECK_TRANSCRIBER).transcribe(sound, language=language, vad_filter=False)
+    return " ".join(segment["text"].strip() for segment in segments), segments
+
+
+class CheckConsentTask(Task[CheckConsentConfig]):
+    """Hear a voice's owner agree to its use outside the app: the sentence, its code, and that it is them."""
+
+    @property
+    def stages(self) -> list[str]:
+        """Listening is all there is to do."""
+        return ["transcribe"]
+
+    def _run(self, ctx: RunContext) -> TaskResult:
+        config = self.config
+        from ccgen.engines.speech.voice_print import SAME_PERSON
+
+        library = VoiceLibrary(config.library or None)
+        question = library.consent_question(config.voice)
+        ctx.begin("transcribe", "Listening to the sentence...")
+        audio = load_audio(config.input_path, SAMPLE_RATE)
+        problem, heard, similar = sentence_problem(audio, SAMPLE_RATE, LONGEST_S), "", 0.0
+        if not problem:
+            heard, _ = _heard(load_audio(config.input_path, _HEARING_RATE), question.language)
+            problem = consent_problem(heard, question, speech_seconds(audio, SAMPLE_RATE))
+        if not problem:
+            similar = self._similar(audio, library, ctx)
+            problem = "" if similar >= SAME_PERSON else OTHER_VOICE
+        ctx.check_cancelled()
+        _log.info("Consent for %s: %s (similarity %.3f)", config.voice, problem or "given", similar)
+        if not problem:
+            library.give_consent(config.voice, audio, heard, similar)
+        return TaskResult(success=True, input_path=config.input_path, report={"problem": problem, "heard": heard})
+
+    def _similar(self, audio: np.ndarray, library: VoiceLibrary, ctx: RunContext) -> float:
+        """How much the recording sounds like the saved voice, 1 for the same."""
+        from ccgen.engines.speech.voice_print import similarity
+
+        if not voice_print_cached():
+            ctx.status("Downloading the model that compares voices...")
+            ensure_voice_print(ctx.progress)
+        ctx.status("Comparing the voices...")
+        saved = load_audio(library.sample_path(library.get(self.config.voice)), SAMPLE_RATE)
+        return similarity(audio, saved, SAMPLE_RATE)
 
 
 class SpeakTask(Task[SpeakConfig]):
@@ -278,5 +333,6 @@ class SpeakTask(Task[SpeakConfig]):
         return TaskResult(
             success=True, input_path=config.input_path, output_files=[output],
             detected_language=config.language, output_languages={output: config.language},
-            report={"unclear": bool(unclear), "sentences": [asdict(sentence) for sentence in sentences]},
+            report={"unclear": bool(unclear), "sentences": [asdict(sentence) for sentence in sentences],
+                    "use": use_of(self._dubber.voice), "use_note": use_note(self._dubber.voice)},
         )

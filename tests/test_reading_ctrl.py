@@ -194,6 +194,74 @@ def test_a_saved_voice_from_a_file_is_compared_too(reader, tmp_path):
     assert (reader.api.jobs()[0]["language"], reader.api.jobs()[0]["mode"]) == ("ur", "zonos")
 
 
+@pytest.fixture
+def asked(reader, tmp_path):
+    """The owner of a saved voice is to agree to its use elsewhere."""
+    library = VoiceLibrary(str(tmp_path / "voices"))
+    voice = library.save("Bilal", np.full(4 * _RATE, 0.3, np.float32), _RATE, [{"word": " a", "start": 0.0, "end": 3.9}],
+                         "ur", "file", True)
+    reader.control._voices.reload()
+    reader.control.askConsent(voice.key, "Bilal", "")
+    assert reader.control.step == "room"
+    reader.hear(3.0, 0)
+    assert reader.control.step == "consent" and not reader.control.agreed
+    reader.library, reader.voice = library, voice
+    return reader
+
+
+def test_the_owner_agrees_to_use_outside_the_app(asked):
+    control, question = asked.control, asked.library.consent_question(asked.voice.key)
+    assert (control.consent["text"], control.consent["roman"]) == (question.text, question.roman)
+    asked.read(seconds=8.0)
+    job = asked.api.jobs()[-1]
+    assert (job["task"], job["voice"]) == ("check_consent", asked.voice.key) and os.path.isfile(job["input_path"])
+    asked.finish(report={"problem": "Another voice."})
+    assert control.consent["problem"] == "Another voice." and not control.agreed and control._microphone.open
+    asked.read(seconds=8.0)
+    assert control.consent["problem"] == ""
+    asked.library.give_consent(asked.voice.key, np.zeros(48000, np.float32), "", 0.9)
+    asked.finish(report={"problem": ""})
+    assert control.agreed and not control._microphone.open and not os.path.exists(job["input_path"])
+    control.toggleRecording()
+    assert not control.recording
+    assert not control.leaveConsent()
+
+
+def test_the_consent_can_be_read_in_another_language(asked):
+    asked.control.setConsentLanguage("en")
+    assert asked.control.consent["language"] == "en" and asked.control.consent["text"].startswith("I agree")
+
+
+def test_a_consent_that_sounds_bad_or_fails_can_be_read_again(asked):
+    asked.read(loud=0.01)
+    assert asked.control.consent["problem"] and asked.api.jobs() == []
+    asked.read()
+    asked.api.send("job1", {"event": "finished", "success": False, "error": "No space left on device"})
+    assert asked.said and asked.control.step == "consent"
+    asked.read()
+    assert len(asked.api.jobs()) == 2
+
+
+def test_the_consent_can_come_as_a_file(asked, tmp_path):
+    asked.control.consentFromFile((tmp_path / "missing.wav").as_uri())
+    assert asked.said == ["Choose a video or audio file."] and asked.api.jobs() == []
+    (tmp_path / "sent.m4a").write_bytes(b"x")
+    asked.control.consentFromFile((tmp_path / "sent.m4a").as_uri())
+    assert os.path.samefile(asked.api.jobs()[0]["input_path"], tmp_path / "sent.m4a")
+    asked.finish(report={"problem": "Another voice."})
+    assert (tmp_path / "sent.m4a").exists()
+
+
+def test_the_comparison_comes_back_after_the_consent(started, tmp_path):
+    _, voice = _save(started, tmp_path)
+    control = started.control
+    control.askConsent(voice.key, "Amina", "")
+    started.hear(3.0, 0)
+    assert control.step == "consent"
+    assert control.leaveConsent() and control.step == "compare" and control.canImprove and control.consent == {}
+    assert not control._microphone.open
+
+
 def test_the_licence_is_asked_for_before_the_clone_speaks(reader, tmp_path):
     test_a_saved_voice_from_a_file_is_compared_too(reader, tmp_path)
     needs = reader.control.cloneNeeds({"dubbing": {"mode": "omnivoice"}, "performance": {"profile": "balanced"}})

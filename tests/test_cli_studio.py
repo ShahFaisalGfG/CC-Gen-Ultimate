@@ -273,17 +273,57 @@ def test_a_voice_is_saved_from_a_recording_or_a_project_s_speaker(dub, monkeypat
     assert (made[0].project, made[0].speaker, made[0].source) == (dub.id, 1, "project")
 
 
+def test_the_consent_is_shown_then_checked(ali, tmp_path, monkeypatch, capsys):
+    code, [shown] = ccgen(capsys, "voices", "consent", "ali")
+    assert code == cli.EXIT_OK and (shown["consent"], shown["language"]) == (False, "en")
+    assert shown["text"] == VoiceLibrary().consent_question(ali.key).text
+    problem = ["Another voice."]
+
+    class Checking:
+        stages, stage, step, cancelled = ["transcribe"], "transcribe", 0, False
+
+        def __init__(self, config):
+            assert (config.task, config.voice) == ("check_consent", ali.key)
+
+        def prepare(self, *_callbacks):
+            pass
+
+        def run(self, *_callbacks):
+            if not problem[0]:
+                VoiceLibrary().give_consent(ali.key, np.zeros(48000, np.float32), "", 0.9)
+            return TaskResult(success=True, input_path="said.wav", report={"problem": problem[0], "heard": "Hello."})
+
+    monkeypatch.setattr("ccgen.core.tasks.registry.create_task", Checking)
+    code, events = ccgen(capsys, "voices", "consent", "Ali", "--recording", str(tmp_path / "said.wav"))
+    failed = next(e for e in events if e["event"] == "error")
+    assert code == cli.EXIT_FAILED and (failed["message"], failed["detail"]) == ("Another voice.", "Hello.")
+    assert not any(e["event"] == "consent" for e in events)
+    problem[0] = ""
+    code, events = ccgen(capsys, "voices", "consent", "Ali", "--recording", str(tmp_path / "said.wav"))
+    assert code == cli.EXIT_OK and next(e for e in events if e["event"] == "consent")["key"] == ali.key
+
+
 def test_a_voice_goes_to_a_file_and_back(tmp_path, capsys):
     sound = 0.3 * np.sin(np.arange(4 * 24000) * 0.05).astype(np.float32)
     voice = VoiceLibrary().save("Ali", sound, 24000, [{"word": " Hi.", "start": 0.0, "end": 1.0}], "en", "file", True)
+    assert ccgen(capsys, "voices", "list", "--saved")[1][0]["saved"][0]["consent"] is False
+    code, [refused] = ccgen(capsys, "voices", "export", "ali", "--out", str(tmp_path / "ali"))
+    assert code == cli.EXIT_INVALID and "ccgen voices consent" in refused["error"]
+    VoiceLibrary().give_consent(voice.key, sound, "", 0.9)
     file = tmp_path / "ali.ccvoice"
     code, [made] = ccgen(capsys, "voices", "export", "ali", "--out", str(tmp_path / "ali"))
-    assert code == cli.EXIT_OK and made == {"ok": True, "key": voice.key, "name": "Ali", "path": str(file)}
+    assert code == cli.EXIT_OK and made == {"ok": True, "key": voice.key, "name": "Ali", "path": str(file),
+                                            "engines": [], "note": ""}
+    VoiceLibrary().note_engine(voice.key, "zonos")
+    assert ccgen(capsys, "voices", "export", "ali", "--out", str(file), "--replace")[1][0]["note"] == ""
+    VoiceLibrary().note_engine(voice.key, "omnivoice")
+    [noted] = ccgen(capsys, "voices", "export", "ali", "--out", str(file), "--replace")[1]
+    assert noted["engines"] == ["zonos", "omnivoice"] and noted["note"].startswith("Speech made with OmniVoice is for non-")
     assert ccgen(capsys, "voices", "export", "Ali", "--out", str(file))[0] == cli.EXIT_INVALID
     assert ccgen(capsys, "voices", "export", "Ali", "--out", str(file), "--replace")[0] == cli.EXIT_OK
 
     [listed] = ccgen(capsys, "voices", "list", "--saved")[1][0]["saved"]
-    assert listed["fingerprint"] == VoiceLibrary().fingerprint(voice)
+    assert listed["fingerprint"] == VoiceLibrary().fingerprint(voice) and listed["consent"] is True
 
     code, [again] = ccgen(capsys, "voices", "import", str(file))
     assert code == cli.EXIT_FAILED and "You already have this voice" in again["failed"][0]["error"]

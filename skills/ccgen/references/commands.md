@@ -5,7 +5,7 @@ ccgen generate|translate|transliterate|dub INPUT... [options]
 ccgen workflow INPUT... (--steps FILE | --preset NAME) [options]
 ccgen workflow --list
 ccgen projects {list,show,new,run,edit,export,delete} [options]
-ccgen voices {list,sample,save,rename,delete} [options]
+ccgen voices {list,sample,save,consent,export,import,rename,delete} [options]
 ccgen models {list,download,delete} [options]
 ccgen options [--json]
 ccgen hardware [--json]
@@ -172,11 +172,13 @@ A project that is running, here or in the app, can't be edited, run, or deleted 
 | `ccgen voices save RECORDING --name NAME --permission` | Save a voice from an audio or video file where a person speaks for 3 seconds or longer; of several people, the one who speaks most |
 | `ccgen voices save --project ID --speaker N --name NAME --permission` | Save a voice from a speaker of a project |
 | `ccgen voices rename VOICE NAME` | Give a saved voice another name |
-| `ccgen voices export VOICE --out FILE [--replace]` | Save one voice, with its recording, words, and permission, as a `.ccvoice` file |
+| `ccgen voices consent VOICE [--language LANG]` | Show the sentence the person has to read aloud before their voice can be exported or used by `ccgen speak`. It ends with a one-time code. `--language` shows it in a language the person reads |
+| `ccgen voices consent VOICE --recording FILE` | Check their recording of it: the words, the code, and that it is the same person. A recording that isn't good gives an `error` that says what to do |
+| `ccgen voices export VOICE --out FILE [--replace]` | Save one voice, with its recording, words, and consent, as a `.ccvoice` file |
 | `ccgen voices import FILE...` | Add the voices in `.ccvoice` files; one that is already there or damaged is reported and the others are added |
 | `ccgen voices delete VOICE...` | Delete saved voices and their recordings |
 
-`--permission` says the person agreed to their voice being used; ask the user first.
+`--permission` says the person agreed to their voice being used; ask the user first. Dubs and projects need no more than that; `voices export` and `speak` also need the spoken consent.
 
 ## speak
 
@@ -190,7 +192,7 @@ A project that is running, here or in the app, can't be edited, run, or deleted 
 | `--out FILE` | The WAV or MP3 file to write (with a text or `--text-file`) |
 | `--output-dir FOLDER` | With `--lines`: where the files go; they are called `001.wav`, `002.wav`, ... unless the JSON names them |
 | `--format wav\|mp3` | With `--lines`: the format of files without an extension (default: `wav`) |
-| `--voice VOICE` | A saved voice's name, a key from `voices list`, or `stock`, the language's best ready-made voice (default: `stock`) |
+| `--voice VOICE` | A saved voice's name (one with consent, see `voices consent`), a key from `voices list`, or `stock`, the language's best ready-made voice (default: `stock`) |
 | `--to LANG` | The language to speak (default: the voice's own, or for `stock` the text's) |
 | `--voices auto\|omnivoice\|zonos\|xtts` | What speaks with a saved voice: `zonos` for any use, the others for non-commercial use (default: the saved setting) |
 | `--quality full\|fast\|auto`, `--cpu`, `--profile`, `--existing`, `--accept-terms` | As for `dub` |

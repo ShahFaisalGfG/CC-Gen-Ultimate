@@ -48,6 +48,8 @@ def _check_lazy_modules() -> None:
     from transformers import MarianMTModel  # noqa: F401 - loaded by name when converting OPUS-MT
     from transformers.models.auto.tokenization_auto import tokenizer_class_from_name
 
+    from torchaudio.compliance.kaldi import fbank  # noqa: F401 - comparing voices for consent
+
     if not llama_print_system_info():
         raise RuntimeError("llama.cpp reported no system information")
     # Transliteration (M2M100), OPUS-MT (Marian), NLLB, and OmniVoice (Qwen2) tokenizers are

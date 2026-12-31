@@ -294,6 +294,21 @@ class CheckReadingConfig(TaskConfigBase):
 
 
 @dataclass(kw_only=True)
+class CheckConsentConfig(TaskConfigBase):
+    """Hear whether the owner of a saved `voice` reads their sentence of consent in the recording at
+    `input_path`, and keep it with the voice when they do. `library` names another folder than the app's own."""
+
+    task: Literal["check_consent"] = "check_consent"
+    voice: str
+    library: str = ""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if is_subtitle(self.input_path):
+            raise ValueError("The consent must be a video or audio file.")
+
+
+@dataclass(kw_only=True)
 class SpeakConfig(TaskConfigBase):
     """Speak a text into the WAV or MP3 file `output_path` with any voice, a saved one included.
 
@@ -473,7 +488,7 @@ class WorkflowConfig(SubtitleOutputConfig):
 TaskConfig = Annotated[
     Union[
         GenerateConfig, TranslateConfig, TransliterateConfig, DubConfig, WorkflowConfig, StudioConfig, SaveVoiceConfig,
-        CheckReadingConfig, SpeakConfig, VoiceSampleConfig,
+        CheckReadingConfig, CheckConsentConfig, SpeakConfig, VoiceSampleConfig,
     ],
     Field(discriminator="task"),
 ]

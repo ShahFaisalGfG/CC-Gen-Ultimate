@@ -46,7 +46,8 @@ def speak(capsys, tmp_path):
 def ali():
     """A voice saved in Urdu."""
     sound = 0.3 * np.sin(np.arange(4 * 24000) * 0.05).astype(np.float32)
-    return VoiceLibrary().save("Ali", sound, 24000, [{"word": " Salam.", "start": 0.0, "end": 1.0}], "ur", "file", True)
+    voice = VoiceLibrary().save("Ali", sound, 24000, [{"word": " Salam.", "start": 0.0, "end": 1.0}], "ur", "file", True)
+    return VoiceLibrary().give_consent(voice.key, sound, "", 0.9)
 
 
 def _of(events, kind):
@@ -75,6 +76,12 @@ def test_every_line_of_a_file_gets_its_own(speak, engine, tmp_path):
     assert code == cli.EXIT_OK and engine.calls == [] and events[-1]["skipped"] == 2
     speak("--lines", tmp_path / "lines.txt", "--output-dir", tmp_path / "out", "--existing", "keep-both")
     assert "001 (2).wav" in os.listdir(tmp_path / "out")
+
+
+def test_a_voice_without_consent_is_refused(speak, engine, ali, tmp_path):
+    os.remove(os.path.join(VoiceLibrary().folder, ali.id, "consent.wav"))
+    code, [refused] = speak("Salam.", "--voice", "Ali", "--out", tmp_path / "a.wav")
+    assert code == cli.EXIT_INVALID and "ccgen voices consent" in refused["message"] and engine.voices == []
 
 
 def test_a_json_file_names_its_sound_files(speak, engine, tmp_path):
@@ -130,6 +137,19 @@ def test_a_saved_voice_speaks_its_own_language(speak, ali, tmp_path, monkeypatch
     assert code == cli.EXIT_INVALID and "--accept-terms omnivoice" in events[-1]["message"] and not out.exists()
     code, events = speak("آج موسم بہت اچھا ہے۔", "--voice", "ali", "--voices", "zonos", "--out", out)
     assert code == cli.EXIT_OK and _of(events, "file")[0]["language"] == "ur"
+    assert _of(events, "use") == [] and _of(events, "speech")[0]["use"] == "any"
+    assert VoiceLibrary().get("ali").engines == ["zonos"] and VoiceLibrary().get("ali").consent
+
+
+def test_speech_that_isnt_for_any_use_says_so_once(speak, ali, tmp_path, monkeypatch):
+    monkeypatch.setattr("ccgen.core.tasks.dubber.create_engine", lambda *_: FakeCloner())
+    monkeypatch.setattr("ccgen.core.tasks.voices.Dubber._checker", lambda self, cast: None)
+    (tmp_path / "lines.txt").write_text("سلام۔\nخدا حافظ۔\n", encoding="utf-8")
+    code, events = speak("--lines", tmp_path / "lines.txt", "--voice", "ali", "--voices", "omnivoice",
+                         "--accept-terms", "omnivoice", "--output-dir", tmp_path / "out")
+    [use] = _of(events, "use")
+    assert code == cli.EXIT_OK and use["use"] == "non-commercial" and "OmniVoice" in use["message"]
+    assert [e["use"] for e in _of(events, "speech")] == ["non-commercial"] * 2
 
 
 def test_latin_letters_come_with_a_warning(speak, engine, tmp_path):

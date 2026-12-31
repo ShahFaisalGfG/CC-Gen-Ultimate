@@ -230,6 +230,7 @@ class Dubber:
                 saved = self._library.get(choice)
                 clips = [self._library.reference(saved, REFERENCE_RATE)]
                 made_from = self._library.fingerprint(saved)
+                self._library.note_engine(saved.key, voice.engine)
             else:
                 clips = own[number]
                 made_from = digest(*(clip.fingerprint() for clip in clips))
