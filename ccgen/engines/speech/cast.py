@@ -58,6 +58,10 @@ class Cast(SpeechEngine):
         role = self.roles[speaker]
         return role.engine.needs_check(role.number)
 
+    def lines_at_once(self, speaker: int = 0) -> int:
+        """How many lines to speak at the same time: what every voice in the cast can do."""
+        return min(role.engine.lines_at_once(role.number) for role in self.roles.values())
+
     def clones(self, speaker: int = 0) -> bool:
         """True when the speaker's voice imitates a person."""
         return isinstance(self.roles[speaker].engine, CloningEngine)

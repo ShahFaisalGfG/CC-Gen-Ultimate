@@ -70,6 +70,8 @@ _left_gpu: set[str] = set()
 # CTranslate2 (faster-whisper and the translation models) runs 4 threads on the processor unless
 # told otherwise.
 CT2_THREADS = 4
+# More speech lines than this at the same time gain nothing and only take memory.
+MOST_RUNS_AT_ONCE = 4
 # PyTorch's own thread count, read before the app first changes it (torch's count is process-wide).
 _torch_threads: Optional[int] = None
 
@@ -104,6 +106,17 @@ def cpu_threads(default: int, keep_free: Optional[bool] = None) -> int:
     if not keep_free:
         return default
     return max(1, min(default, (os.cpu_count() or 1) - 1))
+
+
+def runs_at_once() -> int:
+    """How many runs to give an ONNX model on the processor at the same time, all in one session.
+
+    A small speech model doesn't fill the processor: on 4 cores with 8 threads, four lines at once
+    take about 0.7 times as long as one after another. Each run brings its own thread to the
+    session's, so there are only as many as fit in the threads cpu_threads() allows.
+    """
+    free = cpu_threads(os.cpu_count() or 1) - cpu_threads(physical_cores())
+    return max(1, min(free + 1, MOST_RUNS_AT_ONCE))
 
 
 def ct2_threads(device: str) -> int:

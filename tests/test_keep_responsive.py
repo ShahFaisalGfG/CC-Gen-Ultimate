@@ -84,6 +84,32 @@ class TestCpuThreads:
         assert devices.cpu_threads(4, keep_free=True) == 3
 
 
+class TestRunsAtOnce:
+    @pytest.mark.parametrize(("threads", "cores", "on", "expected"), [
+        (8, 4, True, 4),    # each run brings a thread to the session's 4, and one stays free
+        (4, 2, True, 2),
+        (4, 4, True, 1),    # no threads beside the cores: one line after another
+        (4, 4, False, 1),
+        (32, 16, True, 4),  # more gain nothing
+        (1, 1, True, 1),
+    ])
+    def test_as_many_as_the_free_threads_allow(self, pc, monkeypatch, threads, cores, on, expected):
+        pc(threads, on)
+        monkeypatch.setattr(devices, "physical_cores", lambda: cores)
+        assert devices.runs_at_once() == expected
+
+    def test_kokoro_speaks_several_lines_only_on_the_processor(self, pc, monkeypatch):
+        from ccgen.engines.speech.kokoro_engine import KokoroEngine
+
+        pc(8)
+        monkeypatch.setattr(devices, "physical_cores", lambda: 4)
+        engine = KokoroEngine(MagicMock(key="kokoro:a"), "auto")
+        engine.device_label = "CPU"
+        assert engine.lines_at_once() == 4
+        engine.device_label = "GPU (DirectML)"
+        assert engine.lines_at_once() == 1
+
+
 class TestSavedSetting:
     def test_on_by_default(self, saved_settings):
         assert get_default_settings()["performance"]["keep_responsive"] is True

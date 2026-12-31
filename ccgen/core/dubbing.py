@@ -10,12 +10,19 @@
 # so a long film never has to fit in memory. With a TakeStore, every line is also kept on its own,
 # and a line that was spoken before and still fits is taken from there.
 #
+# Where a voice speaks several lines at once faster than one after another, the next lines are spoken
+# ahead in the time their cues give them. One that turns out to have less time is spoken again, so
+# every line is fitted as if the lines were spoken in turn.
+#
 # speak_text() speaks a plain text instead, which has no timeline: one sentence after another, at its
 # own pace, with the same check and the same saved takes.
 
 import logging
 import wave
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from types import TracebackType
 from typing import Callable, Optional, Sequence
 
 import numpy as np
@@ -39,6 +46,10 @@ _LOUDEST = 0.99
 _RETAKES = 2
 # A line that doesn't fit at the fastest allowed speed may run this far into the next line's time.
 _MAX_DELAY_S = 1.0
+# A line spoken faster is right when it takes no more than this times its slot. A voice's speed goes in
+# steps, so another try misses too: 80 Kokoro lines ran over by 75 ms on average when each was spoken
+# at normal speed first, and by 55 ms with a planned speed and this limit, in a fifth less time.
+_CLOSE = 1.08
 # How much longer speaking a line takes than reading one that is already spoken, for the progress.
 _SPOKEN_WORK = 50
 # A plain text has a pause of this length after a sentence, and of this one after a paragraph.
@@ -152,23 +163,35 @@ def synthesize_track(
         """A sentence's subtitle number as the user sees it; empty subtitles count too."""
         return cues[members[0]]["id"] + 1
 
+    def line_from(number: int, start: int) -> _Line:
+        """A sentence that starts at `start`, with the time it has from there."""
+        members, text = units[number]
+        slot = max(round(slot_ends[number] * TRACK_RATE) - start, 1)
+        room = slot + round(_MAX_DELAY_S * TRACK_RATE)
+        if end_frame is not None:
+            room = min(room, end_frame - start)
+            slot = min(slot, room)
+        return _Line(text, speakers[members[0]], slot, room)
+
+    def expected(number: int) -> Optional[_Line]:
+        """A sentence in the time its cues give it, or None when it doesn't have to be spoken."""
+        start = round(cues[units[number][0][0]]["start"] * TRACK_RATE)
+        if (end_frame is not None and start >= end_frame) or (takes is not None and takes.holds(keys[number])):
+            return None
+        return line_from(number, start)
+
     work = _plan(keys, takes, planned)
-    with _open_track(output_path) as track:
+    with _open_track(output_path) as track, _Ahead(engine, len(units), expected, max_speedup, checker) as ahead:
         written = done = 0
-        for number, (members, text) in enumerate(units):
+        for number, (members, _) in enumerate(units):
             if cancelled is not None and cancelled():
                 raise JobCancelled()
             start = max(round(cues[members[0]]["start"] * TRACK_RATE), written)
             if end_frame is not None and start >= end_frame:
                 report.trimmed.append(number_of(members))  # it would start after the media ends
             else:
-                slot = max(round(slot_ends[number] * TRACK_RATE) - start, 1)
-                room = slot + round(_MAX_DELAY_S * TRACK_RATE)
-                if end_frame is not None:
-                    room = min(room, end_frame - start)
-                    slot = min(slot, room)
-                line = _Line(text, speakers[members[0]], slot, room)
-                clip = _line_audio(engine, line, max_speedup, report, number_of(members), checker, takes, keys[number])
+                line = line_from(number, start)
+                clip = _line_audio(ahead, number, line, report, number_of(members), takes, keys[number])
                 report.lines.append(SpokenLine(tuple(members), start / TRACK_RATE, clip.size / TRACK_RATE, keys[number]))
                 _write_silence(track, start - written)
                 track.writeframes(_to_pcm(_finished(clip, line.speaker, finish)))
@@ -219,15 +242,19 @@ def speak_text(
             for number, text in enumerate(texts)]
     work = _plan(keys, takes, planned)
     result: list[SpokenSentence] = []
-    with _open_track(output_path) as track:
+
+    def expected(number: int) -> Optional[_Line]:
+        """A sentence that has to be spoken."""
+        return None if takes is not None and takes.holds(keys[number]) else _unhurried(texts[number])
+
+    with _open_track(output_path) as track, _Ahead(engine, len(texts), expected, 1.0, checker) as ahead:
         written = 0
         for number, text in enumerate(texts):
             if cancelled is not None and cancelled():
                 raise JobCancelled()
             take = takes.get(keys[number], _NO_HURRY, _NO_HURRY) if takes is not None else None
             if take is None:
-                take = _speak_checked(engine, _Line(text, 0, _NO_HURRY, _NO_HURRY), 1.0,
-                                      checker if engine.needs_check() else None)
+                take = ahead.speak(number, _unhurried(text))
                 take.clip = _without_edges(take.clip)
                 if takes is not None:
                     takes.put(keys[number], _NO_HURRY, _NO_HURRY, take)
@@ -312,23 +339,81 @@ class _Line:
     slot: int
     room: int
 
+    def fits(self, size: int, sped_up: bool) -> bool:
+        """True when speech of `size` samples doesn't have to be spoken faster."""
+        return size <= (min(self.slot * _CLOSE, self.room) if sped_up else self.slot)
+
+
+def _unhurried(text: str) -> _Line:
+    """A sentence of a plain text, which may take the time it needs."""
+    return _Line(text, 0, _NO_HURRY, _NO_HURRY)
+
+
+class _Ahead:
+    """Speaks the lines of a text, the next ones ahead of their turn where the voice gains from it."""
+
+    def __init__(
+        self, engine: SpeechEngine, count: int, expected: Callable[[int], Optional[_Line]], max_speedup: float,
+        checker: Optional[LineChecker],
+    ) -> None:
+        self._engine, self._max_speedup, self._checker = engine, max_speedup, checker
+        self._expected = expected
+        self._numbers = deque(range(count))
+        self._waiting: dict[int, tuple[_Line, Future[Take]]] = {}
+        self._pool: Optional[ThreadPoolExecutor] = None
+
+    def __enter__(self) -> "_Ahead":
+        return self
+
+    def __exit__(
+        self, kind: Optional[type[BaseException]], error: Optional[BaseException], trace: Optional[TracebackType],
+    ) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(cancel_futures=True)
+
+    def speak(self, number: int, line: _Line) -> Take:
+        """Line `number` in the time it has."""
+        while self._numbers and self._numbers[0] < number:
+            self._numbers.popleft()
+        self._begin_more()
+        planned, spoken = self._waiting.pop(number, (line, None))
+        if spoken is not None:
+            take = spoken.result()
+            self._begin_more()
+            same_time = (planned.slot, planned.room) == (line.slot, line.room)
+            if same_time or (not take.trimmed and line.fits(take.clip.size, take.sped_up)):
+                return take
+        return self._speak(line)
+
+    def _begin_more(self) -> None:
+        """Hand out lines until each worker has one to speak and the next one waiting."""
+        while self._numbers:
+            line = self._expected(self._numbers[0])
+            if line is not None:
+                at_once = 1 if self._checks(line) else self._engine.lines_at_once(line.speaker)
+                if at_once < 2 or len(self._waiting) >= 2 * at_once:
+                    return
+                if self._pool is None:
+                    self._pool = ThreadPoolExecutor(at_once, thread_name_prefix="speak")
+                self._waiting[self._numbers[0]] = (line, self._pool.submit(self._speak, line))
+            self._numbers.popleft()
+
+    def _checks(self, line: _Line) -> bool:
+        return self._checker is not None and self._engine.needs_check(line.speaker)
+
+    def _speak(self, line: _Line) -> Take:
+        return _speak_checked(self._engine, line, self._max_speedup, self._checker if self._checks(line) else None)
+
 
 def _line_audio(
-    engine: SpeechEngine,
-    line: _Line,
-    max_speedup: float,
-    report: TrackReport,
-    number: int,
-    checker: Optional[LineChecker],
-    takes: Optional[TakeStore],
-    key: str,
+    ahead: _Ahead, position: int, line: _Line, report: TrackReport, number: int, takes: Optional[TakeStore], key: str,
 ) -> np.ndarray:
     """A line's speech, from an earlier run when it still fits, noting in the report how it went."""
     take = takes.get(key, line.slot, line.room) if takes is not None else None
     if take is not None:
         report.reused += 1
     else:
-        take = _speak_checked(engine, line, max_speedup, checker if engine.needs_check(line.speaker) else None)
+        take = ahead.speak(position, line)
         if takes is not None:
             takes.put(key, line.slot, line.room, take)
     report.sped_up += int(take.sped_up)
@@ -368,7 +453,7 @@ def _speak_to_fit(engine: SpeechEngine, line: _Line, max_speedup: float) -> Take
         speed = min(max(planned * TRACK_RATE / slot, 1.0), max_speedup)
     clip = _resample(*engine.synthesize(text, speed, speaker))
     ran_on = engine.last_line_capped
-    if clip.size > slot and max_speedup > speed:
+    if max_speedup > speed and not line.fits(clip.size, speed > 1.0):
         speed = min(speed * clip.size / slot, max_speedup)
         clip = _resample(*engine.retime(text, speed, speaker))
     trimmed = clip.size > line.room

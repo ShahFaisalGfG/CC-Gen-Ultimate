@@ -1,5 +1,7 @@
 # test_task_dub.py - unit tests for track assembly and the dub task
 
+import threading
+import time
 import wave
 from unittest.mock import MagicMock, patch
 
@@ -8,7 +10,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from ccgen.core.dubbing import TRACK_RATE, synthesize_track
+from ccgen.core.dubbing import TRACK_RATE, speak_text, synthesize_track
 from ccgen.core.takes import TakeStore
 from ccgen.core.tasks.base import RunContext, Track
 from ccgen.core.tasks.configs import DubConfig
@@ -16,6 +18,9 @@ from ccgen.core.tasks.dub import DubTask
 from ccgen.core.tasks.dubber import Dubber, DubSettings, Source
 from ccgen.core.voice_library import VoiceLibrary
 from ccgen.engines.speech.base import CloningEngine, SpeechEngine, finish_sentence, split_for_speech
+from ccgen.engines.speech.cast import Cast, Role
+from ccgen.engines.speech.kokoro_engine import KokoroEngine
+from ccgen.utils.callbacks import JobCancelled
 
 _ENGINE_RATE = 24000
 
@@ -34,6 +39,35 @@ class FakeEngine(SpeechEngine):
     def synthesize(self, text, speed=1.0, speaker=0):
         self.calls.append((text, speed, speaker))
         return np.full(int(len(text) * 0.1 * _ENGINE_RATE / speed), 0.5, dtype=np.float32), _ENGINE_RATE
+
+
+class SideBySide(FakeEngine):
+    """Speaks two lines at once, and remembers how many were being spoken at the same time."""
+
+    def __init__(self, fail_on=""):
+        super().__init__()
+        self.fail_on = fail_on
+        self.busy = self.most = 0
+        self._lock = threading.Lock()
+
+    def lines_at_once(self, speaker=0):
+        return 2
+
+    def fingerprint(self, speaker=0):
+        return "side by side"
+
+    def synthesize(self, text, speed=1.0, speaker=0):
+        with self._lock:
+            self.busy += 1
+            self.most = max(self.most, self.busy)
+        time.sleep(0.02)
+        try:
+            if self.fail_on and self.fail_on in text:
+                raise RuntimeError("no voice")
+            return super().synthesize(text, speed, speaker)
+        finally:
+            with self._lock:
+                self.busy -= 1
 
 
 class FakeCloner(FakeEngine, CloningEngine):
@@ -95,6 +129,107 @@ def _write_media(path, seconds=3, video=True, start=0):
         for stream in container.streams:
             for packet in stream.encode():
                 container.mux(packet)
+
+
+class TestLineLengths:
+    """A voice that knows how long a line will take speaks it at the right speed the first time."""
+
+    class Planner(FakeEngine):
+        def __init__(self, guess):
+            super().__init__()
+            self.guess = guess
+
+        def natural_seconds(self, text, speaker=0):
+            return self.guess
+
+    def _speeds(self, engine, tmp_path, end=None):
+        cues = [_cue(0, 0.0, 1.0, "a" * 11 + "."), _cue(1, 1.0, 2.0, "b.")]
+        cues = cues[:1] if end else cues
+        synthesize_track(cues, [0] * len(cues), engine, 1.35, str(tmp_path / "t.wav"), end=end)
+        return [round(speed, 2) for text, speed, _ in engine.calls if text[0] == "a"]
+
+    def test_right_the_first_time(self, tmp_path):
+        assert self._speeds(self.Planner(1.2), tmp_path) == [1.2]
+
+    def test_a_small_miss_is_let_go_and_a_large_one_is_not(self, tmp_path):
+        assert self._speeds(self.Planner(1.16), tmp_path) == [1.16]
+        assert self._speeds(self.Planner(1.1), tmp_path) == [1.1, 1.2]
+
+    def test_nothing_is_let_go_at_the_end_of_the_media(self, tmp_path):
+        assert self._speeds(self.Planner(1.16), tmp_path, end=1.0) == [1.16, 1.2]
+
+    def test_kokoro_learns_from_the_lines_it_spoke(self):
+        engine = KokoroEngine(MagicMock(key="kokoro:a", voice_id="a", locale="es"), "cpu")
+        engine._kokoro = MagicMock()
+        engine._kokoro.tokenizer.phonemize.side_effect = lambda text, locale: text
+        engine._kokoro.create.side_effect = lambda sounds, speed, **_: (
+            np.zeros(round((0.5 + 0.1 * len(sounds)) / speed * 24000)), 24000)
+        for length in range(10, 17):
+            engine.synthesize("a" * length)
+        engine.synthesize("a" * 30, 1.3)  # says nothing about the normal speed
+        assert engine.natural_seconds("a" * 20) is None
+        engine.synthesize("a" * 17)
+        assert engine.natural_seconds("a" * 20) == pytest.approx(2.5, abs=0.01)
+
+
+class TestSpeakingAhead:
+    """Lines spoken at the same time give the same track as lines spoken in turn."""
+
+    # Short lines, one that is sped up, one that runs into the next one's time, and one cut by the end.
+    CUES = [_cue(0, 0.0, 1.0, "abc."), _cue(1, 1.0, 2.0, "a" * 11 + "."), _cue(2, 2.0, 3.0, "b" * 16 + "."),
+            _cue(3, 3.0, 4.0, "c" * 10 + "."), _cue(4, 4.0, 5.0, "abcd."), _cue(5, 5.0, 6.0, "d" * 25 + ".")]
+
+    def _track(self, engine, path, **more):
+        report = synthesize_track(self.CUES, [0] * 6, engine, 1.35, str(path), end=6.0, **more)
+        return _read_track(path), report
+
+    def test_same_track_and_notes_as_in_turn(self, tmp_path):
+        engine = SideBySide()
+        track, report = self._track(engine, tmp_path / "ahead.wav")
+        plain, in_turn = self._track(FakeEngine(), tmp_path / "turn.wav")
+        assert engine.most == 2
+        assert np.array_equal(track, plain) and report == in_turn
+        assert report.sped_up and report.trimmed == [6]
+
+    def test_saved_lines_are_not_spoken_again(self, tmp_path):
+        takes = TakeStore(str(tmp_path / "takes"))
+        first, _ = self._track(SideBySide(), tmp_path / "a.wav", takes=takes)
+        engine = SideBySide()
+        again, report = self._track(engine, tmp_path / "b.wav", takes=takes)
+        assert engine.calls == [] and report.reused == 6
+        assert np.abs(first.astype(int) - again).max() <= 1
+
+    def test_a_failure_ends_the_dub(self, tmp_path):
+        engine = SideBySide(fail_on="c")
+        with pytest.raises(RuntimeError, match="no voice"):
+            self._track(engine, tmp_path / "t.wav")
+        assert engine.busy == 0
+
+    def test_cancel_stops_the_waiting_lines(self, tmp_path):
+        engine, asked = SideBySide(), iter([False, True])
+        with pytest.raises(JobCancelled):
+            self._track(engine, tmp_path / "t.wav", cancelled=lambda: next(asked))
+        assert engine.busy == 0 and len({text for text, _, _ in engine.calls}) < 6
+
+    def test_lines_that_are_heard_back_are_spoken_in_turn(self, tmp_path):
+        engine = SideBySide()
+        engine.needs_check = lambda speaker=0: True
+        checker = MagicMock()
+        checker.score.return_value = 0.0
+        self._track(engine, tmp_path / "t.wav", checker=checker)
+        assert engine.most == 1
+
+    def test_a_plain_text_too(self, tmp_path):
+        engine, texts = SideBySide(), [["One.", "Two two."], ["Three three three."]]
+        ahead = speak_text(texts, engine, "en", str(tmp_path / "a.wav"))
+        assert engine.most == 2
+        assert ahead == speak_text(texts, FakeEngine(), "en", str(tmp_path / "b.wav"))
+        assert np.array_equal(_read_track(tmp_path / "a.wav"), _read_track(tmp_path / "b.wav"))
+
+    def test_a_cast_speaks_at_once_only_when_every_voice_can(self):
+        both = Cast({0: Role(SideBySide(), 0, "a"), 1: Role(SideBySide(), 0, "b")})
+        mixed = Cast({0: Role(SideBySide(), 0, "a"), 1: Role(FakeCloner(), 1, "b")})
+        assert both.lines_at_once(0) == 2 and mixed.lines_at_once(0) == 1
 
 
 class TestSynthesizeTrack:

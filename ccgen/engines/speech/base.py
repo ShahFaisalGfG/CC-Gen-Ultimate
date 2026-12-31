@@ -96,8 +96,9 @@ class SpeechEngine(ABC):
     def natural_seconds(self, text: str, speaker: int = 0) -> Optional[float]:
         """How long `text` will take at normal speed, when the engine can tell before speaking.
 
-        Engines that plan a line's length up front (OmniVoice) let the dub choose the right speed
-        in one pass; the others return None and are sped up after a first take.
+        Engines that plan a line's length up front (OmniVoice) or learn it from the lines before
+        (Kokoro) let the dub choose the right speed in one pass; the others return None and are sped
+        up after a first take.
         """
         return None
 
@@ -112,6 +113,11 @@ class SpeechEngine(ABC):
     def needs_check(self, speaker: int = 0) -> bool:
         """True when a speaker's lines can come out garbled, so each one has to be heard back."""
         return False
+
+    def lines_at_once(self, speaker: int = 0) -> int:
+        """How many lines to speak at the same time: more than one only where synthesize() may be called
+        from several threads and that is faster than one line after another."""
+        return 1
 
     def fingerprint(self, speaker: int = 0) -> str:
         """Identifies a speaker's voice in saved lines; another voice gives another one."""
