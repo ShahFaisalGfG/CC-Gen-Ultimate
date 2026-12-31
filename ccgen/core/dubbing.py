@@ -9,11 +9,14 @@
 # reported, so one wordy line never fails a whole film. The track is written to disk as it grows,
 # so a long film never has to fit in memory. With a TakeStore, every line is also kept on its own,
 # and a line that was spoken before and still fits is taken from there.
+#
+# speak_text() speaks a plain text instead, which has no timeline: one sentence after another, at its
+# own pace, with the same check and the same saved takes.
 
 import logging
 import wave
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import numpy as np
 
@@ -38,9 +41,20 @@ _RETAKES = 2
 _MAX_DELAY_S = 1.0
 # How much longer speaking a line takes than reading one that is already spoken, for the progress.
 _SPOKEN_WORK = 50
+# A plain text has a pause of this length after a sentence, and of this one after a paragraph.
+_SENTENCE_PAUSE_S = 0.35
+_PARAGRAPH_PAUSE_S = 0.8
+# Silence a voice adds around a sentence is cut down to this, so the pauses are the ones above.
+_EDGE_S = 0.03
+# Quieter than this share of the loudest sample is silence.
+_SILENCE = 0.004
+# The time a sentence of a plain text may take: more than any needs, so none is sped up or cut.
+_NO_HURRY = 3600 * TRACK_RATE
 
 Progress = Optional[Callable[[int, int], None]]
 CancelCheck = Callable[[], bool]
+# Told how many of how many lines a run speaks, and which part of the whole work that is.
+Planned = Optional[Callable[[int, int, float], None]]
 
 
 @dataclass(frozen=True)
@@ -108,7 +122,7 @@ def synthesize_track(
     end: Optional[float] = None,
     takes: Optional[TakeStore] = None,
     tries: Optional[list[int]] = None,
-    planned: Optional[Callable[[int, int, float], None]] = None,
+    planned: Planned = None,
 ) -> TrackReport:
     """Speak every sentence at its first cue's time and write the mono 16-bit track to `output_path`.
 
@@ -135,13 +149,8 @@ def synthesize_track(
         """A sentence's subtitle number as the user sees it; empty subtitles count too."""
         return cues[members[0]]["id"] + 1
 
-    work = [_SPOKEN_WORK if takes is None or not takes.holds(key) else 1 for key in keys]
-    if planned and work:
-        planned(work.count(_SPOKEN_WORK), len(work), sum(work) / (_SPOKEN_WORK * len(work)))
-    with wave.open(output_path, "wb") as track:
-        track.setnchannels(1)
-        track.setsampwidth(2)
-        track.setframerate(TRACK_RATE)
+    work = _plan(keys, takes, planned)
+    with _open_track(output_path) as track:
         written = done = 0
         for number, (members, text) in enumerate(units):
             if cancelled is not None and cancelled():
@@ -166,6 +175,101 @@ def synthesize_track(
             if progress:
                 progress(done, sum(work))
     return report
+
+
+@dataclass(frozen=True)
+class SpokenSentence:
+    """One sentence of a plain text: where it plays, its saved take ("" when none is kept), and
+    whether it is still unclear after every try."""
+
+    text: str
+    start: float
+    seconds: float
+    file: str = ""
+    unclear: bool = False
+
+
+def speak_text(
+    paragraphs: list[list[str]],
+    engine: SpeechEngine,
+    language: str,
+    output_path: str,
+    progress: Progress = None,
+    cancelled: Optional[CancelCheck] = None,
+    checker: Optional[LineChecker] = None,
+    takes: Optional[TakeStore] = None,
+    tries: Sequence[int] = (),
+    planned: Planned = None,
+    spoken: Optional[Callable[[int, SpokenSentence], None]] = None,
+) -> list[SpokenSentence]:
+    """Speak the sentences of a plain text one after another, each at its own pace, and write the
+    mono 16-bit track to `output_path`.
+
+    `takes`, `checker`, and `planned` work as in synthesize_track(); `tries` counts by the sentence's
+    number how often the user asked for another one. `spoken` gets every sentence once it is there.
+    """
+    texts = [text for paragraph in paragraphs for text in paragraph]
+    last = {sum(map(len, paragraphs[:n + 1])) - 1 for n in range(len(paragraphs))}
+    again = [*tries, *[0] * len(texts)]
+    keys = ["" if takes is None else takes.key("text", engine.fingerprint(), text, language, again[number])
+            for number, text in enumerate(texts)]
+    work = _plan(keys, takes, planned)
+    result: list[SpokenSentence] = []
+    with _open_track(output_path) as track:
+        written = 0
+        for number, text in enumerate(texts):
+            if cancelled is not None and cancelled():
+                raise JobCancelled()
+            take = takes.get(keys[number], _NO_HURRY, _NO_HURRY) if takes is not None else None
+            if take is None:
+                take = _speak_checked(engine, _Line(text, 0, _NO_HURRY, _NO_HURRY), 1.0,
+                                      checker if engine.needs_check() else None)
+                take.clip = _without_edges(take.clip)
+                if takes is not None:
+                    takes.put(keys[number], _NO_HURRY, _NO_HURRY, take)
+            track.writeframes(_to_pcm(take.clip))
+            sentence = SpokenSentence(
+                text, written / TRACK_RATE, take.clip.size / TRACK_RATE,
+                takes.audio_path(keys[number]) if takes is not None else "", take.error >= FAILED_CER or take.ran_on,
+            )
+            written += take.clip.size
+            if number < len(texts) - 1:
+                pause = round((_PARAGRAPH_PAUSE_S if number in last else _SENTENCE_PAUSE_S) * TRACK_RATE)
+                _write_silence(track, pause)
+                written += pause
+            result.append(sentence)
+            if spoken:
+                spoken(number, sentence)
+            if progress:
+                progress(sum(work[: number + 1]), sum(work))
+    return result
+
+
+def _plan(keys: list[str], takes: Optional[TakeStore], planned: Planned) -> list[int]:
+    """How much work each line is: much when it is spoken, little when its take is there."""
+    work = [_SPOKEN_WORK if takes is None or not takes.holds(key) else 1 for key in keys]
+    if planned and work:
+        planned(work.count(_SPOKEN_WORK), len(work), sum(work) / (_SPOKEN_WORK * len(work)))
+    return work
+
+
+def _open_track(path: str) -> wave.Wave_write:
+    """A new mono 16-bit track at TRACK_RATE."""
+    track = wave.open(path, "wb")
+    track.setnchannels(1)
+    track.setsampwidth(2)
+    track.setframerate(TRACK_RATE)
+    return track
+
+
+def _without_edges(clip: np.ndarray) -> np.ndarray:
+    """A clip without the silence before and after its speech."""
+    loud = np.abs(clip)
+    heard = np.flatnonzero(loud > _SILENCE * float(loud.max(initial=0.0)))
+    if not heard.size:
+        return clip
+    edge = round(_EDGE_S * TRACK_RATE)
+    return clip[max(0, int(heard[0]) - edge): int(heard[-1]) + edge]
 
 
 def _slot_ends(cues: list[Segment], units: list[tuple[list[int], str]], end: Optional[float]) -> list[float]:

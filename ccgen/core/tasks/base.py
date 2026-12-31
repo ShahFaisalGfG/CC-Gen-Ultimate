@@ -267,6 +267,8 @@ def cancelled_result(input_path: str = "") -> TaskResult:
 
 def segment_event(seg: AnySegment, stage: str, step: int) -> dict[str, Any]:
     """Describe one streamed cue for the UI: which text it carries and the stage that made it."""
+    if "file" in seg:
+        return {"event": "segment", "kind": "speech", "stage": stage, "step": step, **seg}
     if "transliterated" in seg:
         kind, text = "transliteration", seg["transliterated"]  # type: ignore[typeddict-item]
     elif "translated" in seg:

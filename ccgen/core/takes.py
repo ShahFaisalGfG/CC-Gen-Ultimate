@@ -83,6 +83,10 @@ class TakeStore:
             "trimmed": take.trimmed, "ran_on": take.ran_on, "error": float(take.error), "retaken": take.retaken,
         })
 
+    def count(self) -> int:
+        """How many takes are stored."""
+        return sum(name.endswith(".json") for name in os.listdir(self._folder)) if os.path.isdir(self._folder) else 0
+
     def prune(self, keep: set[str]) -> None:
         """Delete the takes that no line uses any more."""
         if not os.path.isdir(self._folder):

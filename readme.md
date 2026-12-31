@@ -120,6 +120,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 **Voices**
 
 - **My voices** - record a voice with a guided text in 13 languages, take it from a file, or save a speaker of a project, with the person's permission; the clone speaks beside the recording before you keep it
+- **Speak** - any text in your own voice or a stock voice, saved as MP3 or WAV; a change speaks only the sentences it touched
 - **Stock voices** - Kokoro and Piper voices, each with a sample to play and a label that says **Any use** or **Personal use only**
 
 **The rest**
@@ -142,13 +143,13 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 |---|---|
 | ![Recent projects on Home](./screenshots/home.png) | ![Saved and stock voices](./screenshots/voices.png) |
 
-| Recording a voice | Workflow |
+| Recording a voice | Speaking a text |
 |---|---|
-| ![A sentence to read aloud, with the ones before it checked](./screenshots/recording.png) | ![A workflow's steps and files](./screenshots/workflow.png) |
+| ![A sentence to read aloud, with the ones before it checked](./screenshots/recording.png) | ![A text, its voice, and the sentences spoken of it](./screenshots/speak.png) |
 
-| Dark theme | Settings |
-|---|---|
-| ![A project in the dark theme](./screenshots/project_dark.png) | ![The performance profile](./screenshots/preferences_performance.png) |
+| Workflow | Dark theme | Settings |
+|---|---|---|
+| ![A workflow's steps and files](./screenshots/workflow.png) | ![A project in the dark theme](./screenshots/project_dark.png) | ![The performance profile](./screenshots/preferences_performance.png) |
 
 ---
 
@@ -221,7 +222,7 @@ Finished files are written next to the original, or to the folder chosen under *
 | Shortcut | Action |
 |---|---|
 | **Ctrl+O** / **Ctrl+Shift+O** | Add files / add a folder |
-| **Ctrl+Enter** or **F5** | Start, or update the open project; while a line is edited, **Ctrl+Enter** saves it |
+| **Ctrl+Enter** or **F5** | Start, update the open project, or speak the text on **Voices > Speak**; while a line is edited, **Ctrl+Enter** saves it |
 | **Esc** | Stop (asks first; what was finished is kept) |
 | **Ctrl+1** / **Ctrl+2** | Home / Voices |
 | **Alt+Left** | Back to Home from a project |

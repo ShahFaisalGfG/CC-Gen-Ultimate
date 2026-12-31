@@ -21,6 +21,7 @@ from av import FFmpegError
 from ccgen.config import licences
 from ccgen.config.capabilities import language_name, scheme_name, script_for_language
 from ccgen.config.defaults import (
+    AUTO,
     ComputeDefaults,
     DubbingDefaults,
     ModelDefaults,
@@ -30,7 +31,7 @@ from ccgen.config.defaults import (
     TransliterationDefaults,
 )
 from ccgen.config.profiles import dub_engine, effective_profile, translation_engines, voice_engine, whisper_model
-from ccgen.config.voices import ENGINE_LABELS, voice_by_key
+from ccgen.config.voices import ENGINE_LABELS, resolve_voice, stock_voices, voice_by_key
 from ccgen.core import muxing
 from ccgen.core.projects import (
     GOAL_DUB,
@@ -769,6 +770,26 @@ def translation_models(options: dict[str, Any], settings: dict[str, Any], langua
 def dub_model(options: dict[str, Any], settings: dict[str, Any]) -> str:
     """The dubbing engine a dub tab or step will run with these options."""
     return voice_engine(options.get("voice", DubbingDefaults.VOICE_AUTO), options["mode"], effective_profile(settings))
+
+
+def speak_job(
+    text: str, voice: str, language: str, settings: dict[str, Any], output_path: str, **more: Any,
+) -> dict[str, Any]:
+    """Speak a text with a saved voice, a stock voice, or ("stock") the language's best one. Raises
+    ValueError when there is no such voice."""
+    dubbing, profile = settings.get("dubbing") or {}, effective_profile(settings)
+    mode = str(dubbing.get("mode") or AUTO)
+    if voice == DubbingDefaults.VOICE_STOCK:
+        if not stock_voices(language):
+            raise ValueError(f"No stock voice speaks {language_name(language)}. Choose a saved voice.")
+        voice = resolve_voice(language, DubbingDefaults.MODE_KOKORO, can_clone=False)[0].key
+    engine = voice_engine(voice, mode, profile)
+    return {
+        "task": "speak", "text": text, "voice": voice, "language": language, "output_path": output_path,
+        "mode": mode if dub_engine(mode, profile).mode == engine else engine,
+        "quality": str(dubbing.get("quality") or AUTO),
+        "device": str(dubbing.get("device") or DubbingDefaults.DEVICE_AUTO), "profile": profile, **more,
+    }
 
 
 def studio_models(

@@ -1,5 +1,6 @@
 # test_task_voices.py - unit tests for saving a voice, playing a stock voice's sample, and where both live
 
+import os
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -158,10 +159,66 @@ class TestSpeak:
             task.prepare()
             result = task.run()
         assert result.success, result.error
-        assert engine.calls == [("Hola a todos.", 1.0, 0)] and result.report == {"unclear": False}
+        assert engine.calls == [("Hola a todos.", 1.0, 0)] and result.report["unclear"] is False
         assert sf.info(path).duration == pytest.approx(1.3, abs=0.1)
 
+    def _speak(self, engine, path, text, **more):
+        heard = []
+        with patch("ccgen.core.tasks.dubber.create_engine", return_value=engine):
+            task = create_task(SpeakConfig(text=text, language="es", output_path=str(path), voice="stock", **more))
+            task.prepare()
+            result = task.run(segment_cb=heard.append)
+        assert result.success, result.error
+        return result, heard
+
+    def test_only_a_changed_sentence_is_spoken_again(self, tmp_path):
+        """The others come from the takes, and another try for one leaves the rest alone."""
+        engine, path, takes = FakeEngine(), tmp_path / "speech.wav", str(tmp_path / "takes")
+        text = "Hoy hacemos un vaso. Mañana hacemos una jarra.\n\nEl horno está caliente."
+        result, heard = self._speak(engine, path, text, takes=takes)
+        assert [call[0] for call in engine.calls] == ["Hoy hacemos un vaso.", "Mañana hacemos una jarra.", "El horno está caliente."]
+        assert [(s["id"], s["text"], s["file"]) for s in heard] == [
+            (n, s["text"], s["file"]) for n, s in enumerate(result.report["sentences"])]
+        assert all(sf.info(s["file"]).duration == pytest.approx(s["seconds"], abs=0.01) for s in result.report["sentences"])
+        first = path.read_bytes()
+
+        engine.calls.clear()
+        self._speak(engine, path, text, takes=takes)
+        assert engine.calls == [] and path.read_bytes() == first
+        self._speak(engine, path, text.replace("jarra", "copa"), takes=takes)
+        assert [call[0] for call in engine.calls] == ["Mañana hacemos una copa."]
+        engine.calls.clear()
+        self._speak(engine, path, text, takes=takes, tries=[0, 0, 1])
+        assert [call[0] for call in engine.calls] == ["El horno está caliente."]
+
+    def test_pauses_are_longer_between_paragraphs(self, tmp_path):
+        sentences = self._speak(FakeEngine(), tmp_path / "a.wav",
+                                "Hoy hacemos un vaso. Mañana hacemos una jarra.\nEl horno está caliente.")[0].report["sentences"]
+        pauses = [after["start"] - before["start"] - before["seconds"] for before, after in zip(sentences, sentences[1:])]
+        assert pauses == pytest.approx([0.35, 0.8], abs=0.01)
+
+    def test_speech_is_saved_as_an_mp3_too(self, tmp_path):
+        self._speak(FakeEngine(), tmp_path / "a.mp3", "Hoy hacemos un vaso.")
+        assert sf.info(tmp_path / "a.mp3").format == "MP3" and os.listdir(tmp_path) == ["a.mp3"]
+
+    def test_unclear_sentences_are_named(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(voice_tasks.Dubber, "_checker", lambda self, cast: MagicMock(score=lambda clip, rate, text: float("jarra" in text)))
+        engine = FakeEngine()
+        engine.needs_check = lambda speaker=0: True
+        result, _ = self._speak(engine, tmp_path / "a.wav", "Hoy hacemos un vaso. Mañana hacemos una jarra.")
+        assert result.report["unclear"] and ": 2. Listen" in result.warnings[0]
+        assert len(engine.calls) == 4  # the unclear one was tried three times
+
+    def test_old_takes_are_dropped_once_there_are_many(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(voice_tasks, "_TAKES_KEPT", 1)
+        takes = str(tmp_path / "takes")
+        self._speak(FakeEngine(), tmp_path / "a.wav", "Hoy hacemos un vaso.", takes=takes)
+        result, _ = self._speak(FakeEngine(), tmp_path / "a.wav", "Mañana hacemos una jarra.", takes=takes)
+        assert [os.path.join(takes, name) for name in os.listdir(takes) if name.endswith(".flac")] == [
+            result.report["sentences"][0]["file"]]
+
     @pytest.mark.parametrize("change, message", [
+        ({"text": "..."}, "Write something"), ({"output_path": "x.ogg"}, "WAV or MP3"),
         ({"text": "  "}, "Write something"), ({"language": "xx"}, "No voice speaks"), ({"voice": "piper:nobody"}, "voice"),
     ])
     def test_what_cant_be_spoken_is_refused(self, change, message):

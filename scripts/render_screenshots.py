@@ -45,7 +45,7 @@ SETTLE_S = 0.5
 # Preferences' sections, as file-name parts, in the window's order.
 PREFERENCES = ("general", "dubbing", "subtitles", "performance", "advanced", "updates", "logs")
 # Every state rendered, in order; each is saved as <state><suffix>.png.
-STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "recording", "workflow", "about", "models",
+STATES = ("empty", "home", "dub", "licence", "project", "running", "voices", "recording", "speak", "workflow", "about", "models",
           *(f"preferences_{name}" for name in PREFERENCES))
 README = ROOT / "readme.md"
 README_SHOTS = ROOT / "screenshots"
@@ -118,6 +118,7 @@ class Renderer:
         from ccgen.controllers.prefs_ctrl import PrefsController
         from ccgen.controllers.project_ctrl import ProjectController
         from ccgen.controllers.reading_ctrl import ReadingController
+        from ccgen.controllers.speak_ctrl import SpeakController
         from ccgen.controllers.studio_ctrl import StudioController
         from ccgen.controllers.update_ctrl import UpdateController
         from ccgen.controllers.voices_ctrl import VoicesController
@@ -139,13 +140,14 @@ class Renderer:
         self.library = VoiceLibrary(str(folder / "Voices"))
         self.voices = VoicesController(url, self.library)
         self.reading = ReadingController(url, self.voices)
+        self.speak = SpeakController(url, self.voices, str(folder / "Speaking"))
         self.prefs = PrefsController(url)
         controllers: dict[str, QObject] = {
             "appController": AppController(), "prefsController": self.prefs, "modelsController": AssetsController(url),
             "performanceController": PerformanceController(url),
             "updateController": UpdateController(app_module._update_config()), "windowChrome": WindowChrome(),
             "studioController": self.studio, "projectController": self.project, "workflowController": self.workflow,
-            "voicesController": self.voices, "readingController": self.reading,
+            "voicesController": self.voices, "readingController": self.reading, "speakController": self.speak,
         }
         self._controllers = controllers  # QML's context properties hold only weak references
         self.engine = QQmlApplicationEngine()
@@ -220,6 +222,21 @@ class Renderer:
         self.reading._level = 0.6
         self.reading.startReading()
 
+    def add_speech(self) -> None:
+        """Show a text that was spoken, with files that stand in for its sentences."""
+        text = ("Welcome to the workshop. Today we make a small glass bowl, from the first gather to the last polish.\n\n"
+                "The furnace is hot, so keep your distance! Can you see how the colour changes as it cools?")
+        sentences = [("Welcome to the workshop.", 1.3), ("Today we make a small glass bowl, from the first gather to the last polish.", 4.2),
+                     ("The furnace is hot, so keep your distance!", 2.7), ("Can you see how the colour changes as it cools?", 2.4)]
+        start, rows = 0.0, []
+        for words, seconds in sentences:
+            rows.append({"text": words, "start": start, "seconds": seconds, "file": __file__, "unclear": False})
+            start += seconds + 0.4
+        self.speak.setText(text)
+        self.speak._spoken_from, self.speak._sentences, self.speak._complete = self.speak._draft(), rows, True
+        self.speak.draftChanged.emit()
+        self.speak.spokenChanged.emit()
+
     def seek_player(self, ms: int) -> None:
         """Move the open project's player to a moment."""
         stage = next(o for o in self.window.findChildren(QObject) if o.metaObject().className().startswith("MediaStage"))
@@ -290,6 +307,12 @@ def _render_states(renderer: Renderer, wanted: list[str], out: Path, suffix: str
         renderer.save(out / f"recording{suffix}.png")
         renderer.reading.close()
         renderer.run_js("mainWin.showHome()")
+    if "speak" in wanted:
+        renderer.run_js("mainWin.page = mainWin.voicesPage; voicesTab.view = 'speak'")
+        renderer.add_speech()
+        renderer.save(out / f"speak{suffix}.png")
+        renderer.speak.clear()
+        renderer.run_js("voicesTab.view = 'voices'; mainWin.showHome()")
     dub = renderer.add_projects()
     if "home" in wanted:
         renderer.save(out / f"home{suffix}.png")

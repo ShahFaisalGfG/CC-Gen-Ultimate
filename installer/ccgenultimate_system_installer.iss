@@ -366,6 +366,7 @@ begin
   MoveDataItem('my-voices', LocalFrom, LocalTo);
   MoveDataItem('voices', LocalFrom, LocalTo);
   MoveDataItem('voice-samples', LocalFrom, LocalTo);
+  MoveDataItem('speaking', LocalFrom, LocalTo);
   MoveDataItem('translation', LocalFrom, LocalTo);
 end;
 

@@ -45,7 +45,18 @@ class TransliteratedSegment(TypedDict):
     target_scheme: str
 
 
-AnySegment = Union[Segment, TranslatedSegment, TransliteratedSegment]
+class SpokenSegment(TypedDict):
+    """One spoken sentence of a text: where it plays in the whole, and the file it is kept in."""
+
+    id: int
+    start: float
+    end: float
+    text: str
+    file: str
+    unclear: bool
 
 
-__all__ = ["WordToken", "Segment", "TranslatedSegment", "TransliteratedSegment", "AnySegment"]
+AnySegment = Union[Segment, TranslatedSegment, TransliteratedSegment, SpokenSegment]
+
+
+__all__ = ["WordToken", "Segment", "TranslatedSegment", "TransliteratedSegment", "SpokenSegment", "AnySegment"]

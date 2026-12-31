@@ -49,6 +49,7 @@ AppWindow {
 
     // The PC stays awake while files are processed or a model downloads.
     readonly property bool working: mainWin.runBusy || voicesController.busy || readingController.busy
+        || speakController.busy
         || modelsController.busy
     onWorkingChanged: appController.setKeepAwake(mainWin.working)
     // The command line may have worked on the projects while another window was in front.
@@ -159,6 +160,7 @@ AppWindow {
             if (mainWin.page === mainWin.workflowPage) workflowController.startQueue()
             else if (mainWin.projectShown) (projectTab.item as ProjectPage).update()
             else if (mainWin.page === mainWin.homePage) homeTab.start()
+            else voicesTab.start()
         }
     }
     Shortcut {
@@ -203,6 +205,11 @@ AppWindow {
     Connections {
         target: readingController
         function onNotice(message) { toast.show(message) }
+    }
+    Connections {
+        target: speakController
+        function onNotice(message) { toast.show(message) }
+        function onExported(path) { toast.show("Saved as " + path.split(/[\\/]/).pop() + ".") }
     }
 
     // A long run that ends while the window is in the background says so in a notification.
@@ -267,7 +274,7 @@ AppWindow {
             current: mainWin.page
             items: [{ text: "Home", icon: "home" }, { text: "Voices", icon: "mic" }]
                 .concat(mainWin.workflowOpened ? [{ text: "Workflow", icon: "workflow" }] : [])
-            busyItems: [studioController.busy, voicesController.busy || readingController.busy, workflowController.busy]
+            busyItems: [studioController.busy, voicesController.busy || readingController.busy || speakController.busy, workflowController.busy]
             onSelected: index => {
                 if (index === mainWin.homePage) mainWin.showHome()
                 else mainWin.page = index

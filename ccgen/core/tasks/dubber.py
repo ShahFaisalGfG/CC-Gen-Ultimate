@@ -14,7 +14,7 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Collection, Iterable, Iterator, Optional
+from typing import Callable, Collection, Iterable, Iterator, Optional, Sequence
 
 import av
 import numpy as np
@@ -33,9 +33,9 @@ from ccgen.config.voices import (
     resolve_voice,
     voice_by_key,
 )
-from ccgen.core import Segment
+from ccgen.core import Segment, SpokenSegment
 from ccgen.core.audio import has_sound, load_audio
-from ccgen.core.dubbing import TrackReport, synthesize_track
+from ccgen.core.dubbing import SpokenSentence, TrackReport, speak_text, synthesize_track
 from ccgen.core.mixdown import background_gain, file_voice_level, matching_gain, mix, voice_level
 from ccgen.core.muxing import FALLBACK_VIDEO_EXT, NewAudio, has_video, media_seconds, output_ext, write_media
 from ccgen.core.speakers import assign_speakers, reference_clips, voice_pitch
@@ -161,7 +161,7 @@ class Dubber:
         ctx.begin("speakers", "Listening to the original voices...")
         speakers = self.find_speakers(track.cues, source, ctx) or [0] * len(track.cues)
         cast = self.cast(track.cues, speakers, source, ctx)
-        with _work_folder(directory) as folder:
+        with work_folder(directory) as folder:
             speech = os.path.join(folder, "speech.wav")
             ctx.begin("speak", f"Speaking {len(track.cues)} lines on {cast.device_label}...")
             report = self.speak(track, speakers, cast, source, speech, ctx)
@@ -249,21 +249,37 @@ class Dubber:
 
         `tries` counts how often the user asked for each cue to be spoken again.
         """
-        checker = None
-        if any(cast.needs_check(n) for n in cast.roles):
-            # Cloned voices are sampled, so their lines are heard back and retaken when garbled.
-            checker = LineChecker(lambda: load_transcriber(CHECK_TRANSCRIBER), self.language)
-
-        def planned(new: int, lines: int, part: float) -> None:
-            ctx.shorten(part)
-            if new < lines:
-                ctx.status(f"Speaking {new} of {lines} lines..." if new else "Putting the lines together...")
-
         return synthesize_track(
             track.cues, speakers, cast, self.settings.max_speedup, wav_path,
-            progress=ctx.progress, cancelled=ctx.is_cancelled, checker=checker, language=self.language, planned=planned,
-            end=media_seconds(source.media_path) if source.media_path else None, takes=takes, tries=tries,
+            progress=ctx.progress, cancelled=ctx.is_cancelled, checker=self._checker(cast), language=self.language,
+            planned=_planned(ctx, "lines"), end=media_seconds(source.media_path) if source.media_path else None,
+            takes=takes, tries=tries,
         )
+
+    def say(
+        self, paragraphs: list[list[str]], wav_path: str, ctx: RunContext, takes: Optional[TakeStore] = None,
+        tries: Sequence[int] = (),
+    ) -> list[SpokenSentence]:
+        """Speak a plain text at its own pace into `wav_path` with the one voice of the settings."""
+        cast = self.cast([], [], Source(), ctx)
+
+        def spoken(number: int, sentence: SpokenSentence) -> None:
+            ctx.segment(SpokenSegment(
+                id=number, start=sentence.start, end=sentence.start + sentence.seconds, text=sentence.text,
+                file=sentence.file, unclear=sentence.unclear,
+            ))
+
+        ctx.status(f"Speaking on {cast.device_label}...")
+        return speak_text(
+            paragraphs, cast, self.language, wav_path, ctx.progress, ctx.is_cancelled, self._checker(cast), takes, tries,
+            _planned(ctx, "sentences"), spoken,
+        )
+
+    def _checker(self, cast: Cast) -> Optional[LineChecker]:
+        """Cloned voices are sampled, so their lines are heard back and retaken when garbled."""
+        if any(cast.needs_check(n) for n in cast.roles):
+            return LineChecker(lambda: load_transcriber(CHECK_TRANSCRIBER), self.language)
+        return None
 
     def keeps_background(self, source: Source) -> bool:
         """True when the media's music and effects belong in the result."""
@@ -407,8 +423,18 @@ class Dubber:
         return reference_clips(cues, source.voice_audio(), REFERENCE_RATE, speakers, words)
 
 
+def _planned(ctx: RunContext, things: str) -> Callable[[int, int, float], None]:
+    """Says how many lines are new, and counts only those as this stage's work."""
+    def planned(new: int, lines: int, part: float) -> None:
+        ctx.shorten(part)
+        if new < lines:
+            ctx.status(f"Speaking {new} of {lines} {things}..." if new else f"Putting the {things} together...")
+
+    return planned
+
+
 @contextmanager
-def _work_folder(directory: str) -> Iterator[str]:
+def work_folder(directory: str) -> Iterator[str]:
     """A temporary folder beside the output, removed afterwards."""
     folder = tempfile.mkdtemp(prefix=f"{WORK_PREFIX}dub-", dir=directory)
     with noted(folder):

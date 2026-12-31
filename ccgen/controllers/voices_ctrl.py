@@ -56,13 +56,17 @@ class VoicesController(QObject):
         self._runner.finished.connect(self._on_finished)
         # What the running job is for: ("sample", voice key) or ("save", its source).
         self._work = ("", "")
-        self._saved = self._saved_rows()
+        self._saved = self._read_saved()
 
     # ── Lists ────────────────────────────────────────────────────────────────
 
     @Property(list, notify=voicesChanged)
     def savedVoices(self) -> list:
         """The user's own voices by name."""
+        return self._saved
+
+    def saved_rows(self) -> list[dict[str, Any]]:
+        """savedVoices for other controllers."""
         return self._saved
 
     @Slot(str, result=list)
@@ -227,10 +231,10 @@ class VoicesController(QObject):
 
     def reload(self) -> None:
         """Read the saved voices again."""
-        self._saved = self._saved_rows()
+        self._saved = self._read_saved()
         self.voicesChanged.emit()
 
-    def _saved_rows(self) -> list[dict[str, Any]]:
+    def _read_saved(self) -> list[dict[str, Any]]:
         return [
             {"key": v.key, "name": v.name, "code": v.language, "language": language_name(v.language), "seconds": v.seconds,
              "path": self.library.sample_path(v), "text": v.text}

@@ -3,6 +3,7 @@
 
 import logging
 import os
+from dataclasses import asdict
 from typing import Optional
 
 import numpy as np
@@ -14,7 +15,9 @@ from ccgen.config.reading_texts import SAMPLE_TEXTS
 from ccgen.config.voices import ENGINE_LABELS, voice_by_key
 from ccgen.core import Segment
 from ccgen.core.audio import audio_parts, load_audio
+from ccgen.core.cues import text_sentences
 from ccgen.core.guided_reading import GuidedReading, timed_words
+from ccgen.core.muxing import write_sound
 from ccgen.core.projects import ProjectStore, cues_of
 from ccgen.core.recording_checks import (
     FILE_NOTES,
@@ -25,9 +28,10 @@ from ccgen.core.recording_checks import (
     words_problem,
 )
 from ccgen.core.speakers import assign_speakers, reference_clips
-from ccgen.core.tasks.base import RunContext, Task, TaskResult, Track
+from ccgen.core.takes import TakeStore
+from ccgen.core.tasks.base import RunContext, Task, TaskResult
 from ccgen.core.tasks.configs import CheckReadingConfig, SaveVoiceConfig, SpeakConfig, VoiceSampleConfig
-from ccgen.core.tasks.dubber import Dubber, DubSettings, Source, dub_stage_seconds
+from ccgen.core.tasks.dubber import Dubber, DubSettings, Source, dub_stage_seconds, work_folder
 from ccgen.core.voice_library import SAMPLE_RATE, VoiceLibrary, best_part
 from ccgen.engines.captions import CaptionEngine
 from ccgen.engines.captions import create_engine as create_caption_engine
@@ -44,8 +48,9 @@ _log = logging.getLogger(__name__)
 _PART_S = 60.0
 _ENOUGH_S = 10.0
 _HEARING_RATE = 16000
-# The time a single spoken text may take: more than any needs, so none is ever sped up.
-_NO_HURRY_S = 3600.0
+# Takes of earlier texts and voices stay until there are more than this, so going back to one is quick.
+_TAKES_KEPT = 300
+
 
 class SaveVoiceTask(Task[SaveVoiceConfig]):
     """Turn a recording, a guided reading, or a speaker of a project into a saved voice."""
@@ -251,11 +256,25 @@ class SpeakTask(Task[SpeakConfig]):
         if self._dubber is None:
             raise RuntimeError("prepare() must run before run().")
         config = self.config
-        cue = Segment(id=0, start=0.0, end=_NO_HURRY_S, text=config.text.strip(), words=[], language=config.language)
-        source = Source()
+        paragraphs = text_sentences(config.text, config.language)
+        takes = TakeStore(config.takes) if config.takes else None
         ctx.begin("speak", "Speaking...")
-        cast = self._dubber.cast([cue], [0], source, ctx)
-        with replacing(config.output_path) as pending:
-            report = self._dubber.speak(Track([cue], config.language), [0], cast, source, pending, ctx)
-        return TaskResult(success=True, input_path=config.input_path, output_files=[config.output_path],
-                          detected_language=config.language, report={"unclear": bool(report.unclear or report.ran_on)})
+        directory = os.path.dirname(os.path.abspath(config.output_path))
+        os.makedirs(directory, exist_ok=True)
+        with work_folder(directory) as folder:
+            speech = os.path.join(folder, "speech.wav")
+            sentences = self._dubber.say(paragraphs, speech, ctx, takes, config.tries)
+            write_sound(speech, config.output_path, config.language, ctx.is_cancelled)
+        if takes and takes.count() > _TAKES_KEPT:
+            takes.prune({os.path.splitext(os.path.basename(sentence.file))[0] for sentence in sentences})
+        unclear = [str(number) for number, sentence in enumerate(sentences, 1) if sentence.unclear]
+        if unclear and len(sentences) > 1:
+            ctx.warn(f"Some sentences may be hard to understand even after being spoken again: {', '.join(unclear)}. "
+                     "Listen to them.")
+        elif unclear:
+            ctx.warn("The speech may be hard to understand even after being spoken again. Listen to it.")
+        return TaskResult(
+            success=True, input_path=config.input_path, output_files=[config.output_path],
+            detected_language=config.language, output_languages={config.output_path: config.language},
+            report={"unclear": bool(unclear), "sentences": [asdict(sentence) for sentence in sentences]},
+        )

@@ -3,6 +3,7 @@
 # Each config is a plain dataclass whose __post_init__ rejects invalid combinations, so the API
 # (which validates these same classes through pydantic) and the CLI report identical errors.
 
+import os
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Optional, Union
 
@@ -33,6 +34,8 @@ EXISTING_REPLACE = "replace"
 EXISTING_KEEP_BOTH = "keep_both"
 EXISTING_SKIP = "skip"
 EXISTING_CHOICES = (EXISTING_REPLACE, EXISTING_KEEP_BOTH, EXISTING_SKIP)
+# The sound files a text can be spoken into.
+SPEECH_EXTS = (".wav", ".mp3")
 
 
 @dataclass(kw_only=True)
@@ -292,7 +295,12 @@ class CheckReadingConfig(TaskConfigBase):
 
 @dataclass(kw_only=True)
 class SpeakConfig(TaskConfigBase):
-    """Speak one text into the WAV file `output_path` with any voice, a saved one included."""
+    """Speak a text into the WAV or MP3 file `output_path` with any voice, a saved one included.
+
+    It is spoken a sentence at a time. With `takes`, a folder, every sentence is kept there, and a
+    later run speaks only the new ones; `tries` counts by the sentence's number how often the user
+    asked for another one.
+    """
 
     task: Literal["speak"] = "speak"
     input_path: str = "text"
@@ -304,11 +312,15 @@ class SpeakConfig(TaskConfigBase):
     quality: str = DubbingDefaults.DEFAULT_QUALITY
     device: str = DubbingDefaults.DEVICE_AUTO
     library: str = ""
+    takes: str = ""
+    tries: list[int] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if not self.text.strip():
+        if not any(char.isalnum() for char in self.text):
             raise ValueError("Write something to speak.")
+        if os.path.splitext(self.output_path)[1].lower() not in SPEECH_EXTS:
+            raise ValueError("Speech is saved as a WAV or MP3 file. End the file's name with .wav or .mp3.")
         validate_spoken_language(self.language)
         validate_dub(
             self.language, self.mode, DubbingDefaults.SPEAKERS_SINGLE, 1, 1.0, DubbingDefaults.OUTPUT_WAV, self.device,

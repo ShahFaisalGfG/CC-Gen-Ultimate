@@ -9,12 +9,13 @@ import "../components"
 
 // The user's saved voices and the stock voices, each with a Play button. A new voice comes from the
 // guided recording, which covers this page while it runs, a file, or a speaker of a project
-// (saveSpeaker, called from the project's page).
+// (saveSpeaker, called from the project's page). Its second view, Speak, speaks any text with one.
 Item {
     id: page
 
     property string _playingKey: ""
     property string _language: "en"
+    property string view: "voices"
 
     onVisibleChanged: if (!page.visible) sound.stop()
 
@@ -30,6 +31,13 @@ Item {
         saveDialog.name = ""
         saveDialog.open()
     }
+    function _speakWith(key) {
+        speakController.speakWith(key)
+        page.view = "speak"
+    }
+    onViewChanged: sound.stop()
+    // The window's Ctrl+Enter.
+    function start() { if (speakView.visible) speakView.start() }
     function _toggle(key) {
         if (page._playingKey === key) sound.stop()
         else voicesController.play(key)
@@ -153,10 +161,29 @@ Item {
         onRemoveRequested: (key, name) => { removeDialog.key = key; removeDialog.name = name; removeDialog.open() }
     }
 
+    SegmentedChoice {
+        id: views
+        x: Math.max(Theme.spaceXl, (page.width - 880) / 2)
+        y: Theme.spaceXl
+        visible: !guided.active
+        accessibleName: "Voices"
+        options: [{ label: "Voices", code: "voices", icon: "mic" }, { label: "Speak", code: "speak", icon: "speaker" }]
+        value: page.view
+        onActivated: code => page.view = code
+    }
+
+    SpeakPage {
+        id: speakView
+        anchors.fill: parent
+        anchors.topMargin: views.y + views.height + Theme.spaceLg
+        visible: page.visible && !guided.active && page.view === "speak"
+    }
+
     Flickable {
         id: scroll
         anchors.fill: parent
-        visible: !guided.active
+        anchors.topMargin: views.y + views.height
+        visible: !guided.active && page.view === "voices"
         contentHeight: column.implicitHeight + 2 * Theme.spaceXl
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -203,6 +230,8 @@ Item {
                     required property var modelData
                     Layout.fillWidth: true
                     own: true
+                    speaks: true
+                    onSpeakRequested: page._speakWith(modelData.key)
                     name: modelData.name
                     detail: modelData.language + Theme.dot + Math.round(modelData.seconds) + " s"
                     playing: page._playingKey === modelData.key
@@ -232,6 +261,8 @@ Item {
                     Layout.fillWidth: true
                     name: modelData.name
                     detail: modelData.detail
+                    speaks: true
+                    onSpeakRequested: page._speakWith(modelData.key)
                     useText: modelData.useText
                     anyUse: modelData.use === "any"
                     playing: page._playingKey === modelData.key

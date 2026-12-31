@@ -32,6 +32,7 @@ SeverityIcon 1.0 SeverityIcon.qml
 Spinner 1.0 Spinner.qml
 StyledComboBox 1.0 StyledComboBox.qml
 StyledSpinBox 1.0 StyledSpinBox.qml
+StyledTextArea 1.0 StyledTextArea.qml
 StyledTextField 1.0 StyledTextField.qml
 TitleBar 1.0 TitleBar.qml
 Toast 1.0 Toast.qml

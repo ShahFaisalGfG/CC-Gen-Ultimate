@@ -34,6 +34,11 @@ def work_notes_dir() -> str:
     return os.path.join(local_data_dir(), "in-use")
 
 
+def speaking_dir() -> str:
+    """Where the Speak page keeps its text and what was spoken of it."""
+    return os.path.join(local_data_dir(), "speaking")
+
+
 def voice_samples_dir() -> str:
     """Where the stock voices' spoken samples are kept once they were played."""
     return os.path.join(local_data_dir(), "voice-samples")

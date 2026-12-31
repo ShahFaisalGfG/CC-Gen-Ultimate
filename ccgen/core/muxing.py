@@ -7,6 +7,7 @@
 
 import logging
 import os
+import shutil
 import tempfile
 import wave
 from dataclasses import dataclass
@@ -19,7 +20,7 @@ import numpy as np
 from ccgen.config.defaults import DubbingDefaults
 from ccgen.core.audio import open_media
 from ccgen.utils.callbacks import JobCancelled
-from ccgen.utils.files import WORK_PREFIX, replace_file
+from ccgen.utils.files import WORK_PREFIX, replace_file, replacing
 from ccgen.utils.leftovers import noted
 
 _log = logging.getLogger(__name__)
@@ -139,6 +140,15 @@ def write_media(
         if os.path.exists(pending):
             os.unlink(pending)
     return notes
+
+
+def write_sound(wav_path: str, output_path: str, language: str, cancelled: Optional[CancelCheck] = None) -> None:
+    """Write a spoken track (16-bit WAV at TRACK_RATE) as the sound file the extension names."""
+    if os.path.splitext(output_path)[1].lower() == ".wav":
+        with replacing(output_path) as pending:
+            shutil.copyfile(wav_path, pending)
+    else:
+        write_media(wav_path, NewAudio(wav_path, "", language), output_path, cancelled)
 
 
 def _write(

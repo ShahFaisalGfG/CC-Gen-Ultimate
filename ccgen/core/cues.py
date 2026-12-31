@@ -52,6 +52,13 @@ _READING_CPS = 17.0
 # Translation units stop growing at this length or at a pause this long between cues.
 _UNIT_MAX_CHARS = 300
 _UNIT_MAX_GAP_S = 2.0
+# Where a sentence of a plain text may end: a mark before a space, or a Chinese or Japanese mark.
+_TEXT_END = re.compile("(?P<spaced>[.?!\u2026\u061f\u06d4\u0964]+[" + re.escape(_CLOSING_MARKS) + r"]*(?=\s))"
+                       "|[\u3002\uff1f\uff01]+[\u300d\u300f\uff09\u201d\u2019]*")
+# A sentence with fewer letters than this is spoken together with its neighbour ("Yes. I do."): voices
+# say a word or two on their own badly. Scripts without spaces say as much in a third of the letters.
+_MIN_SPOKEN_LETTERS = 12
+_NO_SPACE_SHARE = 3
 
 
 @dataclass(frozen=True)
@@ -214,6 +221,63 @@ def sentence_units(cues: list[Segment]) -> list[list[int]]:
     if current:
         units.append(current)
     return units
+
+
+def text_sentences(text: str, language: Optional[str]) -> list[list[str]]:
+    """The sentences of a plain text, paragraph by paragraph, each fit to be spoken in one go.
+
+    A line break ends a paragraph. A sentence too long to speak is cut at a comma or a space, and
+    lines without a letter or digit are left out.
+    """
+    no_space = is_no_space_language(language)
+    limit = _UNIT_MAX_CHARS // _NO_SPACE_SHARE if no_space else _UNIT_MAX_CHARS
+    shortest = _MIN_SPOKEN_LETTERS // _NO_SPACE_SHARE if no_space else _MIN_SPOKEN_LETTERS
+    paragraphs = []
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        sentences, start = [], 0
+        for end in _TEXT_END.finditer(line):
+            if not end["spaced"] or ends_sentence(line[start: end.end()]):
+                sentences.append(line[start: end.end()].strip())
+                start = end.end()
+        sentences.append(line[start:].strip())
+        joined = _join_short(sentences, shortest, "" if no_space else " ")
+        pieces = [piece for sentence in joined for piece in _cut_long(sentence, limit)]
+        if pieces:
+            paragraphs.append(pieces)
+    return paragraphs
+
+
+def _join_short(sentences: list[str], shortest: int, joiner: str) -> list[str]:
+    """The sentences with every very short one joined to the next, or at the end to the one before."""
+    joined: list[str] = []
+    short = False
+    for sentence in filter(None, sentences):
+        if short:
+            joined[-1] = f"{joined[-1]}{joiner}{sentence}"
+        else:
+            joined.append(sentence)
+        short = _letters(joined[-1]) < shortest
+    if short and len(joined) > 1:
+        last = joined.pop()
+        joined[-1] = f"{joined[-1]}{joiner}{last}"
+    return [sentence for sentence in joined if _letters(sentence)]
+
+
+def _letters(text: str) -> int:
+    return sum(char.isalnum() for char in text)
+
+
+def _cut_long(sentence: str, limit: int) -> list[str]:
+    """The sentence in pieces of at most `limit` characters, cut after a clause where there is one."""
+    pieces = []
+    while len(sentence) > limit:
+        clause = max(sentence.rfind(mark, 0, limit) for mark in _CLAUSE_END) + 1
+        cut = clause if clause >= limit * _MIN_CLAUSE_BREAK_SHARE else sentence.rfind(" ", 0, limit + 1)
+        cut = cut if cut > 0 else limit
+        pieces.append(sentence[:cut].strip())
+        sentence = sentence[cut:].strip()
+    return [*pieces, sentence] if sentence else pieces
 
 
 def join_unit_text(cues: list[Segment], language: Optional[str]) -> str:

@@ -7,8 +7,10 @@
 
 from typing import Any, Iterable, Optional
 
-from ccgen.config.defaults import DubbingDefaults, ModelDefaults, ModelRepos
+from ccgen.config.defaults import AUTO, DubbingDefaults, ModelDefaults, ModelRepos
+from ccgen.config.licences import pending
 from ccgen.config.profiles import effective_profile, voice_engine, whisper_model
+from ccgen.config.voices import engine_supports
 from ccgen.core import jobs
 from ccgen.core.errors import format_size
 from ccgen.core.projects import SPOKEN_GOALS
@@ -74,6 +76,14 @@ def missing_studio_models(
 def missing_voice(engine: str) -> str:
     """The voice model an engine downloads before it first speaks, with its size ("" when it is here)."""
     return ", ".join(f"{name} ({format_size(size)})" for name, size in _missing([], [engine], False, False))
+
+
+def speech_needs(voice: str, language: str, settings: dict[str, Any]) -> dict[str, Any]:
+    """What stands before speaking a text with a voice: a licence to accept, a download, or a voice
+    engine that doesn't speak the language."""
+    engine = voice_engine(voice, str((settings.get("dubbing") or {}).get("mode") or AUTO), effective_profile(settings))
+    return {"licence": pending(settings, [engine]), "download": missing_voice(engine),
+            "silent": not engine_supports(engine, language)}
 
 
 def _keeps_background(options: dict[str, Any]) -> bool:

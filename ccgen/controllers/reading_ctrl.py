@@ -15,21 +15,18 @@ from typing import Any, Optional
 import numpy as np
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
-from ccgen.config.defaults import AUTO, DubbingDefaults
-from ccgen.config.licences import pending
-from ccgen.config.profiles import dub_engine, effective_profile, voice_engine
 from ccgen.config.reading_texts import QUICK_COUNT, READING_TEXTS, SAMPLE_TEXTS
-from ccgen.config.voices import engine_supports
 from ccgen.controllers.api_client import ApiClient
 from ccgen.controllers.job_runner import JobRunner
 from ccgen.controllers.voices_ctrl import VoicesController
 from ccgen.core.errors import describe
 from ccgen.core.guided_reading import GuidedReading, ReadSentence
+from ccgen.core.jobs import speak_job
 from ccgen.core.recording_checks import level_db, room_level, room_problem, sentence_problem
 from ccgen.services.microphone import Microphone, microphones
 from ccgen.system import ON_WINDOWS
 from ccgen.utils.app_dirs import voice_samples_dir
-from ccgen.utils.model_needs import missing_voice
+from ccgen.utils.model_needs import speech_needs
 
 _log = logging.getLogger(__name__)
 
@@ -221,7 +218,7 @@ class ReadingController(QObject):
     @Property(str, notify=stepChanged)
     def cloneText(self) -> str:
         """What the clone says: a sentence that wasn't read."""
-        return SAMPLE_TEXTS.get(self._voice_language(), "")
+        return self._clone_text()
 
     # ── Setting out ──────────────────────────────────────────────────────────
 
@@ -459,25 +456,17 @@ class ReadingController(QObject):
         or a voice engine that doesn't speak the language."""
         if not self._voice:
             return {}
-        dubbing = settings.get("dubbing") or {}
-        engine = voice_engine(self._voice, str(dubbing.get("mode") or AUTO), effective_profile(settings))
-        return {"licence": pending(settings, [engine]), "download": missing_voice(engine),
-                "silent": not engine_supports(engine, self._voice_language())}
+        return speech_needs(self._voice, self._voice_language(), settings)
 
     @Slot("QVariantMap")
     def speakClone(self, settings: dict) -> None:
         """Have the clone say its sentence."""
         if self._runner.active or not self._voice:
             return
-        dubbing = settings.get("dubbing") or {}
         self._clone, self._unclear = "", False
         self.cloneChanged.emit()
-        self._run("speak", {
-            "task": "speak", "text": self.cloneText, "language": self._voice_language(), "voice": self._voice,
-            "output_path": self._clone_file, "library": self._voices.library.folder,
-            "mode": self._clone_mode(settings), "quality": str(dubbing.get("quality") or AUTO),
-            "device": str(dubbing.get("device") or DubbingDefaults.DEVICE_AUTO), "profile": effective_profile(settings),
-        })
+        self._run("speak", speak_job(self._clone_text(), self._voice, self._voice_language(), settings, self._clone_file,
+                                     library=self._voices.library.folder))
 
     @Slot()
     def stop(self) -> None:
@@ -496,11 +485,8 @@ class ReadingController(QObject):
         self.cloneChanged.emit()
         self.startReading()
 
-    def _clone_mode(self, settings: dict) -> str:
-        """The engine a dub with this voice would use."""
-        mode = str((settings.get("dubbing") or {}).get("mode") or AUTO)
-        engine = voice_engine(self._voice, mode, effective_profile(settings))
-        return mode if dub_engine(mode, effective_profile(settings)).mode == engine else engine
+    def _clone_text(self) -> str:
+        return SAMPLE_TEXTS.get(self._voice_language(), "")
 
     def _voice_language(self) -> str:
         return self._reading.language if self._sentences else self._voices.languageOf(self._voice)

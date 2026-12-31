@@ -17,7 +17,11 @@ Item {
     property bool anyUse: true
     property bool own: false
 
+    // The voice can be taken to the Speak page.
+    property bool speaks: false
+
     signal playRequested()
+    signal speakRequested()
     signal licenceRequested()
     signal renameRequested()
     signal removeRequested()
@@ -84,6 +88,14 @@ Item {
             iconName: item.anyUse ? "check" : "info"
             toolTipText: "Read this voice's licence in your browser"
             onClicked: item.licenceRequested()
+        }
+        AppButton {
+            visible: item.speaks
+            kind: "ghost"
+            compact: true
+            iconName: "speaker"
+            toolTipText: "Speak a text with " + item.name
+            onClicked: item.speakRequested()
         }
         AppButton {
             visible: item.own

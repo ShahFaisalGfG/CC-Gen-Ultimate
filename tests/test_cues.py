@@ -1,5 +1,7 @@
 # test_cues.py - unit tests for ccgen.core.cues (subtitle cue segmentation and translation spreading)
 
+import pytest
+
 from ccgen.core import Segment
 from ccgen.core.cues import (
     CueBuilder,
@@ -10,6 +12,7 @@ from ccgen.core.cues import (
     finalize_timing,
     sentence_units,
     spread_translation,
+    text_sentences,
 )
 
 
@@ -201,3 +204,26 @@ class TestSpreadTranslation:
         assert len(result) == 1
         assert result[0]["translated"] == "Sí"
         assert (result[0]["start"], result[0]["end"]) == (0.0, 3.0)
+
+
+class TestTextSentences:
+    @pytest.mark.parametrize("text, language, expected", [
+        ("Dr. Smith paid 3.5 million. He left at once!", "en", [["Dr. Smith paid 3.5 million.", "He left at once!"]]),
+        ("A title without a stop\n\n  Then the   first sentence. ", "en", [["A title without a stop"], ["Then the first sentence."]]),
+        ("Yes. I do like this one. No.", "en", [["Yes. I do like this one. No."]]),
+        ("He said \"stop it now.\" Then he walked away.", "en", [["He said \"stop it now.\"", "Then he walked away."]]),
+        ("آج موسم بہت اچھا ہے۔ کیا آپ کل آئیں گے؟", "ur", [["آج موسم بہت اچھا ہے۔", "کیا آپ کل آئیں گے؟"]]),
+        ("今日はいい天気です。散歩に行きましょう！", "ja", [["今日はいい天気です。", "散歩に行きましょう！"]]),
+        ("***\n---\n", "en", []),
+    ])
+    def test_a_text_becomes_its_sentences(self, text, language, expected):
+        assert text_sentences(text, language) == expected
+
+    def test_a_very_long_sentence_is_cut_after_a_clause(self):
+        text = ", ".join(f"the {n}th part of a sentence that never ends" for n in range(20))
+        pieces = [piece for paragraph in text_sentences(text, "en") for piece in paragraph]
+        assert all(len(piece) <= 300 for piece in pieces) and " ".join(pieces) == text
+        assert all(piece.endswith(",") for piece in pieces[:-1])
+
+    def test_a_word_longer_than_the_limit_is_still_spoken(self):
+        assert "".join(text_sentences("a" * 700, "en")[0]) == "a" * 700
