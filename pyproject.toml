@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ccgen"
 version = "1.0.0"
-description = "Offline subtitle generation, translation, transliteration, and dubbing"
+description = "Offline subtitles, translation, transliteration, dubbing, and voice cloning"
 authors = [{ name = "Shah Faisal", email = "shahfaisalgfg@gmail.com" }]
 readme = "readme.md"
 requires-python = ">=3.11"

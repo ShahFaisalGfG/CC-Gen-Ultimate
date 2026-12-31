@@ -7,7 +7,7 @@
 **Free, open-source, fully offline studio for captions, subtitles, translation, transliteration, and dubbing - for any video or audio file, entirely on your machine.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4.svg?logo=windows&logoColor=white)](#download--install)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Linux-0078D4.svg)](#download--install)
 [![Status](https://img.shields.io/badge/Status-Pre--release-orange.svg)](#roadmap)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&logoColor=white)](pyproject.toml)
 
@@ -60,6 +60,7 @@ CC-Gen-Ultimate is for anyone who needs subtitles without handing their media ov
 - **Urdu, Hindi, and Punjabi speakers** who want subtitles in their own script - or in natural Roman Urdu, not a robotic phonetic dump
 - **Students & educators** captioning lecture recordings for accessibility
 - **Creators reaching new audiences** who want a dub that keeps each speaker's own voice and the original music
+- **Anyone who needs narration** in their own voice or a ready-made one, spoken from a text
 - **Anyone replacing a voice** in a recording with their own saved voice or a ready-made one
 - **Anyone in a low-connectivity environment** who needs captioning tools that work with zero internet after setup
 
@@ -79,7 +80,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 - 🌍 **Built-in translation** - 13 languages with offline models; Automatic picks the best free one for each pair and checks that each line keeps its meaning
 - ✍️ **Natural Roman Urdu** - a converter tuned for everyday spelling ("kya haal hai"), and 14 scripts in all
 - 🗣️ **Dubbing that sounds like the original** - each speaker's voice is cloned in any of the 13 languages, Urdu included, and mixed over the original music and effects
-- 🎤 **Your own voices** - record a voice sentence by sentence, with each one checked, or take it from a file or a project, then hear the clone and use it anywhere
+- 🎤 **Your own voices** - record a voice sentence by sentence, with each one checked, or take it from a file or a project, then hear the clone, have it speak any text, and use it in other programs
 - 🖥️ **Tuned to your PC** - a performance profile picks the models your GPU, memory, and processor run well
 - ⚡ **Uses your GPU** - NVIDIA, AMD, and Intel GPUs speed up dubbing, and the CPU takes over if a GPU fails or runs out of memory
 - 🔄 **Updates itself** - signed updates install when you close the app, and wait on mobile data unless you allow them
@@ -121,6 +122,7 @@ Most auto-captioning tools are cloud services in disguise: upload your file, wai
 
 - **My voices** - record a voice with a guided text in 13 languages, take it from a file, or save a speaker of a project, with the person's permission; the clone speaks beside the recording before you keep it. Export a voice to a file for a backup or another PC, or use it in other programs, once the person has read a sentence of consent aloud
 - **Speak** - any text in your own voice or a stock voice, saved as MP3 or WAV; a change speaks only the sentences it touched. `ccgen speak` does it for scripts, one file for every line
+- **Watermark** - cloned speech carries an inaudible mark that says a computer made it; **Settings > Dubbing** turns it off
 - **Stock voices** - Kokoro and Piper voices, each with a sample to play and a label that says **Any use** or **Personal use only**
 
 **The rest**

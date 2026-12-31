@@ -11,7 +11,7 @@ class AppInfo:
     CLI_NAME = "ccgen"
     APP_VERSION = "1.0.0"
     APP_AUTHOR = "Shah Faisal"
-    APP_DESCRIPTION = "Offline subtitle generation, translation, transliteration, and dubbing"
+    APP_DESCRIPTION = "Offline subtitles, translation, transliteration, dubbing, and voice cloning"
 
 
 class UpdateInfo:
