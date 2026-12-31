@@ -17,7 +17,7 @@ from ccgen.core.tasks.configs import SaveVoiceConfig, SpeakConfig, VoiceSampleCo
 from ccgen.core.tasks.registry import create_task
 from ccgen.core.recording_checks import FILE_NOTES, NOISY, TWO_VOICES
 from ccgen.core.voice_library import VoiceLibrary
-from ccgen.engines.speech import speaker_vectors
+from ccgen.engines.speech import voice_print
 from ccgen.utils import app_dirs
 from tests.test_task_dub import FakeEngine
 
@@ -44,7 +44,7 @@ def heard(monkeypatch):
     engine.transcribe.side_effect = lambda *args, **kwargs: [
         {"id": 0, "start": 0.0, "end": 6.0, "text": "", "words": engine.words, "language": "en"}] if engine.words else []
     monkeypatch.setattr(voice_tasks, "create_caption_engine", lambda **kwargs: engine)
-    monkeypatch.setattr(voice_tasks, "speaker_vectors_cached", lambda: False)
+    monkeypatch.setattr(voice_tasks, "voice_print_cached", lambda: False)
     return engine
 
 
@@ -97,9 +97,9 @@ class TestSaveVoice:
             {"id": n, "start": start, "end": end, "text": text, "language": "en",
              "words": [{"word": f" {text}", "start": start + 0.1, "end": end - 0.1}]}
             for n, (start, end, text) in enumerate(lines)]
-        monkeypatch.setattr(voice_tasks, "speaker_vectors_cached", lambda: True)
-        monkeypatch.setattr(speaker_vectors, "speaker_vector",
-                            lambda clip, rate: np.array([1.0, 0.0] if np.median(clip) > 0.2 else [0.6, 0.8]))
+        monkeypatch.setattr(voice_tasks, "voice_print_cached", lambda: True)
+        monkeypatch.setattr(voice_print, "voice_print",
+                            lambda clip, rate: np.array([1.0, 0.0] if np.median(clip) > 0.2 else [0.2, 0.98]))
         monkeypatch.setattr("ccgen.core.speakers.MIN_SPEAKER_SECONDS", 1.0)
         result, saved = self._save(tmp_path, str(tmp_path / "talk.wav"), permission=True)
         assert result.success, result.error
@@ -226,23 +226,22 @@ class TestSpeak:
             SpeakConfig(**{"text": "Hola.", "language": "es", "output_path": "x.wav", **change})
 
 
-class TestSpeakerVectors:
+class TestVoicePrint:
     def test_a_clip_is_resampled_and_the_model_is_loaded_once(self, monkeypatch):
-        torch = pytest.importorskip("torch")
-        loads, sizes = [], []
+        loads, shapes = [], []
 
         def load():
             loads.append(1)
-            return (
-                lambda sound, sampling_rate, return_tensors: sizes.append((sound.size, sampling_rate)) or {},
-                lambda: SimpleNamespace(embeddings=torch.tensor([[1.0, 2.0]])),
+            return SimpleNamespace(
+                get_inputs=lambda: [SimpleNamespace(name="feats")],
+                run=lambda _, given: shapes.append(given["feats"].shape) or [[[1.0, 2.0]]],
             )
 
-        monkeypatch.setattr(speaker_vectors, "_models", type(speaker_vectors._models)("Speaker vectors"))
-        monkeypatch.setattr(speaker_vectors, "_load", load)
+        monkeypatch.setattr(voice_print, "_models", type(voice_print._models)("Voice print"))
+        monkeypatch.setattr(voice_print, "_load", load)
         for _ in range(2):
-            assert speaker_vectors.speaker_vector(np.zeros(_RATE, np.float32), _RATE).tolist() == [1.0, 2.0]
-        assert len(loads) == 1 and sizes == [(16000, 16000)] * 2
+            assert voice_print.voice_print(np.zeros(_RATE, np.float32), _RATE).tolist() == [1.0, 2.0]
+        assert len(loads) == 1 and shapes == [(1, 98, 80)] * 2  # a second in steps of 10 ms, 80 bands each
 
 
 class TestFolders:

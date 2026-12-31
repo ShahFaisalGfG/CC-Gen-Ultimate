@@ -48,7 +48,7 @@ from ccgen.engines.captions import create_engine as create_caption_engine
 from ccgen.engines.speech import create_engine
 from ccgen.engines.speech.base import REFERENCE_RATE
 from ccgen.engines.speech.line_check import CHECK_TRANSCRIBER, character_error_rate, load_transcriber
-from ccgen.engines.speech.voice_files import ensure_voice_print, speaker_vectors_cached, voice_print_cached
+from ccgen.engines.speech.voice_files import ensure_voice_print, voice_print_cached
 from ccgen.utils.app_dirs import voice_samples_dir
 from ccgen.utils.files import replacing
 
@@ -157,11 +157,11 @@ def _one_speaker(segments: list[Segment], sound: np.ndarray) -> list[list[Segmen
     Everything is one stretch while the model that tells voices apart isn't on this PC: it comes
     with voice cloning, and one recording is no reason to download it.
     """
-    if len(segments) < 2 or not speaker_vectors_cached():
+    if len(segments) < 2 or not voice_print_cached():
         return [segments]
-    from ccgen.engines.speech.speaker_vectors import SAME_VOICE, speaker_vector
+    from ccgen.engines.speech.voice_print import SAME_VOICE, voice_print
 
-    speakers = assign_speakers(segments, sound, REFERENCE_RATE, lambda clip: speaker_vector(clip, REFERENCE_RATE),
+    speakers = assign_speakers(segments, sound, REFERENCE_RATE, lambda clip: voice_print(clip, REFERENCE_RATE),
                                DubbingDefaults.MAX_SPEAKERS, SAME_VOICE)
     said = {n: sum(s["end"] - s["start"] for s, who in zip(segments, speakers) if who == n) for n in set(speakers)}
     main = max(said, key=lambda n: said[n])

@@ -18,7 +18,7 @@ from ccgen.config.translation_models import models_for
 from ccgen.engines import devices
 from ccgen.engines.captions.whisper_engine import WhisperEngine
 from ccgen.engines.devices import Accelerator
-from ccgen.engines.speech import omnivoice_engine, speaker_vectors, xtts_engine
+from ccgen.engines.speech import omnivoice_engine, voice_print, xtts_engine
 from ccgen.engines.translation import argos_engine, ct2_engine, fidelity, llama_engine
 from ccgen.engines.transliteration import neural_engine, rekhta_backend
 from ccgen.utils import asset_registry
@@ -246,10 +246,10 @@ class TestPyTorchModels:
 
     def test_the_speaker_detector(self, monkeypatch):
         limited = MagicMock()
-        monkeypatch.setattr(speaker_vectors, "limit_torch_threads", limited)
-        monkeypatch.setattr(speaker_vectors, "ensure_speaker_vectors", lambda: "wavlm-folder")
-        with patch.dict(sys.modules, {"transformers": MagicMock()}):
-            speaker_vectors._load()
+        monkeypatch.setattr(voice_print, "limit_torch_threads", limited)
+        monkeypatch.setattr(voice_print, "ensure_voice_print", lambda: "wespeaker.onnx")
+        with patch.dict(sys.modules, {"onnxruntime": MagicMock()}):
+            voice_print._load()
         limited.assert_called_once()
 
     def test_neural_transliteration(self, monkeypatch):

@@ -9,7 +9,7 @@ from ccgen.utils import model_needs
 @pytest.fixture(autouse=True)
 def _nothing_downloaded(monkeypatch):
     monkeypatch.setattr(model_needs.model_status, "whisper_cached", lambda name: False)
-    for check in ("engine_files_cached", "speaker_vectors_cached", "separator_cached"):
+    for check in ("engine_files_cached", "voice_print_cached", "separator_cached"):
         monkeypatch.setattr(model_needs.voice_files, check, lambda *args: False)
 
 
@@ -23,10 +23,11 @@ def test_captions_need_only_the_speech_model():
 
 
 def test_a_cloned_dub_names_everything_it_uses_once():
-    assert _names("dub", voice="original") == ["Whisper small", "OmniVoice voice cloning", "the background sound model"]
+    assert _names("dub", voice="original") == [
+        "Whisper small", "OmniVoice voice cloning", "the speaker detector", "the background sound model"]
 
 
-def test_stock_voices_need_the_speaker_detector():
+def test_stock_voices_need_the_speaker_detector_too():
     assert _names("dub", voice="kokoro:ef_dora", background="remove") == [
         "Whisper small", "Kokoro voices", "the speaker detector"]
 

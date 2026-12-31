@@ -66,7 +66,7 @@ class _World:
             patch("ccgen.core.tasks.dubber.create_engine", return_value=self.speaker),
             patch("ccgen.core.tasks.dubber.LineChecker", return_value=MagicMock(score=lambda *a: 0.0)),
             patch("ccgen.core.tasks.dubber.separation.create_separator", return_value=FakeSeparator()),
-            patch("ccgen.engines.speech.speaker_vectors.speaker_vector", return_value=np.array([1.0, 0.0])),
+            patch("ccgen.engines.speech.voice_print.voice_print", return_value=np.array([1.0, 0.0])),
         ):
             self.speaker.calls.clear()
             self.translated.clear()

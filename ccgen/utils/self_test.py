@@ -61,12 +61,11 @@ def _check_lazy_modules() -> None:
     for name in ("M2M100Tokenizer", "MarianTokenizer", "NllbTokenizerFast", "Qwen2TokenizerFast"):
         if tokenizer_class_from_name(name) is None:
             raise RuntimeError(f"transformers could not resolve {name}")
-    # OmniVoice builds its backbone (Qwen3) and audio codec (DAC, HuBERT) from config by name,
-    # and tells speakers apart with WavLM.
+    # OmniVoice builds its backbone (Qwen3) and audio codec (DAC, HuBERT) from config by name.
     from transformers.models.auto.configuration_auto import CONFIG_MAPPING
     from transformers.models.auto.modeling_auto import MODEL_MAPPING
 
-    for model_type in ("qwen3", "dac", "hubert", "wavlm"):
+    for model_type in ("qwen3", "dac", "hubert"):
         MODEL_MAPPING[CONFIG_MAPPING[model_type]]  # raises when the model class wasn't bundled
 
 

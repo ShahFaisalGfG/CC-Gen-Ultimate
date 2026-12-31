@@ -26,7 +26,6 @@ from ccgen.engines.speech.base import (
     split_for_speech,
 )
 from ccgen.engines.speech.numbers import spell_numbers, spells_numbers
-from ccgen.engines.speech.speaker_vectors import SAME_VOICE, speaker_vector
 from ccgen.engines.speech.speech_server import SpeechServer
 from ccgen.engines.speech.voice_files import ensure_zonos
 from ccgen.utils.callbacks import emit_status
@@ -56,8 +55,6 @@ _SILENT_TRIES = 5
 class ZonosEngine(CloningEngine):
     """Clones each registered speaker with ZONOS3-Mini and speaks text in their voice."""
 
-    same_voice = SAME_VOICE
-
     def load(self, status_cb: StatusCb = None, progress_cb: ProgressCb = None) -> None:
         """Download the model and its program on first use, then start it."""
         def loader() -> SpeechServer:
@@ -70,10 +67,6 @@ class ZonosEngine(CloningEngine):
         self.device_label = "CPU"
         self._voices: dict[int, bytes] = {}
         self._last_take: Optional[tuple[str, int, np.ndarray, int]] = None
-
-    def embed(self, audio: np.ndarray) -> np.ndarray:
-        """WavLM speaker vector of one clip, used to tell speakers apart."""
-        return speaker_vector(audio, REFERENCE_RATE)
 
     def _register(self, references: dict[int, list[ReferenceClip]]) -> None:
         """Keep each speaker's clips as the recording that is sent with their lines."""

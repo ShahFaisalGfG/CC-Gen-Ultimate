@@ -51,9 +51,6 @@ _CAP_FACTOR = 1.3
 class XttsEngine(CloningEngine):
     """Clones each registered speaker and speaks text in their voice."""
 
-    # Clips of one voice score about 0.6-0.8 against each other, different voices about 0.0-0.2.
-    same_voice = 0.5
-
     def load(self, status_cb: StatusCb = None, progress_cb: ProgressCb = None) -> None:
         """Download the checkpoint on first use, then move it to the first device that can hold it."""
         def loader() -> tuple[Xtts, str]:
@@ -78,16 +75,6 @@ class XttsEngine(CloningEngine):
     def output_rate(self) -> int:
         """Sample rate of synthesized speech."""
         return int(self._model.config.audio.output_sample_rate)
-
-    def embed(self, audio: np.ndarray) -> np.ndarray:
-        """Speaker embedding of one clip, used to tell speakers apart."""
-        return self._on_working_device(lambda: self._embed(audio))
-
-    @torch.inference_mode()
-    def _embed(self, audio: np.ndarray) -> np.ndarray:
-        """One embedding on the current device."""
-        tensor = torch.from_numpy(audio.astype(np.float32)).unsqueeze(0).to(self._model.device)
-        return self._model.get_speaker_embedding(tensor, REFERENCE_RATE).flatten().cpu().numpy()
 
     @torch.inference_mode()
     def _register(self, references: dict[int, list[ReferenceClip]]) -> None:

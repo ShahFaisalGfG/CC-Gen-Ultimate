@@ -1,6 +1,6 @@
 # model_needs.py - the models a run will download before it starts working, and how long that takes
 #
-# A first run downloads its models (a first dub with voice cloning: 3.7 GB), which looks like a hang
+# A first run downloads its models (a first dub with voice cloning: 3.3 GB), which looks like a hang
 # when nobody says so. The tabs show this note beside Start. It covers the speech recognition and
 # voice models, the large ones; translation and transliteration models are smaller and per language
 # pair, and are left to the run's own status messages.
@@ -20,7 +20,7 @@ from ccgen.utils import model_status
 # The connection the estimate assumes, in bytes per second (50 Mbit/s).
 ASSUMED_BYTES_PER_SECOND = 50_000_000 / 8
 _VOICE_BYTES = {
-    DubbingDefaults.MODE_OMNIVOICE: ModelRepos.OMNIVOICE_SIZE_BYTES + ModelRepos.SPEAKER_VECTORS_SIZE_BYTES,
+    DubbingDefaults.MODE_OMNIVOICE: ModelRepos.OMNIVOICE_SIZE_BYTES,
     DubbingDefaults.MODE_ZONOS: ModelRepos.ZONOS_SIZE_BYTES + ModelRepos.LLAMA_FILE[1],
     DubbingDefaults.MODE_XTTS: ModelRepos.XTTS_SIZE_BYTES,
     DubbingDefaults.MODE_KOKORO: sum(size for _, size, _ in ModelRepos.KOKORO_FILES),
@@ -53,7 +53,6 @@ def missing_models(
         whisper.append(str(jobs.generate_step_options(settings)["model_name"]))
     voices = [jobs.dub_model(dub, settings) for dub in dubs]
     background = has_media and any(_keeps_background(dub) for dub in dubs)
-    # Stock voices need the speaker detector too, to give each speaker a voice.
     detector = has_media and any(dub.get("speakers") != DubbingDefaults.SPEAKERS_SINGLE for dub in dubs)
     return _missing([whisper_model(name, profile) for name in whisper], voices, background, detector)
 
@@ -99,8 +98,8 @@ def _missing(whisper: list[str], voices: list[str], background: bool, detector: 
     for engine in dict.fromkeys(voices):
         if engine in _VOICE_BYTES and not voice_files.engine_files_cached(engine):
             missing.append((_VOICE_NAMES[engine], _VOICE_BYTES[engine]))
-    if detector and DubbingDefaults.MODE_OMNIVOICE not in voices and not voice_files.speaker_vectors_cached():
-        missing.append(("the speaker detector", ModelRepos.SPEAKER_VECTORS_SIZE_BYTES))
+    if detector and not voice_files.voice_print_cached():
+        missing.append(("the speaker detector", ModelRepos.VOICE_PRINT_SIZE_BYTES))
     if background and not voice_files.separator_cached():
         missing.append(("the background sound model", ModelRepos.SEPARATOR_SIZE_BYTES))
     return missing

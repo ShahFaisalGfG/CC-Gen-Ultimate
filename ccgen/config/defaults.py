@@ -127,12 +127,7 @@ class ModelRepos:
                   "31a6fbf02585597785f319d1b2a2a28e23af658fb9e9bd67637d7ce36463ed03") if sys.platform == "win32" else (
                   "llama-b13689-bin-ubuntu-x64.tar.gz", 24_821_379,
                   "f84fd92b0566fde76df8951272fa713927506731fb66cfcd00d5c975467a668f")
-    # Speaker vectors that tell voices apart for the engines without a speaker encoder of their own.
-    SPEAKER_VECTORS = "microsoft/wavlm-base-plus-sv"
-    SPEAKER_VECTORS_REVISION = "feb593a6c23c1cc3d9510425c29b0a14d2b07b1e"
-    SPEAKER_VECTORS_FILES = ("config.json", "preprocessor_config.json", "pytorch_model.bin")
-    SPEAKER_VECTORS_SIZE_BYTES = 404_606_000
-    # Tells whether the person who agrees to a voice's use outside the app is the one it came from.
+    # Tells the speakers of a recording apart, and whether the person who agrees to a voice's use outside the app is the one it came from.
     VOICE_PRINT = "Wespeaker/wespeaker-voxceleb-resnet34-LM"
     VOICE_PRINT_REVISION = "f0c48c298fd835726c27956a5d617bad7115627e"
     VOICE_PRINT_FILES = ("voxceleb_resnet34_LM.onnx",)
@@ -330,7 +325,7 @@ class DubbingDefaults:
         ("Automatic (recommended)", AUTO,
          "Clones each speaker's voice."),
         ("Voice cloning (OmniVoice)", MODE_OMNIVOICE,
-         "Clones each speaker in every language. Best with an NVIDIA GPU. 3.7 GB, for "
+         "Clones each speaker in every language. Best with an NVIDIA GPU. 3.3 GB, for "
          "non-commercial use only."),
         ("Voice cloning for any use (ZONOS3-Mini)", MODE_ZONOS,
          "Clones each speaker, for commercial work too. Arabic, Hindi, Urdu, Chinese, Japanese, and Korean "

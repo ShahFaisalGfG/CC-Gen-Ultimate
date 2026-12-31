@@ -293,8 +293,7 @@ class StudioTask(Task[StudioConfig]):
         dubber.load(ctx)
 
         ctx.begin("speakers", "Finding who speaks when...")
-        key = digest([(line.start, line.end) for line in spoken], options.speakers, options.max_speakers,
-                     dubber.voice.engine)
+        key = digest([(line.start, line.end) for line in spoken], options.speakers, options.max_speakers)
         if project.stages.get(STAGE_SPEAKERS) != key:
             found = dubber.find_speakers(cues, source, ctx)
             if found is not None:

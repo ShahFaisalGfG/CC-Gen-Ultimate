@@ -15,7 +15,7 @@ from torch.nn import functional
 
 from ccgen.engines.devices import limit_torch_threads
 from ccgen.engines.model_cache import ModelCache
-from ccgen.engines.speech.speaker_vectors import resample
+from ccgen.engines.speech.resampling import resample
 from ccgen.utils.helpers import resource_path
 
 # What the network was made with: its sample rate, its spectrum, and how loudness is scaled to 0 to 1.

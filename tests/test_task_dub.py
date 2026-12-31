@@ -39,14 +39,9 @@ class FakeEngine(SpeechEngine):
 class FakeCloner(FakeEngine, CloningEngine):
     """Fake cloning engine recording the reference clips it was given."""
 
-    same_voice = 0.8
-
     def __init__(self, voice=None, device="auto"):
         super().__init__(voice, device)
         self.references = None
-
-    def embed(self, audio):
-        return np.array([1.0, 0.0])
 
     def _register(self, references):
         self.references = references
@@ -273,14 +268,14 @@ class TestDubTask:
         )
         return tmp_path
 
-    def _run(self, config, engine):
+    def _run(self, config, engine, voice_print=lambda clip, rate: np.array([1.0, 0.0])):
         heard = MagicMock()
         heard.transcribe.side_effect = lambda audio, language=None, vad_filter=False: [{"text": "hola adios"}]
         with (
             patch("ccgen.core.tasks.dubber.create_engine", return_value=engine),
             patch("ccgen.core.tasks.dubber.load_transcriber", return_value=heard),
             patch("ccgen.core.tasks.dubber.separation.create_separator", return_value=FakeSeparator()),
-            patch("ccgen.engines.speech.speaker_vectors.speaker_vector", return_value=np.array([1.0, 0.0])),
+            patch("ccgen.engines.speech.voice_print.voice_print", voice_print),
         ):
             task = DubTask(config)
             task.prepare()
@@ -322,16 +317,14 @@ class TestDubTask:
         assert result.success, result.error
         assert sorted(cloner.references) == [0]
 
-    @pytest.mark.parametrize("same_voice, speakers", [(0.8, [0, 1]), (0.5, [0])])
-    def test_each_engine_says_how_alike_one_voice_sounds(self, files, monkeypatch, same_voice, speakers):
-        """WavLM gives two people 0.6 where XTTS gives them 0.1, so one limit can't serve both."""
+    @pytest.mark.parametrize("second, speakers", [([0.2, 0.98], [0, 1]), ([0.5, 0.87], [0])])
+    def test_two_people_are_cloned_apart(self, files, monkeypatch, second, speakers):
+        """One person's lines score 0.34 or more against each other, two people's rarely above 0.3."""
         cloner = FakeCloner()
-        cloner.same_voice = same_voice
-        heard = iter([np.array([1.0, 0.0]), np.array([0.6, 0.8])])
-        cloner.embed = lambda audio: next(heard)
+        heard = iter([np.array([1.0, 0.0]), np.array(second)])
         monkeypatch.setattr("ccgen.core.speakers.MIN_SPEAKER_SECONDS", 0.5)
         cfg = DubConfig(input_path=str(files / "movie.mp4"), subtitle_path=str(files / "movie_es.srt"))
-        result = self._run(cfg, cloner)
+        result = self._run(cfg, cloner, lambda clip, rate: next(heard))
         assert result.success, result.error
         assert sorted(cloner.references) == speakers
 

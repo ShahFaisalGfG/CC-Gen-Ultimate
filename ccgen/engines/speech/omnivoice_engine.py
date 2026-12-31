@@ -4,8 +4,7 @@
 # seconds of their voice plus the transcript of those seconds. Its inference code is vendored in
 # ./omnivoice (that package lists the changes made to run on the app's transformers). Reference
 # clips are cut from the source media and carry the words of its transcript when it was made in
-# the same run; otherwise the app's own Whisper listens to them. OmniVoice
-# has no speaker encoder, so speakers are told apart with WavLM speaker vectors instead.
+# the same run; otherwise the app's own Whisper listens to them.
 
 import logging
 from typing import Any, Optional
@@ -33,7 +32,7 @@ from ccgen.engines.speech.base import (
 )
 from ccgen.engines.speech.line_check import load_transcriber
 from ccgen.engines.speech.numbers import spell_numbers, spells_numbers
-from ccgen.engines.speech.speaker_vectors import SAME_VOICE, resample, speaker_vector
+from ccgen.engines.speech.resampling import resample
 from ccgen.engines.speech.voice_files import ensure_omnivoice
 from ccgen.utils.callbacks import emit_status
 
@@ -70,8 +69,6 @@ _GPU_HEADROOM_BYTES = 600 * 1024 ** 2
 class OmniVoiceEngine(CloningEngine):
     """Clones each registered speaker with OmniVoice and speaks text in their voice."""
 
-    same_voice = SAME_VOICE
-
     def __init__(self, voice: Any, device: str, steps: int = QUALITY_STEPS) -> None:
         super().__init__(voice, device)
         self.steps = steps
@@ -95,10 +92,6 @@ class OmniVoiceEngine(CloningEngine):
     def output_rate(self) -> int:
         """Sample rate of synthesized speech."""
         return int(self._model.sampling_rate)
-
-    def embed(self, audio: np.ndarray) -> np.ndarray:
-        """WavLM speaker vector of one clip, used to tell speakers apart."""
-        return speaker_vector(audio, REFERENCE_RATE)
 
     def _register(self, references: dict[int, list[ReferenceClip]]) -> None:
         """Build each speaker's voice prompt from their clips and what they say in them."""

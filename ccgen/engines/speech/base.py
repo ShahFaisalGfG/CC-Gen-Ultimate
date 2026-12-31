@@ -121,9 +121,6 @@ class SpeechEngine(ABC):
 class CloningEngine(SpeechEngine):
     """A speech engine that imitates speakers from short reference recordings."""
 
-    # Cosine similarity from which two of embed()'s vectors count as one voice.
-    same_voice: float
-
     def __init__(self, voice: VoiceOption, device: str) -> None:
         super().__init__(voice, device)
         # Kept to register the voices again when the model has to move to another device.
@@ -132,10 +129,6 @@ class CloningEngine(SpeechEngine):
     def needs_check(self, speaker: int = 0) -> bool:
         """Cloning samples its speech, so now and then a line comes out as the wrong sounds."""
         return True
-
-    @abstractmethod
-    def embed(self, audio: np.ndarray) -> np.ndarray:
-        """Return a speaker embedding (1-D) for `audio` at REFERENCE_RATE, for telling voices apart."""
 
     def set_speakers(self, references: dict[int, list[ReferenceClip]]) -> None:
         """Register each speaker's reference clips under its speaker id."""

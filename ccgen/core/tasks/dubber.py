@@ -187,24 +187,15 @@ class Dubber:
             return single
         if self.settings.speakers == DubbingDefaults.SPEAKERS_SINGLE or self.settings.max_speakers < 2:
             return single
-        engine = self._engine(self.voice, ctx)
-        if isinstance(engine, CloningEngine):
-            embed, same_voice = engine.embed, engine.same_voice
-        else:
-            from ccgen.engines.speech.speaker_vectors import SAME_VOICE, speaker_vector
+        from ccgen.engines.speech.voice_print import SAME_VOICE, voice_print
 
-            same_voice = SAME_VOICE
-
-            def embed(audio: np.ndarray) -> np.ndarray:
-                return speaker_vector(audio, REFERENCE_RATE)
         try:
             return assign_speakers(
-                cues, source.voice_audio(), REFERENCE_RATE, embed, self.settings.max_speakers, same_voice, ctx.progress,
+                cues, source.voice_audio(), REFERENCE_RATE, lambda clip: voice_print(clip, REFERENCE_RATE),
+                self.settings.max_speakers, SAME_VOICE, ctx.progress,
             )
         except OSError as error:
-            if isinstance(engine, CloningEngine):
-                raise
-            # Stock voices don't need to know who speaks; without the model that tells, one voice does.
+            # A dub without the model that tells who speaks is still worth having: one voice speaks it.
             _log.warning("The speakers couldn't be told apart: %r", error)
             ctx.warn("The model that tells speakers apart couldn't be downloaded, so one voice speaks every line.")
             return None

@@ -100,7 +100,7 @@ class TestListAssets:
         assert {a["engine"] for a in voices} == {
             "Voice cloning (OmniVoice)", "Voice cloning for any use (ZONOS3-Mini)", "Voice cloning (XTTS-v2)",
             "Natural voices (Kokoro)", "Light voices (Piper)",
-            "Background sound", "Consent",
+            "Background sound", "Speakers",
         }
         assert sum(a["engine"] == "Light voices (Piper)" for a in voices) > 50
         assert all(a["downloaded"] is False and a["size_bytes"] is None for a in assets)

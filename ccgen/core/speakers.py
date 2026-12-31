@@ -1,7 +1,7 @@
 # speakers.py - tell speakers apart and pick each one's reference audio for voice cloning
 #
-# Each cue long enough to carry a voice gets a speaker embedding from the cloning model itself,
-# so no separate diarization model or account is needed. Embeddings are grouped by
+# Each cue long enough to carry a voice gets a voice print from a small model (voice_print.py), so no
+# diarization model or account is needed. Voice prints are grouped by
 # average-linkage clustering on cosine similarity. Cues too short to embed reliably take the
 # speaker of the nearest embedded cue in time. Each speaker's longest, clearest cues become the
 # reference recording the model imitates.

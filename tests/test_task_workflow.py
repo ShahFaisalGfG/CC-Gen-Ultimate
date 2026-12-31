@@ -82,7 +82,7 @@ class TestRun:
             patch("ccgen.core.tasks.workflow.load_audio", return_value=np.zeros(16000, dtype=np.float32)),
             patch("ccgen.core.tasks.dubber.create_engine") as speech,
             patch("ccgen.core.tasks.dubber.separation.create_separator", return_value=FakeSeparator()),
-            patch("ccgen.engines.speech.speaker_vectors.speaker_vector", return_value=np.array([1.0, 0.0])),
+            patch("ccgen.engines.speech.voice_print.voice_print", return_value=np.array([1.0, 0.0])),
         ):
             captions.return_value.transcribe.return_value = _SEGMENTS
             translator = MagicMock()

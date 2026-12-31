@@ -45,7 +45,7 @@ def check(library, amina, tmp_path, monkeypatch):
         monkeypatch.setattr(voice_tasks, "_heard", lambda _sound, _language: (heard, []))
         monkeypatch.setattr(voice_tasks, "voice_print_cached", lambda: True)
         prints = iter([np.array([2.0, 0.0]), np.array([1.0, 0.8] if same else [0.3, 0.8])])
-        monkeypatch.setattr(voice_print, "_voice_print", lambda *_: next(prints))
+        monkeypatch.setattr(voice_print, "voice_print", lambda *_: next(prints))
         result = create_task(CheckConsentConfig(input_path=str(tmp_path / "said.wav"), voice=amina.key,
                                                 library=library.folder)).run()
         assert result.success, result.error

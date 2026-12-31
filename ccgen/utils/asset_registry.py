@@ -59,11 +59,11 @@ ENGINE_ARGOS_TRANSLATE = "Argos Translate"
 ENGINE_MEANING_CHECK = "Meaning check"
 ENGINE_NEURAL_GROUP = "Neural"
 ENGINE_BACKGROUND_GROUP = "Background sound"
-ENGINE_CONSENT_GROUP = "Consent"
+ENGINE_SPEAKERS_GROUP = "Speakers"
 # The key of the model that separates voices from music, among the voices.
 SEPARATOR_KEY = "separation"
 # The key of the model that compares two people's voices, for the consent to use a voice elsewhere.
-VOICE_PRINT_KEY = "consent"
+VOICE_PRINT_KEY = "speakers"
 _DUB_MODE_LABELS = {code: label for label, code, _ in DubbingDefaults.MODES}
 
 
@@ -380,12 +380,10 @@ def _voice_assets(cache_info: Optional[Any]) -> list[AssetInfo]:
             id=f"{CATEGORY_VOICES}:{ENGINE_OMNIVOICE}",
             category=CATEGORY_VOICES,
             engine=_DUB_MODE_LABELS[ENGINE_OMNIVOICE],
-            label="Voice cloning model for every language, with its speaker detector",
+            label="Voice cloning model for every language",
             name="OmniVoice",
             downloaded=omnivoice_downloaded,
-            size_bytes=sum(
-                _hf_repo_size(repo, cache_info) or 0 for repo in (ModelRepos.OMNIVOICE, ModelRepos.SPEAKER_VECTORS)
-            ) if omnivoice_downloaded else None,
+            size_bytes=_hf_repo_size(ModelRepos.OMNIVOICE, cache_info) if omnivoice_downloaded else None,
             approx_size_mb=_approx_mb(CATEGORY_VOICES, ENGINE_OMNIVOICE),
         ),
         AssetInfo(
@@ -434,9 +432,9 @@ def _voice_assets(cache_info: Optional[Any]) -> list[AssetInfo]:
     assets.append(AssetInfo(
         id=f"{CATEGORY_VOICES}:{VOICE_PRINT_KEY}",
         category=CATEGORY_VOICES,
-        engine=ENGINE_CONSENT_GROUP,
-        label="Checks who agrees to a saved voice's use in other programs",
-        name="the voice comparison model",
+        engine=ENGINE_SPEAKERS_GROUP,
+        label="Tells speakers apart, and checks who agrees to a saved voice's use in other programs",
+        name="the speaker detector",
         downloaded=voice_print_downloaded,
         size_bytes=_hf_repo_size(ModelRepos.VOICE_PRINT, cache_info) if voice_print_downloaded else None,
         approx_size_mb=_approx_mb(CATEGORY_VOICES, VOICE_PRINT_KEY),
@@ -473,7 +471,7 @@ def _approx_mb(category: str, key: str) -> Optional[int]:
         return _TRANSLIT_APPROX_SIZES_MB.get(key)
     if category == CATEGORY_VOICES:
         if key == ENGINE_OMNIVOICE:
-            return round((ModelRepos.OMNIVOICE_SIZE_BYTES + ModelRepos.SPEAKER_VECTORS_SIZE_BYTES) / 1_000_000)
+            return round(ModelRepos.OMNIVOICE_SIZE_BYTES / 1_000_000)
         if key == ENGINE_ZONOS:
             return round((ModelRepos.ZONOS_SIZE_BYTES + ModelRepos.LLAMA_FILE[1]) / 1_000_000)
         if key == ENGINE_XTTS:
@@ -508,7 +506,6 @@ def _download_voice(key: str, progress_num_cb: Optional[Callable[[int, int], Non
     """Download a cloning checkpoint, Kokoro's model, one of the two helper models, or one Piper voice."""
     if key == ENGINE_OMNIVOICE:
         voice_files.ensure_omnivoice(progress_num_cb)
-        voice_files.ensure_speaker_vectors(progress_num_cb)
     elif key == ENGINE_ZONOS:
         voice_files.ensure_zonos(progress_num_cb)
     elif key == ENGINE_XTTS:
@@ -521,13 +518,15 @@ def _download_voice(key: str, progress_num_cb: Optional[Callable[[int, int], Non
         voice_files.ensure_voice_print(progress_num_cb)
     else:
         voice_files.ensure_piper(_piper_voice(key), progress_num_cb)
+    if key in CLONING_ENGINES:
+        # A cloned dub starts by telling the speakers apart, so it works offline from here on.
+        voice_files.ensure_voice_print(progress_num_cb)
 
 
 def _delete_voice(key: str) -> None:
     """Remove a cloning checkpoint, Kokoro's model, one of the two helper models, or one Piper voice."""
     if key == ENGINE_OMNIVOICE:
         _delete_hf_repo(ModelRepos.OMNIVOICE)
-        _delete_hf_repo(ModelRepos.SPEAKER_VECTORS)
     elif key == ENGINE_ZONOS:
         voice_files.remove_engine_files(ENGINE_ZONOS)
         _delete_hf_repo(ModelRepos.ZONOS)

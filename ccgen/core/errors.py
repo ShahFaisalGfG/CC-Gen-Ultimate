@@ -72,7 +72,7 @@ _MEDIA_CLASSES = frozenset({"InvalidDataError", "DecoderNotFoundError", "PatchWe
 _MEDIA_TEXT = re.compile(r"Invalid data found when processing input|moov atom not found|could not find codec",
                          re.IGNORECASE)
 # The Hugging Face library's names for model files, which nobody should have to read.
-_REPO_ID = re.compile(r"\b[\w.-]+/[\w.-]*(?:whisper|m2m100|opus|nllb|madlad|xtts|omnivoice|wavlm|wespeaker|rekhta|piper|hy-mt)"
+_REPO_ID = re.compile(r"\b[\w.-]+/[\w.-]*(?:whisper|m2m100|opus|nllb|madlad|xtts|omnivoice|wespeaker|rekhta|piper|hy-mt)"
                       r"[\w.-]*", re.IGNORECASE)
 # Wrappers the engines put around a library's error ("Translation failed: <raw>").
 _WRAPPER = re.compile(r"^(?:Model load failed \([^)]*\)|Translation failed|Transliteration failed|Download failed"

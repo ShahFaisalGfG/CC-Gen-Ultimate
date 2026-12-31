@@ -29,7 +29,6 @@ ProgressCb = Optional[Callable[[int, int], None]]
 _XTTS = (ModelRepos.XTTS, ModelRepos.XTTS_REVISION, ModelRepos.XTTS_FILES)
 _OMNIVOICE = (ModelRepos.OMNIVOICE, ModelRepos.OMNIVOICE_REVISION, ModelRepos.OMNIVOICE_FILES)
 _ZONOS = (ModelRepos.ZONOS, ModelRepos.ZONOS_REVISION, ModelRepos.ZONOS_FILES)
-_SPEAKER_VECTORS = (ModelRepos.SPEAKER_VECTORS, ModelRepos.SPEAKER_VECTORS_REVISION, ModelRepos.SPEAKER_VECTORS_FILES)
 _VOICE_PRINT = (ModelRepos.VOICE_PRINT, ModelRepos.VOICE_PRINT_REVISION, ModelRepos.VOICE_PRINT_FILES)
 _SEPARATOR = (ModelRepos.SEPARATOR, ModelRepos.SEPARATOR_REVISION, ModelRepos.SEPARATOR_FILES)
 # The one program of the llama.cpp build that is needed, beside its libraries and licences.
@@ -66,7 +65,7 @@ def engine_files_cached(engine: str, voice: Optional[VoiceOption] = None) -> boo
     if engine == ENGINE_XTTS:
         return _hub_paths(*_XTTS, local_only=True) is not None
     if engine == ENGINE_OMNIVOICE:
-        return all(_hub_paths(*repo, local_only=True) is not None for repo in (_OMNIVOICE, _SPEAKER_VECTORS))
+        return _hub_paths(*_OMNIVOICE, local_only=True) is not None
     if engine == ENGINE_ZONOS:
         return os.path.isfile(speech_server_path()) and _hub_paths(*_ZONOS, local_only=True) is not None
     if engine == ENGINE_KOKORO:
@@ -137,13 +136,8 @@ def _unpack_speech_server(archive: str, folder: str) -> None:
         build.extractall(folder, parts, filter="data")
 
 
-def ensure_speaker_vectors(progress_num_cb: ProgressCb = None) -> str:
-    """Download the WavLM speaker-vector model when needed; return its folder."""
-    return _ensure_hub(_SPEAKER_VECTORS, progress_num_cb)
-
-
 def ensure_voice_print(progress_num_cb: ProgressCb = None) -> str:
-    """Download the model that compares two people's voices when needed; return its path."""
+    """Download the model that tells people's voices apart when needed; return its path."""
     return os.path.join(_ensure_hub(_VOICE_PRINT, progress_num_cb), ModelRepos.VOICE_PRINT_FILES[0])
 
 
@@ -158,13 +152,8 @@ def separator_cached() -> bool:
 
 
 def voice_print_cached() -> bool:
-    """True when the model that compares two people's voices is on this PC."""
+    """True when the model that tells people's voices apart is on this PC."""
     return _hub_paths(*_VOICE_PRINT, local_only=True) is not None
-
-
-def speaker_vectors_cached() -> bool:
-    """True when the model that tells voices apart is on this PC."""
-    return _hub_paths(*_SPEAKER_VECTORS, local_only=True) is not None
 
 
 def ensure_kokoro(progress_num_cb: ProgressCb = None) -> tuple[str, str]:
