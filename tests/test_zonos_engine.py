@@ -2,6 +2,7 @@
 
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -187,15 +188,28 @@ class TestSpeechServer:
         assert started[0].poll() is not None
 
     def test_a_helper_ends_with_the_program_that_started_it(self):
-        code = ("import sys, tempfile, time; from ccgen.utils.child_process import start_beside; "
-                "p = start_beside([sys.executable, '-c', 'import time; time.sleep(60)'], tempfile.TemporaryFile()); "
-                "print(p.pid, flush=True); time.sleep(60)")
-        parent = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
-        assert parent.stdout is not None
-        helper = psutil.Process(int(parent.stdout.readline()))
-        parent.kill()
-        parent.communicate()
-        helper.wait(20)
+        _end_a_starter().wait(20)
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows ends helpers through a job object")
+    def test_a_helper_ends_even_when_that_program_goes_first(self, tmp_path):
+        slow = tmp_path / "setpriv"
+        slow.write_text(f'#!/bin/sh\nsleep 1\nexec {shutil.which("setpriv")} "$@"\n', encoding="utf-8")
+        slow.chmod(0o755)
+        _end_a_starter(PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}").wait(20)
+
+
+def _end_a_starter(**environment: str) -> psutil.Process:
+    """The helper of a program that was killed as soon as it had started the helper."""
+    code = ("import sys, tempfile, time; from ccgen.utils.child_process import start_beside; "
+            "p = start_beside([sys.executable, '-c', 'import time; time.sleep(60)'], tempfile.TemporaryFile()); "
+            "print(p.pid, flush=True); time.sleep(60)")
+    parent = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                              env={**os.environ, **environment})
+    assert parent.stdout is not None
+    helper = psutil.Process(int(parent.stdout.readline()))
+    parent.kill()
+    parent.communicate()
+    return helper
 
 
 _SERVER = "llama-server.exe" if sys.platform == "win32" else "llama-server"

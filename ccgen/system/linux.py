@@ -102,6 +102,8 @@ def start_program(command: Sequence[str]) -> None:
 # Starts every tied program: Linux ends them when the thread that started them ends, and this one lives as
 # long as the process does.
 _starter = ThreadPoolExecutor(max_workers=1, thread_name_prefix="start-tied")
+# Becomes the program, unless the process that started it ($1) went before setpriv could ask to end with it.
+_IF_STILL_WANTED = '[ "$PPID" = "$1" ] || exit 1; shift; exec "$@"'
 
 
 def start_tied(command: Sequence[str], **options: Any) -> subprocess.Popen:
@@ -117,7 +119,8 @@ def start_tied(command: Sequence[str], **options: Any) -> subprocess.Popen:
     # setpriv would start and then fail; the caller hears about a missing program at once.
     if not os.access(command[0], os.X_OK):
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), command[0])
-    return _starter.submit(subprocess.Popen, [helper, "--pdeathsig", "KILL", "--", *command], **options).result()
+    tied = [helper, "--pdeathsig", "KILL", "--", "/bin/sh", "-c", _IF_STILL_WANTED, "sh", str(os.getpid()), *command]
+    return _starter.submit(subprocess.Popen, tied, **options).result()
 
 
 def hold_app_marks() -> None:
