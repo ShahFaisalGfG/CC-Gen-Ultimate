@@ -95,7 +95,8 @@ def jobs(command: list[str], folder: Path):
     talk = folder / "library talk.srt"  # a space, as in many names
     talk.write_text(SUBTITLES, encoding="utf-8")
     spoken = written(command, "dub", talk, "--subtitle-language", "en", "--to", "es", "--voice", "stock")
-    expect(12 < seconds_of(spoken) < 18, f"{spoken.name} is {seconds_of(spoken):.1f} s long")
+    # The last line starts at 10 s and takes about 2; the voice varies a little from run to run.
+    expect(11 < seconds_of(spoken) < 18, f"{spoken.name} is {seconds_of(spoken):.1f} s long")
     yield "speak a subtitle file in Spanish", f"{spoken.name}, {seconds_of(spoken):.1f} s"
 
     heard = written(command, "generate", spoken, "--spoken-language", "es", "--model", "base")
