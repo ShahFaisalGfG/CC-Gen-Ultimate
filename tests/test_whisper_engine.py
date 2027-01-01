@@ -9,6 +9,13 @@ import pytest
 from ccgen.engines.captions.whisper_engine import WhisperEngine, resolve_compute
 
 
+@pytest.fixture(autouse=True)
+def no_hidden_speech():
+    """These recordings are steady sounds, in which the voice detector would hear something (test_hidden_speech.py)."""
+    with patch("ccgen.engines.captions.whisper_engine.find_hidden_speech", return_value=None):
+        yield
+
+
 def _fake_word(word: str, start: float, end: float) -> SimpleNamespace:
     return SimpleNamespace(word=word, start=start, end=end)
 

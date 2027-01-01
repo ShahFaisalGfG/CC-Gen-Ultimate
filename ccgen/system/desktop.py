@@ -4,6 +4,7 @@
 #   show_in_folder(path)   the file manager, with the file selected; OSError when it can't
 #   system_theme()         "light" or "dark"
 #   animations_on()        False when the user turned animations off
+#   dialog_arguments()     what the app object needs on Linux to open the desktop's own file dialogs
 #   desktop_notices(parent)  the desktop's own notifications; None on Windows, where the app shows its card
 #   QuitSignals(quit)      closes the app the usual way when the system asks it to end
 # Unlike the rest of the package, these may use Qt: only the window needs them.
@@ -20,11 +21,16 @@ from ccgen.utils.helpers import resource_path
 
 if sys.platform == "win32":
     from ccgen.system.desktop_windows import QuitSignals, animations_on, prepare_app, show_in_folder, system_theme
+
+    def dialog_arguments() -> list[str]:
+        return []
 else:
     from ccgen.system.desktop_linux import QuitSignals, animations_on, prepare_app, show_in_folder, system_theme
+    from ccgen.system.dialogs_linux import dialog_arguments
     from ccgen.system.notices_linux import DesktopNotices
 
-__all__ = ["QuitSignals", "animations_on", "desktop_notices", "prepare_app", "show_in_folder", "system_theme"]
+__all__ = ["QuitSignals", "animations_on", "desktop_notices", "dialog_arguments", "prepare_app", "show_in_folder",
+           "system_theme"]
 
 
 def desktop_notices(parent: QObject) -> Any:

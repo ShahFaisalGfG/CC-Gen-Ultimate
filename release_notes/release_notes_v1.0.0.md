@@ -30,6 +30,7 @@ One goal applies to one file, many, or a whole folder. Home remembers your last 
 - **The music stays.** Voices are separated from the music and effects, which are kept, made quieter, or removed.
 - **Natural Roman Urdu.** "مجھے نہیں معلوم" becomes "mujhe nahi maloom", as people type it, and back again.
 - **Translations that keep the meaning.** The best free model is picked for each pair of languages, and a check chooses the candidate closest to the original sentence. Lines that may still drift are listed.
+- **Speech under loud music.** Lines spoken over a film's score or effects are written down too, where the usual voice filter drops them.
 - **Readable subtitles.** Two balanced lines, breaks where a sentence or a pause ends, and no overlaps, as SRT, WebVTT, ASS, SBV, or LRC. Subtitles in older encodings open too.
 - **Long films.** The first lines of a 70-minute film appear in under half a minute, and a project with a thousand lines stays quick to scroll and edit.
 - **Fits your PC.** The app measures the graphics card, memory, and processor and picks models that run well on them. A graphics card isn't needed.
@@ -51,6 +52,7 @@ Make a voice once and use it wherever you need speech.
 
 - **Two packages:** a `.deb` for Ubuntu, Debian, and Linux Mint, with a menu entry and the `ccgen` command, and an AppImage that runs on other distributions from 2022 or later and updates itself.
 - Both do everything on the processor. A package for NVIDIA cards comes later.
+- **It feels at home:** notifications and file dialogs are your desktop's own, on KDE Plasma, GNOME, and others.
 - [CC-Gen-Ultimate on Linux](https://github.com/ShahFaisalGfG/CC-Gen-Ultimate/blob/main/docs/linux.md) covers installing, updating, and where things are.
 
 ## Private by design

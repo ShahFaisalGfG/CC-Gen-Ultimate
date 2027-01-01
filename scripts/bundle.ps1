@@ -49,7 +49,8 @@ function Install-GpuRuntime {
     .DESCRIPTION
         Run after `pip install -r requirements.txt`. onnxruntime-directml ships the same
         `onnxruntime` module as the CPU package that faster-whisper and kokoro-onnx depend on, so
-        the CPU package is removed first and DirectML installed without dependencies.
+        the CPU package is removed first and DirectML installed without dependencies. It is installed
+        again even when it is there: removing the CPU package takes away files that both hold.
     #>
     param([Parameter(Mandatory)] [ValidateSet("cuda", "xpu", "legacy")] [string]$Gpu)
 
@@ -57,7 +58,7 @@ function Install-GpuRuntime {
     python -m pip install --upgrade "torch==$Pin" "torchaudio==$Pin" --index-url $TorchIndex[$Gpu]
     if ($LASTEXITCODE -ne 0) { throw "Installing the $Gpu build of PyTorch failed (exit $LASTEXITCODE)" }
     python -m pip uninstall --yes onnxruntime
-    python -m pip install --no-deps "onnxruntime-directml>=1.20"
+    python -m pip install --no-deps --force-reinstall "onnxruntime-directml>=1.20"
     if ($LASTEXITCODE -ne 0) { throw "Installing onnxruntime-directml failed (exit $LASTEXITCODE)" }
 }
 
@@ -106,6 +107,7 @@ function Get-SpecArgs {
         "--exclude-module", "ccgen.services.update_linux",
         "--exclude-module", "ccgen.system.channel_linux",
         "--exclude-module", "ccgen.system.desktop_linux",
+        "--exclude-module", "ccgen.system.dialogs_linux",
         "--exclude-module", "ccgen.system.notices_linux",
         "--exclude-module", "ccgen.system.linux",
         "--add-data",  "$root\ccgen\qml;ccgen\qml",

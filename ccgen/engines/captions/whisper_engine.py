@@ -2,7 +2,7 @@
 
 import logging
 import os
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Iterable, Iterator, Optional
 
 import numpy as np
 from faster_whisper import WhisperModel
@@ -13,6 +13,7 @@ from ccgen.config.profiles import whisper_model
 from ccgen.core import Segment, WordToken
 from ccgen.core.errors import is_memory_error
 from ccgen.engines.captions.base import CaptionEngine
+from ccgen.engines.captions.hidden_speech import HiddenSpeech, find_hidden_speech, is_made_up
 from ccgen.engines.devices import ct2_gpu_compute_type, ct2_open, ct2_threads, leave_gpu
 from ccgen.engines.model_cache import ModelCache
 from ccgen.utils.callbacks import JobCancelled, emit_progress, emit_segment, emit_status
@@ -221,11 +222,19 @@ class WhisperEngine(CaptionEngine):
             end = _part_end(samples, begun)
             offset = reached = begun / rate
             try:
-                segments, info = self._listen(samples[begun:end], language, beam_size, vad_filter)
-                if info.duration_after_vad > 0:  # a part without speech can't tell the language
-                    language = str(language or info.language)
+                part = samples[begun:end]
+                hidden = find_hidden_speech(part) if vad_filter else None
+                if hidden and language is None:
+                    if hidden.clear.size:
+                        language = self._language_of(hidden.clear)
+                    else:  # the language would be guessed from music, and lines made up in it
+                        hidden = None
+                segments, info = self._listen(part, language, beam_size, vad_filter, hidden)
+                heard = str(language or info.language)
+                if hidden is None and info.duration_after_vad > 0:  # nor can a part without speech
+                    language = heard
                 for seg in segments:
-                    built = _segment(seg, count, offset, str(language or info.language))
+                    built = _segment(seg, count, offset, heard)
                     emit_progress(progress_num_cb, int(built["end"] * 1000), total_ms)
                     count, reached = count + 1, built["end"]
                     emit_segment(segment_cb, built)
@@ -239,19 +248,28 @@ class WhisperEngine(CaptionEngine):
                     raise
                 begun = max(begun, int(reached * rate))
 
-    def _listen(self, audio: np.ndarray, language: Optional[str], beam_size: int, vad_filter: bool) -> Any:
-        """Start one pass of the model over the audio: its lazy segments, and what it knows of them."""
-        return self._model.transcribe(  # type: ignore[union-attr]
+    def _language_of(self, speech: np.ndarray) -> str:
+        """The language most of this speech seems to be in."""
+        return self._model.detect_language(  # type: ignore[union-attr]
+            speech, language_detection_segments=TranscriptionDefaults.LANGUAGE_DETECTION_SEGMENTS)[0]
+
+    def _listen(self, audio: np.ndarray, language: Optional[str], beam_size: int, vad_filter: bool,
+                hidden: Optional[HiddenSpeech]) -> tuple[Iterable[Any], Any]:
+        """Start one pass of the model over the audio: its lazy segments, and what it knows of them.
+        Where loud sound hides speech, all that is near a voice is heard, not only what the filter finds."""
+        segments, info = self._model.transcribe(  # type: ignore[union-attr]
             audio,
             language=language,
             beam_size=beam_size,
             word_timestamps=TranscriptionDefaults.WORD_TIMESTAMPS,
-            vad_filter=vad_filter,
+            vad_filter=vad_filter and hidden is None,
+            clip_timestamps=hidden.stretches if hidden else "0",
             vad_parameters={"min_silence_duration_ms": TranscriptionDefaults.VAD_MIN_SILENCE_MS},
             condition_on_previous_text=TranscriptionDefaults.CONDITION_ON_PREVIOUS_TEXT,
             hallucination_silence_threshold=TranscriptionDefaults.HALLUCINATION_SILENCE_S,
             language_detection_segments=TranscriptionDefaults.LANGUAGE_DETECTION_SEGMENTS,
         )
+        return (seg for seg in segments if not is_made_up(seg)) if hidden else segments, info
 
 
 def _part_end(samples: np.ndarray, begun: int) -> int:

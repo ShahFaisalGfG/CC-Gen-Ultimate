@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ccgen.config.defaults import AppInfo
 from ccgen.system import ON_WINDOWS, hold_app_marks, release_app_marks, restore_environment
-from ccgen.system.desktop import QuitSignals, prepare_app
+from ccgen.system.desktop import QuitSignals, dialog_arguments, prepare_app
 from ccgen.ui.boot_thread import BootThread
 from ccgen.ui.splash_screen import SplashScreen
 from ccgen.ui.window_chrome import WindowChrome, mica_available
@@ -341,7 +341,7 @@ def main() -> None:
     QQuickStyle.setStyle("CcgenStyle")
     _log.debug("QML style set to CcgenStyle")
 
-    app = QApplication(sys.argv)
+    app = QApplication(sys.argv + dialog_arguments())
     app.setApplicationName(AppInfo.APP_NAME)
     app.setDesktopFileName(AppInfo.CLI_NAME)  # the menu entry the window belongs to on Linux
     prepare_app()

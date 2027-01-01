@@ -62,7 +62,7 @@ The model pickers under **Advanced** set `model.name`, `translation.engine`, `tr
 | `model.name` | `auto` | `auto`, `tiny`, `base`, `small`, `medium`, `large-v3-turbo`, `large-v3` | Captions (`auto` follows the profile) |
 | `transcription.language` | empty (auto-detect) | a language code such as `en` or `ur`; `auto` or empty to detect it | Spoken language |
 | `model.device` | `auto` | `auto`, `cpu`, `cuda` | Captions run on (Automatic / CPU / NVIDIA GPU) |
-| `transcription.vad_filter` | `true` | `true`, `false` | Skip silence and music (voice activity filter) |
+| `transcription.vad_filter` | `true` | `true`, `false` | Skip silence and music (voice activity filter). Speech under loud music is still heard |
 | `model.compute_type` | `auto` | `auto`, `int8`, `float16`, `float32` | Not in Settings; Whisper's number format (`--compute-type` on the command line) |
 | `transcription.beam_size` | `5` | a whole number | Not in Settings; Whisper's search width (`--beam-size`) |
 | `transcription.word_timestamps` | `true` | `true`, `false` | Not in Settings; word timings used to lay out subtitles |

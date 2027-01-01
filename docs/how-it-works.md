@@ -40,6 +40,8 @@ Removing a project deletes its folder. The original and the finished files stay.
 
 Sound is read on the video's own clock. Where the audio starts later than the picture, has a gap, or is damaged, silence takes its place, so subtitles and speech after it stay in time. When part of the sound can't be read, the project says so.
 
+Silence and music are skipped, which keeps the speech model from making words up in them. Under loud music or effects the voice detector is unsure, and lines would be lost, so there the model listens to everything within three seconds of a sign of a voice. In a 12-minute film with its own subtitles that brought the lost words down from 94 to 25 of 335, and the film took about two and a half times as long to hear. A talk, a lecture, or a podcast is heard as quickly as before.
+
 ## Performance Profiles
 
 Every model picker offers **Automatic**, which follows the performance profile under **Settings > Performance**. The first time the app starts on a PC it measures the GPU, memory, and processor, chooses a profile, and says so; it measures again on every start and follows hardware changes unless you picked a profile yourself.
